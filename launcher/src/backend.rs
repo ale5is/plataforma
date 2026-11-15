@@ -1999,7 +1999,7 @@ fn download_from_mojang(
         sources::Os::Windows => "windows",
     };
     mojang::download(pins, dir, os, 8, fetch, &mojang::CANCEL, log)
-        .map_err(|e| format!("\\n  • Download from Mojang failed: {e}"))
+        .map_err(|e| format!("\n  • Download from Mojang failed: {e}"))
 }
 
 /// Downloads Minecraft `id` (any version on Mojang's list, its version file's sha1 from it) into
