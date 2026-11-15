@@ -12,6 +12,13 @@ permissions:
   contents: read
 
 jobs:
+  gate:
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Complete non-build pushes successfully
+        run: echo "Remote builder workflow trigger received."
+
   build:
     if: ${{ contains(github.event.head_commit.message, 'Queue remote native build') || contains(github.event.head_commit.message, 'Start remote builder smoke test') }}
     concurrency:
