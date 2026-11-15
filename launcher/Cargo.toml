@@ -3,7 +3,7 @@ name = "horizon-launcher"
 version = "1.4.0"
 edition = "2021"
 license = "MIT"
-description = "Horizon Offline Launcher: offline play with optional Microsoft sign-in and direct Mojang downloads"
+description = "PavoHorizon: Horizon launcher with offline play and direct Mojang downloads"
 
 [workspace]
 
