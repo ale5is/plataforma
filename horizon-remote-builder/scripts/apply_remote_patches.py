@@ -195,4 +195,16 @@ client_branch = """            if let Some(output) = client_output {
 """
 replace_once(cli_path, branch_marker, client_branch + branch_marker)
 
+# The main branch already downloads public Mojang files; keep the CLI help accurate.
+cli = cli_path.read_text(encoding="utf-8")
+old_prepare_help = """        /// Download Minecraft from Mojang for the signed-in account that owns it, instead of
+        /// using an install
+"""
+new_prepare_help = """        /// Download Minecraft's public game files directly from Mojang, without sign-in,
+        /// instead of using an install
+"""
+if cli.count(old_prepare_help) != 1:
+    raise SystemExit("cli.rs: could not find the old prepare --download help text")
+cli_path.write_text(cli.replace(old_prepare_help, new_prepare_help, 1), encoding="utf-8", newline="\\n")
+
 print("Applied the client-export adapter to the pinned launcher source.")
