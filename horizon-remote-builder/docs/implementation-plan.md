@@ -42,7 +42,7 @@ No se copian assets, bibliotecas, runtimes ni recursos de Minecraft desde el run
 
 ## 5. Privacidad y seguridad
 
-El repositorio es público. Para no publicar el mod:
+El repositorio es privado. Para no publicar el mod:
 - La entrada se sube a una release temporal en borrador.
 - El script genera una clave RSA-3072 local; el runner recibe solo la clave pública.
 - El output se cifra con AES-256-GCM y RSA-OAEP-SHA256 antes de convertirse en artefacto de Actions.
