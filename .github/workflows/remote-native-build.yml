@@ -29,8 +29,6 @@ jobs:
       contents: read
     env:
       HORIZON_TELEMETRY_URL: "off"
-      RUSTUP_HOME: ${{ runner.temp }}\horizon-launcher\rust
-      CARGO_HOME: ${{ runner.temp }}\horizon-launcher\cargo
     outputs:
       request_id: ${{ steps.request.outputs.request_id }}
       release_tag: ${{ steps.request.outputs.release_tag }}
@@ -156,9 +154,15 @@ jobs:
             horizon-src\launcher\target
           key: horizon-windows-x64-8a1bf01-${{ hashFiles('horizon-src/**/Cargo.lock', 'horizon-src/launcher/src/rust_toolchain.rs') }}
       - name: Install stable Rust
+        env:
+          RUSTUP_HOME: ${{ runner.temp }}\horizon-launcher\rust
+          CARGO_HOME: ${{ runner.temp }}\horizon-launcher\cargo
         uses: dtolnay/rust-toolchain@stable
 
       - name: Build the launcher used by the remote compiler
+        env:
+          RUSTUP_HOME: ${{ runner.temp }}\horizon-launcher\rust
+          CARGO_HOME: ${{ runner.temp }}\horizon-launcher\cargo
         working-directory: horizon-src\launcher
         shell: pwsh
         run: cargo build --release --locked
@@ -177,6 +181,8 @@ jobs:
         id: compile
         shell: pwsh
         env:
+          RUSTUP_HOME: ${{ runner.temp }}\horizon-launcher\rust
+          CARGO_HOME: ${{ runner.temp }}\horizon-launcher\cargo
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_REPOSITORY: ${{ github.repository }}
           GITHUB_SHA: ${{ github.sha }}
