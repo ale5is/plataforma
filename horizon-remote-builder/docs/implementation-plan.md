@@ -28,7 +28,7 @@ El extractor limita el tamaño comprimido y descomprimido, el número de entrada
 6. Ejecutar `native-build` en Windows x64 con `--trust-native-code`, sin tokens ni secretos disponibles para el proceso del mod.
 7. Validar que el resultado es PE x64 y que su metadata indica target cliente y la misma base.
 
-El runner público estándar Windows tiene 4 CPU, 16 GB RAM y 14 GB SSD. La caché nativa de Horizon limpia después de compilar cuando supera 30 GiB; ese límite no evita superar el espacio disponible durante la compilación. El workflow registra el espacio libre antes y después. La prueba real determinará si el target cabe en el runner estándar.
+El runner Windows estándar para este repositorio privado tiene 2 CPU, 8 GB RAM y 14 GB SSD. La caché nativa de Horizon limpia después de compilar cuando supera 30 GiB; ese límite no evita superar el espacio disponible durante la compilación. El workflow registra el espacio libre antes y después. La prueba real determinará si el target cabe en el runner estándar.
 
 ## 4. Artefacto sin redistribuir Minecraft
 
