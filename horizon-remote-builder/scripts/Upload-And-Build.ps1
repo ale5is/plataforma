@@ -245,6 +245,7 @@ try {
     $requestPath = "horizon-remote-builder/requests/$id.json"
     $requestUri = "https://api.github.com/repos/$repository/contents/$requestPath"
     $created = Invoke-GitHub "PUT" $requestUri $requestBody
+    $requestSha = [string]$created.content.sha
     $commitSha = [string]$created.commit.sha
     $run = $null
 
@@ -304,6 +305,17 @@ try {
     Write-Host "Imported build archive: $payloadZip"
 }
 catch {
+    if ($requestPath -and $requestSha) {
+        try {
+            Invoke-GitHub "DELETE" "https://api.github.com/repos/$repository/contents/$requestPath" @{
+                message = "Remove failed remote native build request"
+                sha = $requestSha
+                branch = $branch
+            } | Out-Null
+        }
+        catch {
+        }
+    }
     if ($releaseId) {
         try {
             Invoke-GitHub "DELETE" "https://api.github.com/repos/$repository/releases/$releaseId" | Out-Null
