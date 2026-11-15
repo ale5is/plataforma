@@ -593,7 +593,7 @@ mod tests {
         assert!(points_to(&link, &exe));
         assert!(!points_to(
             &link,
-            Path::new(r"C:\Other\horizon-launcher.exe")
+            Path::new(r"C:\Other\PavoHorizon.exe")
         ));
         let _ = fs::remove_dir_all(&dir);
     }
