@@ -1,0 +1,1 @@
+Run the Windows x64 native-build pipeline smoke test.
