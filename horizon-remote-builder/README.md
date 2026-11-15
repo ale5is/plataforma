@@ -75,7 +75,7 @@ Los mods nativos ejecutan código con los permisos del proceso de compilación. 
 
 - Solo cliente **Windows x64**. No genera Android, Linux ni ARM64.
 - La primera compilación instala el launcher, prepara la base y descarga Rust/MinGW y dependencias. Puede tardar bastante.
-- El runner estándar Windows de repositorios públicos tiene 4 CPU, 16 GB RAM y 14 GB SSD. El espacio disponible es el límite que hay que medir: el caché nativo de Horizon tiene un límite de limpieza posterior de 30 GiB, no un tope de espacio máximo durante la compilación. Si el build supera el SSD disponible, el workflow fallará; no se debe presentar como compilado.
+- El runner Windows estándar para este repositorio privado tiene 2 CPU, 8 GB RAM y 14 GB SSD. El espacio disponible es el límite que hay que medir: el caché nativo de Horizon tiene un límite de limpieza posterior de 30 GiB, no un tope de espacio máximo durante la compilación. Si el build supera el SSD disponible, el workflow fallará; no se debe presentar como compilado.
 - Se cachean el toolchain administrado, Cargo y el target del launcher. No se cachea el target nativo de mods porque podría filtrar código entre solicitudes.
 
 ## Estado de verificación
