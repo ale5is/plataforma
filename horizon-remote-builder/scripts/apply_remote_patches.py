@@ -47,18 +47,15 @@ helper_end = backend.index("/// The Java home for this version:", helper_anchor)
 backend = backend[:helper_start] + backend[helper_end:]
 
 # Update the preparation source description and the legacy function's documentation.
-version_doc_anchor = backend.index("Downloads Minecraft id (any version on Mojang's list")
-version_doc_start = backend.rfind("///", 0, version_doc_anchor)
-version_fn_start = backend.index("pub fn download_version_for_owner(", version_doc_anchor)
+version_fn_start = backend.index("pub fn download_version_for_owner(")
+version_doc_start = backend.rfind("///", 0, version_fn_start)
 backend = backend[:version_doc_start] + """/// Downloads Minecraft id from Mojang into Horizon's own game folder, in the official
 /// launcher's layout. Returns that folder; no account ownership lookup is performed.
 """ + backend[version_fn_start:]
 
-refill_anchor = backend.find("Horizon's own download (an owner's)")
-if refill_anchor >= 0:
-    refill_start = backend.rfind("///", 0, refill_anchor)
-    refill_fn_start = backend.index("fn refill_own_store(", refill_anchor)
-    backend = backend[:refill_start] + """/// Horizon's public Mojang download may have stopped before the sounds and languages.
+refill_fn_start = backend.index("fn refill_own_store(")
+refill_start = backend.rfind("///", 0, refill_fn_start)
+backend = backend[:refill_start] + """/// Horizon's public Mojang download may have stopped before the sounds and languages.
 /// Complete-assets recovery retries missing files once per run, keeping files already whole.
 """ + backend[refill_fn_start:]
 
