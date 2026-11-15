@@ -1,12 +1,11 @@
 # Horizon Remote Builder
 
-Este repositorio contiene un constructor remoto para mods nativos de Horizon PC.
+Compilador remoto para mods nativos de **Horizon PC**. La rama usa el comando real `horizon-launcher native-build` del proyecto `ale5is/plataforma/main`, ejecutado en un runner Windows x64 de GitHub Actions.
 
 - [Diseño e instrucciones](horizon-remote-builder/README.md)
-- [Plan de implementación](horizon-remote-builder/docs/implementation-plan.md)
-- [Parche de exportación de cliente](horizon-remote-builder/patches/0001-client-output.patch)
-- [Validación automática](.github/workflows/validate-client-export-patch.yml)
+- [Plan técnico y límites](horizon-remote-builder/docs/implementation-plan.md)
+- [Subida, compilación e importación](horizon-remote-builder/scripts/)
 
-El objetivo es compilar los mods en GitHub Actions y producir una carpeta completa del cliente Horizon, no solamente un ejecutable.
+La compilación produce el cliente nativo de Horizon con los mods aplicados. El artefacto no incluye assets ni bibliotecas de Minecraft: al importarlo, el instalador local copia la versión base que ya tiene el usuario y coloca encima el ejecutable compilado y sus datos nativos.
 
-**Estado:** el parche inicial añade `native-build --client-output`. La validación de compilación debe pasar antes de considerar el exportador utilizable. La compilación de mods sigue requiriendo una versión base de Horizon instalada y preparada.
+**Estado:** infraestructura y scripts añadidos; falta pasar la compilación de prueba Windows x64 y comprobar la importación/arranque real.
