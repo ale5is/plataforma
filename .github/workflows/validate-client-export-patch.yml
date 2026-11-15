@@ -1,4 +1,4 @@
-name: Validate remote native client export
+name: Validate remote native client compiler
 
 on:
   workflow_dispatch:
@@ -13,61 +13,62 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: horizon-remote-builder-validation
+  cancel-in-progress: true
+
 jobs:
   compile-check:
     runs-on: windows-latest
     timeout-minutes: 60
     env:
       CARGO_INCREMENTAL: "0"
+      HORIZON_TELEMETRY_URL: "off"
     steps:
-      - name: Checkout builder
+      - name: Checkout builder branch
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
 
-      - name: Checkout pinned Horizon modding source
+      - name: Checkout exact launcher source from main
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          repository: arismoko/horizon
-          ref: 1151e8d700ed05f5168f9b398406cbd332c62f40
-          path: horizon-src
+          repository: ale5is/plataforma
+          ref: 8a1bf01e88d2d603ae565fe4d56ce4c6574cff5f
+          path: launcher-src
           persist-credentials: false
 
-      - name: Install the exact Rust version used by Horizon
-        shell: pwsh
-        run: |
-          rustup toolchain install 1.99.1 --profile minimal --component rustfmt
-          rustup default 1.99.1
-          rustc --version
-          cargo --version
+      - name: Install stable Rust
+        uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec
+        with:
+          toolchain: stable
 
-      - name: Apply remote-build adapter
+      - name: Apply the client-export adapter
         shell: pwsh
         run: |
-          python horizon-remote-builder/scripts/apply_remote_patches.py horizon-src
-          if ($LASTEXITCODE -ne 0) { throw "Remote build patching failed." }
-          if (-not (Select-String -Path "horizon-src/launcher/src/cli.rs" -Pattern 'client-output' -Quiet)) {
+          python horizon-remote-builder/scripts/apply_remote_patches.py launcher-src
+          if ($LASTEXITCODE -ne 0) { throw "Remote compiler patching failed." }
+          if (-not (Select-String -Path "launcher-src/launcher/src/cli.rs" -Pattern 'client-output' -Quiet)) {
             throw "The client-output CLI option was not added."
           }
-          if (-not (Select-String -Path "horizon-src/launcher/src/native_mods.rs" -Pattern 'pub fn build_client' -Quiet)) {
-            throw "The client export implementation was not added."
-          }
-          if (Select-String -Path "horizon-src/launcher/src/backend.rs" -Pattern 'download_for_owner' -Quiet) {
-            throw "The old Microsoft ownership gate remains in the downloader."
+          if (-not (Select-String -Path "launcher-src/launcher/src/native_mods.rs" -Pattern 'pub fn build_client' -Quiet)) {
+            throw "The client build/export implementation was not added."
           }
 
       - name: Check Rust formatting
+        working-directory: launcher-src/launcher
         shell: pwsh
-        run: cargo fmt --manifest-path horizon-src/Cargo.toml --all -- --check
+        run: cargo fmt --all -- --check
 
       - name: Compile-check the patched launcher
+        working-directory: launcher-src/launcher
         shell: pwsh
-        run: cargo check --locked --manifest-path horizon-src/launcher/Cargo.toml
+        run: cargo check --locked
 
       - name: Report
         if: always()
         shell: pwsh
         run: |
-          "Horizon source: arismoko/horizon @ 1151e8d700ed05f5168f9b398406cbd332c62f40" | Out-File $env:GITHUB_STEP_SUMMARY -Append
-          "Adapter: horizon-remote-builder/scripts/apply_remote_patches.py" | Out-File $env:GITHUB_STEP_SUMMARY -Append
-          "This check compiles the patched launcher; it does not yet compile a mod or publish a client overlay." | Out-File $env:GITHUB_STEP_SUMMARY -Append
+          "Launcher source: ale5is/plataforma @ 8a1bf01e88d2d603ae565fe4d56ce4c6574cff5f" | Out-File $env:GITHUB_STEP_SUMMARY -Append
+          "Target: the existing horizon-mixins native mod pipeline (.hnmod and native .hmod)" | Out-File $env:GITHUB_STEP_SUMMARY -Append
+          "This job compiles the patched launcher only. The separate remote-build workflow performs the full game build." | Out-File $env:GITHUB_STEP_SUMMARY -Append
