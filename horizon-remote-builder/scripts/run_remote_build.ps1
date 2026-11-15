@@ -167,12 +167,11 @@ if ($LASTEXITCODE -ne 0) {
 Write-Host "Prepared the base version from Mojang's public game-file endpoints."
 
 Remove-Item Env:GITHUB_TOKEN -ErrorAction SilentlyContinue
-Remove-Item Env:HORIZON_GITHUB_TOKEN -ErrorAction SilentlyContinue
 Remove-Item Env:GH_TOKEN -ErrorAction SilentlyContinue
 Remove-Item Env:ACTIONS_RUNTIME_TOKEN -ErrorAction SilentlyContinue
 Remove-Item Env:ACTIONS_ID_TOKEN_REQUEST_TOKEN -ErrorAction SilentlyContinue
 Remove-Item Env:ACTIONS_ID_TOKEN_REQUEST_URL -ErrorAction SilentlyContinue
-Get-ChildItem Env: | Where-Object { $_.Name -match "TOKEN|SECRET|PASSWORD" } | ForEach-Object {
+Get-ChildItem Env: | Where-Object { $_.Name -match "TOKEN|SECRET|PASSWORD" -and $_.Name -ne "HORIZON_GITHUB_TOKEN" } | ForEach-Object {
     Remove-Item "Env:$($_.Name)" -ErrorAction SilentlyContinue
 }
 
@@ -183,8 +182,14 @@ if ($diskBefore.Free -lt 4GB) {
     throw "Less than 4 GiB is free on the native build volume after preparation."
 }
 $buildLog = Join-Path $env:RUNNER_TEMP "native-build.log"
-& $launcher native-build $modsDirectory --version $baseTag --trust-native-code --profile $profile *> $buildLog
-$buildExit = $LASTEXITCODE
+$buildExit = 0
+try {
+    & $launcher native-build $modsDirectory --version $baseTag --trust-native-code --profile $profile *> $buildLog
+    $buildExit = $LASTEXITCODE
+}
+finally {
+    Remove-Item Env:HORIZON_GITHUB_TOKEN -ErrorAction SilentlyContinue
+}
 $diskAfter = Get-PSDrive -Name $buildDrive
 Write-Host "Free disk after native compile on $($buildDrive): $([math]::Round($diskAfter.Free / 1GB, 2)) GiB"
 Get-Content -LiteralPath $buildLog | Where-Object {
