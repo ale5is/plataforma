@@ -88,7 +88,7 @@ else {
     if ($releaseTag -notmatch "^remote-build-[a-f0-9]{32}$" -or $releaseTag -ne "remote-build-$requestId") {
         throw "The temporary input release tag is invalid."
     }
-    if ($baseVersion -notmatch "^(latest|v[0-9A-Za-z._-]+)$") { throw "The requested Horizon base version is invalid." }
+    if ($baseVersion -notmatch "^(latest|nightly|v[0-9A-Za-z._-]+)$") { throw "The requested Horizon base version is invalid." }
     if ($profile -notin @("performance", "dev", "release")) { throw "The requested build profile is invalid." }
     if (-not $request.public_key_b64) { throw "The request has no output-encryption public key." }
 
@@ -148,13 +148,14 @@ Get-ChildItem Env: | Where-Object { $_.Name -match "TOKEN|SECRET|PASSWORD" } | F
     Remove-Item "Env:$($_.Name)" -ErrorAction SilentlyContinue
 }
 
-$diskBefore = Get-PSDrive -Name C
-Write-Host "Free disk before native compile: $([math]::Round($diskBefore.Free / 1GB, 2)) GiB"
+$buildDrive = [IO.Path]::GetPathRoot($launcherHome).Substring(0, 1)
+$diskBefore = Get-PSDrive -Name $buildDrive
+Write-Host "Free disk before native compile on $($buildDrive): $([math]::Round($diskBefore.Free / 1GB, 2)) GiB"
 $buildLog = Join-Path $env:RUNNER_TEMP "native-build.log"
 & $launcher native-build $modsDirectory --version $baseTag --trust-native-code --profile $profile *> $buildLog
 $buildExit = $LASTEXITCODE
-$diskAfter = Get-PSDrive -Name C
-Write-Host "Free disk after native compile: $([math]::Round($diskAfter.Free / 1GB, 2)) GiB"
+$diskAfter = Get-PSDrive -Name $buildDrive
+Write-Host "Free disk after native compile on $($buildDrive): $([math]::Round($diskAfter.Free / 1GB, 2)) GiB"
 Get-Content -LiteralPath $buildLog | Where-Object {
     $_ -match "^\[\s*\d+:" -or $_ -match "^Built in " -or $_ -match "^Horizon:"
 } | ForEach-Object { Write-Host $_ }
