@@ -124,9 +124,13 @@ Get-ChildItem Env: | Where-Object { $_.Name -match "TOKEN|SECRET|PASSWORD" } | F
     Remove-Item "Env:$($_.Name)" -ErrorAction SilentlyContinue
 }
 
+$diskBefore = Get-PSDrive -Name C
+Write-Host "Free disk before native compile: $([math]::Round($diskBefore.Free / 1GB, 2)) GiB"
 $buildLog = Join-Path $env:RUNNER_TEMP "native-build.log"
 & $launcher native-build $modsDirectory --version $baseTag --trust-native-code --profile $profile *> $buildLog
 $buildExit = $LASTEXITCODE
+$diskAfter = Get-PSDrive -Name C
+Write-Host "Free disk after native compile: $([math]::Round($diskAfter.Free / 1GB, 2)) GiB"
 Get-Content -LiteralPath $buildLog | Where-Object {
     $_ -match "^\[\s*\d+:" -or $_ -match "^Built in " -or $_ -match "^Horizon:"
 } | ForEach-Object { Write-Host $_ }
