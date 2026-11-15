@@ -1826,10 +1826,10 @@ pub fn complete_assets(tag: &str) {
     });
 }
 
-/// Horizon's own download (an owner's) may have stopped before the sounds and the languages,
-/// and the copies of `complete_assets` read them from its store: asked again, once per run, through
-/// the same direct Mojang downloader, which keeps the files
-/// already whole. Called where a download is expected (`reuse_prepared_everywhere`), never on Play.
+/// Horizon's own download may have stopped before the sounds and the languages, and the copies
+/// of `complete_assets` read them from its store: asked again, once per run, through the same
+/// direct Mojang downloader, which keeps files already whole. Called where a download is expected
+/// (`reuse_prepared_everywhere`), never on Play.
 fn refill_own_store(tag: &str) {
     static ASKED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
     let own = data_dir().join("minecraft");
