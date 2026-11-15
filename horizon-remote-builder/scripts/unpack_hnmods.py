@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Safely unpack an outer upload ZIP and its nested .hnmod packages for native-build."""
+"""Safely unpack an outer upload ZIP and its nested native .hnmod/.hmod packages."""
 
 from __future__ import annotations
 
@@ -69,11 +69,11 @@ def manifest_id(archive: zipfile.ZipFile, entries: list[zipfile.ZipInfo]) -> str
         except Exception as exc:
             raise ValueError(f"invalid horizon-mixin.toml: {exc}") from exc
     else:
-        raise ValueError("a .hnmod must contain horizon-native.json or horizon-mixin.toml")
+        raise ValueError("a native .hnmod/.hmod package must contain horizon-native.json or horizon-mixin.toml")
     if not isinstance(mod_id, str) or not VALID_ID.fullmatch(mod_id):
         raise ValueError(f"invalid native mod id: {mod_id!r}")
     if "horizon-native.json" in names and f"mixins/{mod_id}/horizon-mixin.toml" not in names:
-        raise ValueError(f".hnmod is missing mixins/{mod_id}/horizon-mixin.toml")
+        raise ValueError(f"native package is missing mixins/{mod_id}/horizon-mixin.toml")
     return mod_id
 
 
@@ -95,7 +95,10 @@ def extract_checked(archive: zipfile.ZipFile, entries: Iterable[zipfile.ZipInfo]
 
 
 def unpack_nested_packages(staging: Path) -> int:
-    packages = sorted(staging.rglob("*.hnmod"))
+    packages = sorted(
+        path for path in staging.rglob("*")
+        if path.is_file() and path.suffix.lower() in {".hnmod", ".hmod"}
+    )
     if len(packages) > MAX_MODS:
         raise ValueError(f"too many .hnmod packages (maximum {MAX_MODS})")
     used_ids: set[str] = set()
@@ -111,7 +114,7 @@ def unpack_nested_packages(staging: Path) -> int:
                 used_ids.add(mod_id)
                 extract_checked(archive, entries, staging / mod_id)
         except zipfile.BadZipFile as exc:
-            raise ValueError(f"{package.name} is not a valid .hnmod ZIP") from exc
+            raise ValueError(f"{package.name} is not a valid native mod ZIP") from exc
         package.unlink()
     return len(packages)
 
@@ -165,18 +168,16 @@ def main() -> int:
             except zipfile.BadZipFile as exc:
                 raise ValueError("the uploaded file is not a valid ZIP") from exc
 
-            if any(staging.rglob("*.hmod")):
-                raise ValueError(".hmod content packages are not compiled; submit .hnmod or a native source folder")
             package_count = unpack_nested_packages(staging)
             source = flatten_single_wrapper(staging)
             if not has_bundle(source):
                 raise ValueError(
-                    "no native mod found; provide .hnmod files or folders containing "
-                    "horizon-mixin.toml / horizon-native.json. .hmod content packs are not compiled."
+                    "no native mod found; provide .hnmod/.hmod packages with native manifests "
+                    "or folders containing horizon-mixin.toml / horizon-native.json. Content-only .hmod packages are not compiled."
                 )
             shutil.copytree(source, args.output, dirs_exist_ok=True)
 
-        print(f"Prepared native mod input ({package_count} .hnmod package(s)).")
+        print(f"Prepared native mod input ({package_count} native package(s)).")
         return 0
     except Exception as exc:
         shutil.rmtree(args.output, ignore_errors=True)
