@@ -64,7 +64,7 @@ else {
 
     if ($requestId -notmatch "^[a-f0-9]{32}$") { throw "The request id is invalid." }
     if ($releaseTag -notmatch "^remote-build-[a-f0-9]{32}$") { throw "The temporary input release tag is invalid." }
-    if ($baseVersion -notmatch "^(latest|v[0-9A-Za-z._-]+|nightly)$") { throw "The requested Horizon base version is invalid." }
+    if ($baseVersion -notmatch "^(latest|v[0-9A-Za-z._-]+)$") { throw "The requested Horizon base version is invalid." }
     if ($profile -notin @("performance", "dev", "release")) { throw "The requested build profile is invalid." }
     if (-not $request.public_key_b64) { throw "The request has no output-encryption public key." }
 
