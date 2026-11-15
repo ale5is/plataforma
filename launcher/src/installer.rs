@@ -540,8 +540,8 @@ mod tests {
             PathBuf::from(r"C:\Games\PavoHorizon")
         );
         assert_eq!(
-            folder_for(Path::new(r"C:\Games\horizon launcher")),
-            PathBuf::from(r"C:\Games\horizon launcher")
+            folder_for(Path::new(r"C:\Games\pavohorizon")),
+            PathBuf::from(r"C:\Games\pavohorizon")
         );
     }
 
