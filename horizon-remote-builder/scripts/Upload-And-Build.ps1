@@ -231,7 +231,6 @@ try {
     Decrypt-RemoteBuild $encryptedPath $payloadZip $rsa
     $importScript = Join-Path $PSScriptRoot "Install-RemoteNativeBuild.ps1"
     & $importScript -ArtifactZip $payloadZip -LauncherHome $LauncherHome -Instance $Instance -LauncherExe $LauncherExe
-    if ($LASTEXITCODE -ne 0) { throw "The local import script failed." }
 
     Invoke-GitHub "DELETE" "https://api.github.com/repos/$repository/releases/$releaseId" | Out-Null
     try {
