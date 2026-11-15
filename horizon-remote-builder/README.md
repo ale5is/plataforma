@@ -83,12 +83,12 @@ Como este repositorio es privado, `windows-latest` usa el runner estándar de **
 - El runner es efímero y el job de compilación no tiene permisos de escritura en el repositorio.
 - El token de API permanece solo en el proceso del launcher y se elimina del entorno de los procesos Cargo mediante `patches/scrub-horizon-github-token.patch`; el script lo elimina también del proceso padre al terminar.
 - El resultado se cifra con AES-GCM y la clave se protege con RSA-OAEP-SHA256. La clave privada se mantiene en el proceso PowerShell local.
-- El borrador de Release no se publica y se elimina después de instalar o cuando falla la solicitud.
+- El borrador de Release no se publica y se elimina después de instalar o cuando falla la solicitud. El JSON pequeño de `requests/` se conserva como registro privado; solo contiene metadatos y una clave pública, nunca la clave privada ni el paquete del mod.
 - El instalador local no sobrescribe una versión existente y comprueba el ejecutable, los metadatos, los recursos y cada archivo nativo con SHA-256.
 
 ## Prueba de humo
 
-El workflow reconoce un commit cuyo mensaje sea exactamente `Start remote builder smoke test`. Ese modo compila el fixture mínimo `fixtures/noop_mod` sin crear una solicitud privada ni publicar un artefacto. Sirve para verificar el runner, toolchain, descarga de base, `native-build` y exportación antes de usar mods reales.
+El smoke se dispara actualizando `horizon-remote-builder/requests/smoke.json` con el mensaje de commit exacto `Start remote builder smoke test`. Ese modo compila el fixture mínimo `fixtures/noop_mod`; no crea un Release privado ni publica un artefacto. Sirve para verificar el runner, toolchain, descarga de base, `native-build` y exportación antes de usar mods reales.
 
 ## Estado actual
 
@@ -102,4 +102,6 @@ El workflow reconoce un commit cuyo mensaje sea exactamente `Start remote builde
 - [ ] Probar una subida real de .hnmod y otra de .hmod nativo.
 - [ ] Verificar el arranque del cliente importado en la PC local.
 
-Workflow: https://github.com/ale5is/plataforma/actions/workflows/remote-native-build.yml
+Workflow de compilación: https://github.com/ale5is/plataforma/actions/workflows/remote-native-build.yml
+
+Workflow de validación ligera: https://github.com/ale5is/plataforma/actions/workflows/remote-builder-validation.yml
