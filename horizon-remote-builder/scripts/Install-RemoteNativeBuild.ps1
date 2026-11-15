@@ -180,7 +180,13 @@ try {
         $existingMetadata = Join-Path $destination "native-mods.json"
         $existingClient = Join-Path $destination "horizon-client.exe"
         $existingMarker = Join-Path $destination ".installed"
-        $existingResources = Join-Path $destination ".local\horizon-client\horizon-resources.json"
+        $existingResourceRoot = Join-Path $destination ".local\horizon-client"
+        $existingResources = if (Test-Path -LiteralPath $existingResourceRoot -PathType Container) {
+            Get-ChildItem -LiteralPath $existingResourceRoot -Filter "horizon-resources.json" -File -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+        }
+        else {
+            $null
+        }
         $expectedNativeData = @()
         if ($manifest.native_data) { $expectedNativeData = @($manifest.native_data) }
         $existingDataRoot = Join-Path $destination "native-data"
@@ -202,7 +208,7 @@ try {
             }
         }
         if ((Test-Path -LiteralPath $existingMetadata) -and (Test-Path -LiteralPath $existingClient) -and
-            (Test-Path -LiteralPath $existingMarker) -and (Test-Path -LiteralPath $existingResources) -and
+            (Test-Path -LiteralPath $existingMarker) -and ($null -ne $existingResources) -and
             (Get-Sha256 $existingMetadata) -eq [string]$manifest.metadata_sha256 -and
             (Get-Sha256 $existingClient) -eq [string]$manifest.client_sha256 -and
             $existingDataMatches) {
