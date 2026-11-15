@@ -99,6 +99,8 @@ New-Item -ItemType Directory -Path $staging | Out-Null
 $zipPath = Join-Path $temp "mods.zip"
 $releaseTag = $null
 $releaseId = $null
+$requestPath = $null
+$requestSha = $null
 $rsa = [System.Security.Cryptography.RSA]::Create()
 $rsa.KeySize = 3072
 
@@ -176,8 +178,10 @@ try {
         content = [Convert]::ToBase64String($requestBytes)
         branch = $branch
     }
-    $requestUri = "https://api.github.com/repos/$repository/contents/horizon-remote-builder/requests/$id.json"
+    $requestPath = "horizon-remote-builder/requests/$id.json"
+    $requestUri = "https://api.github.com/repos/$repository/contents/$requestPath"
     $created = Invoke-GitHub "PUT" $requestUri $requestBody
+    $requestSha = [string]$created.content.sha
     $commitSha = [string]$created.commit.sha
     $run = $null
 
@@ -238,6 +242,17 @@ try {
     Write-Host "Imported build archive: $payloadZip"
 }
 catch {
+    if ($requestPath -and $requestSha) {
+        try {
+            Invoke-GitHub "DELETE" "https://api.github.com/repos/$repository/contents/$requestPath" @{
+                message = "Remove failed remote native build request"
+                sha = $requestSha
+                branch = $branch
+            } | Out-Null
+        }
+        catch {
+        }
+    }
     if ($releaseId) {
         try {
             Invoke-GitHub "DELETE" "https://api.github.com/repos/$repository/releases/$releaseId" | Out-Null
