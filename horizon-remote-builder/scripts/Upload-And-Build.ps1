@@ -85,8 +85,8 @@ else {
 }
 if (-not $token) { throw "A GitHub token is required." }
 
-if ($BaseVersion -notmatch "^(latest|v[0-9A-Za-z._-]+|nightly)$") {
-    throw "BaseVersion must be latest, nightly, or a Horizon release tag."
+if ($BaseVersion -notmatch "^(latest|v[0-9A-Za-z._-]+)$") {
+    throw "BaseVersion must be latest or an exact Horizon release tag."
 }
 if (-not $Instance -or $Instance -match "[\\/:]") {
     throw "Instance must be an instance id, such as horizon."
