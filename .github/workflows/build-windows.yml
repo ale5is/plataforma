@@ -1,4 +1,4 @@
-name: Build Horizon Offline Launcher (Windows)
+name: Build PavoHorizon (Windows)
 
 on:
   workflow_dispatch:
@@ -46,13 +46,13 @@ jobs:
       - name: Upload Windows installer
         uses: actions/upload-artifact@v4
         with:
-          name: Horizon-Offline-Launcher-Setup
-          path: dist/Horizon-Offline-Launcher-Setup.exe
+          name: PavoHorizon-Setup
+          path: dist/PavoHorizon-Setup.exe
           if-no-files-found: error
 
       - name: Upload standalone executable
         uses: actions/upload-artifact@v4
         with:
-          name: horizon-launcher-windows-x64
+          name: PavoHorizon-windows-x64
           path: launcher/target/release/horizon-launcher.exe
           if-no-files-found: error
