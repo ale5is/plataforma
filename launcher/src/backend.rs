@@ -942,7 +942,7 @@ pub fn data_dir() -> PathBuf {
     }
     dirs::data_dir()
         .unwrap_or_else(std::env::temp_dir)
-        .join("horizon-launcher")
+        .join("pavohorizon")
 }
 
 /// A canonical path without Windows' verbatim prefix: `canonicalize` gives `\\?\C:\...` there,
@@ -2507,7 +2507,7 @@ pub fn game_home() -> PathBuf {
     }
     dirs::data_dir()
         .unwrap_or_else(std::env::temp_dir)
-        .join("horizon")
+        .join("pavohorizon-game")
 }
 
 /// Whether No AI is on: every AI feature hidden and off (`horizon_core::no_ai`, kept in the
@@ -4497,8 +4497,8 @@ mod tests {
             PathBuf::from(r"\\?\UNC\server\share\native")
         );
         assert_eq!(
-            plain("/home/me/.local/share/horizon-launcher/native"),
-            PathBuf::from("/home/me/.local/share/horizon-launcher/native")
+            plain("/home/me/.local/share/pavohorizon/native"),
+            PathBuf::from("/home/me/.local/share/pavohorizon/native")
         );
     }
 
@@ -4513,7 +4513,7 @@ mod tests {
         assert!(!ascii(Path::new(
             r"C:\Users\Кириченко Павло\AppData\Roaming\horizon-launcher"
         )));
-        assert!(!ascii(Path::new("/høme/me/horizon-launcher")));
+        assert!(!ascii(Path::new("/høme/me/pavohorizon")));
         // A space splits windres' include folders, which matters on Windows only.
         let spaced = Path::new(r"C:\Users\Jane Doe\AppData\Roaming\horizon-launcher");
         assert!(ascii(spaced));
@@ -5609,8 +5609,8 @@ mod tests {
         fs::write(theirs.join("download.zip"), b"their download").unwrap();
         fs::write(mine.join("download.zip"), b"mine").unwrap();
 
-        remove_stage(&work, &work.join("unpacked").join("horizon-launcher"));
-        remove_stage(&work, &mine.join("..").join("horizon-launcher"));
+        remove_stage(&work, &work.join("unpacked").join("pavohorizon"));
+        remove_stage(&work, &mine.join("..").join("pavohorizon"));
         remove_stage(&work, &work);
         assert!(mine.exists() && theirs.exists());
 
@@ -6561,7 +6561,7 @@ mod tests {
             std::env::temp_dir().join(format!("horizon-launcher-replace-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
-        let exe = dir.join("horizon-launcher");
+        let exe = dir.join("pavohorizon");
         fs::write(&exe, "old").unwrap();
         // Another update swaps the file under the running launcher.
         fs::write(dir.join("other"), "other update").unwrap();
