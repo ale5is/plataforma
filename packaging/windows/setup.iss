@@ -1,4 +1,4 @@
-; Horizon Offline Launcher's Windows installer (Inno Setup 6), built by .github/workflows/launcher.yml:
+; PavoHorizon's Windows installer (Inno Setup 6), built by .github/workflows/launcher.yml:
 ;   iscc /DAppVersion=1.2.0 /DSource=path\to\horizon-launcher.exe /Odist packaging\windows\setup.iss
 ; It installs for this user only, without administrator rights, in the same place as install.ps1
 ; (%LOCALAPPDATA%\Programs\HorizonOfflineLauncher), so either one updates the other's install and the
@@ -11,8 +11,8 @@
 #ifndef Source
   #define Source "..\..\launcher\target\release\horizon-launcher.exe"
 #endif
-#define AppName "Horizon Offline Launcher"
-#define AppExe "horizon-offline-launcher.exe"
+#define AppName "PavoHorizon"
+#define AppExe "horizon-launcher.exe"
 
 [Setup]
 AppId={{6F0C3B7E-4A1D-4C8B-9E52-3D7A1F2B8C90}
@@ -30,7 +30,7 @@ DisableReadyPage=yes
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
-OutputBaseFilename=Horizon-Offline-Launcher-Setup
+OutputBaseFilename=PavoHorizon-Setup
 SetupIconFile=..\icons\horizon.ico
 UninstallDisplayIcon={app}\{#AppExe}
 UninstallDisplayName={#AppName}
