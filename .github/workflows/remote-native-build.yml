@@ -6,7 +6,6 @@ on:
       - horizon-remote-builder
     paths:
       - "horizon-remote-builder/requests/*.json"
-      - "horizon-remote-builder/trigger-smoke.txt"
 
 permissions:
   contents: read
