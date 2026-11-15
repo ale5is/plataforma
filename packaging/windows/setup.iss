@@ -1,9 +1,8 @@
 ; PavoHorizon's Windows installer (Inno Setup 6), built by .github/workflows/build-windows.yml:
 ;   iscc /DAppVersion=1.2.0 /DSource=path\to\horizon-launcher.exe /Odist packaging\windows\setup.iss
-; It installs for this user only, without administrator rights, in the same per-user install directory
-; (%LOCALAPPDATA%\Programs\PavoHorizon), so PavoHorizon cannot replace the original launcher's install and the
-; launcher's own updates replace the same file. Uninstalling keeps the game, worlds and settings
-; (%APPDATA%\horizon-launcher).
+; It installs for this user only, without administrator rights, in its own per-user install directory
+; (%LOCALAPPDATA%\Programs\PavoHorizon), so it cannot replace the original launcher. Uninstalling
+; keeps PavoHorizon game data in (%APPDATA%\pavohorizon) unless the user explicitly removes it.
 
 #ifndef AppVersion
   #define AppVersion "0.0.0"
