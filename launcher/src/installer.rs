@@ -24,9 +24,9 @@ pub const APP_NAME: &str = "PavoHorizon";
 const BINARY: &str = "horizon-launcher.exe";
 const PUBLISHER: &str = "PavoHorizon";
 const ABOUT_URL: &str = "https://github.com/ale5is/plataforma";
-const UNINSTALL_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\HorizonLauncher";
-const OWN_KEY: &str = r"Software\Horizon\Launcher";
-const ASIDE_PREFIX: &str = "horizon-launcher-uninstall-";
+const UNINSTALL_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\PavoHorizon";
+const OWN_KEY: &str = r"Software\PavoHorizon\Launcher";
+const ASIDE_PREFIX: &str = "pavohorizon-uninstall-";
 
 /// What the setup window shows: installing, or removing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
