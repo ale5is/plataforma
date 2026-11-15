@@ -8,7 +8,7 @@ La fuente de verdad es `ale5is/plataforma/main`, no un fork distinto de Horizon.
 
 El comando no compila solo un archivo del mod: aplica los mixins de `horizon-mixins` a la revisión de Horizon requerida y construye el cliente completo. El resultado instalado en la carpeta de versiones contiene `horizon-client.exe`, `native-mods.json` y, si existen, datos post-build en `native-data/`.
 
-Starling compila para Android ARM64. Su resultado no es compatible con Windows; aquí se usa el target Windows x64 nativo del launcher.
+Starling compila mods en el propio dispositivo Android con un toolchain Android/ARM64; no ofrece este servicio remoto ni genera un cliente Windows. Este builder usa el pipeline nativo de Horizon para Windows x64.
 
 ## 2. Formatos de entrada
 
