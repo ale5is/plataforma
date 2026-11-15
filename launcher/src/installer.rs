@@ -579,7 +579,7 @@ mod tests {
             .map_or(temp.clone(), PathBuf::from);
         let dir = temp.join(format!("horizon-link-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
-        let exe = dir.join("PavoHorizon").join("horizon-launcher.exe");
+        let exe = dir.join("PavoHorizon").join("PavoHorizon.exe");
         fs::create_dir_all(exe.parent().unwrap()).unwrap();
         fs::write(&exe, b"x").unwrap();
         let link = dir.join("PavoHorizon.lnk");
