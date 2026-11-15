@@ -2,7 +2,7 @@ diff --git a/launcher/src/native_mods.rs b/launcher/src/native_mods.rs
 index 0000000..0000000 100644
 --- a/launcher/src/native_mods.rs
 +++ b/launcher/src/native_mods.rs
-@@ -2738,6 +2738,61 @@ pub fn build_server(
+@@ -2738,6 +2738,67 @@ pub fn build_server(
      })
  }
  
@@ -74,7 +74,7 @@ diff --git a/launcher/src/cli.rs b/launcher/src/cli.rs
 index 0000000..0000000 100644
 --- a/launcher/src/cli.rs
 +++ b/launcher/src/cli.rs
-@@ -790,6 +790,16 @@ enum Cmd {
+@@ -790,5 +790,14 @@ enum Cmd {
          )]
          server_output: Option<PathBuf>,
 +        /// Export mode: build a complete playable client version folder into this directory.
@@ -97,7 +97,7 @@ index 0000000..0000000 100644
              instance,
              version,
              update,
-@@ -1310,6 +1321,42 @@ fn run() -> Result<(), String> {
+@@ -1310,5 +1321,36 @@ fn run() -> Result<(), String> {
              let steps = |step: native_mods::Step| {
                  let secs = started.elapsed().as_secs();
                  eprintln!("[{:>2}:{:02}] {}", secs / 60, secs % 60, step.label())
