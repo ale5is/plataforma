@@ -23,6 +23,13 @@ El runner nunca recibe la clave privada. El payload publicado en el borrador est
 
 No todo archivo .hmod es código compilable. El criterio es que el paquete tenga el manifiesto nativo y las fuentes de mixins que requiere Horizon.
 
+### Límites de carga
+
+- ZIP de subida: 32 MiB.
+- Cada paquete anidado: hasta 160 MiB descomprimido.
+- Total descomprimido de todos los paquetes: 512 MiB.
+- Máximo 32 paquetes; los ZIP también tienen límites de entradas para evitar archivos maliciosos o desproporcionados.
+
 ## Uso desde Windows
 
 Abrí PowerShell 7 en la carpeta del repositorio y ejecutá:
@@ -52,7 +59,7 @@ El script pide un Fine-grained Personal Access Token para este repositorio. Perm
 
 El token no se guarda en el repositorio ni se envía al runner como token personal. El workflow usa su propio `GITHUB_TOKEN` de solo lectura durante la compilación y un token de escritura únicamente en el job posterior de publicación.
 
-El script espera a que termine Actions, descifra el resultado y lo instala. El ZIP descifrado queda en la carpeta de salida indicada por `-OutputDirectory` (por defecto `remote-native-build`).
+El script espera a que termine Actions (el job tiene un límite de 120 minutos), descifra el resultado y lo instala. El ZIP descifrado queda en la carpeta de salida indicada por `-OutputDirectory` (por defecto `remote-native-build`).
 
 ## Descarga y preparación de Minecraft
 
