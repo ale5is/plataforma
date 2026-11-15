@@ -1,1 +1,1 @@
-Run the final pinned-source Windows x64 .hnmod smoke test with runner disk cleanup.
+Run PowerShell parser and native package extraction tests without compiling the game.
