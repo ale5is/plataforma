@@ -73,7 +73,7 @@ El flujo remoto respeta los pins de Horizon y de `horizon-mixins`: no fuerza `--
 
 El workflow usa `windows-latest` x64 y conserva cachés de toolchain Rust, dependencias Cargo y el build del launcher. No comparte el directorio de salida de una compilación de mod con otra. El job limpia herramientas preinstaladas que no necesita y mide el espacio libre en el volumen real de `RUNNER_TEMP`.
 
-El runner estándar tiene recursos limitados, especialmente almacenamiento. Si la compilación supera el espacio disponible, el job fallará y mostrará el espacio libre; no se debe presentar una build incompleta como exitosa. Un runner Windows más grande puede requerir un plan GitHub Team/Enterprise o un runner propio.
+Como este repositorio es privado, `windows-latest` usa el runner estándar de **2 CPU, 8 GB RAM y 14 GB SSD**. Eso probablemente compile más lento que tu Ryzen 5 5600G: la ventaja es que la PC débil que recibirá el cliente no compila nada. Si el build supera el espacio disponible, el job fallará y mostrará el espacio libre; no se debe presentar una build incompleta como exitosa. Los runners administrados más grandes requieren GitHub Team/Enterprise Cloud; la alternativa es un runner Windows propio. [Especificaciones oficiales de GitHub](https://docs.github.com/en/actions/reference/runners/github-hosted-runners#standard-github-hosted-runners-for-private-repositories).
 
 ## Seguridad y límites
 
