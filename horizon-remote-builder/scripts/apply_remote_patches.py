@@ -77,6 +77,75 @@ new_install = """    /// The player's own install (any launcher's); missing game
 if enum_block.count(old_install) != 1:
     raise SystemExit("backend.rs: MinecraftFrom documentation changed unexpectedly")
 backend = backend[:enum_start] + enum_block.replace(old_install, new_install, 1) + backend[enum_end:]
+# Replace the old ownership-gate tests with a test of the public downloader.
+test_start = backend.index("/// The launcher downloads Mojang's game files")
+test_end = backend.index("/// A preparation that reuses the imported game files", test_start)
+new_test = """    /// Public Mojang game-file downloads do not require a Microsoft account.
+    #[test]
+    fn mojang_download_does_not_require_sign_in() {
+        let dir = std::env::temp_dir().join(format!("horizon-public-mojang-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let pins = sources::Pins::read(&serde_json::json!({ "minecraft": {
+            "version": "26.3",
+            "client_sha1": "00",
+            "manifest_sha1": "00",
+        }})).unwrap();
+        let asked = std::sync::Mutex::new(Vec::<String>::new());
+        let fetch = |url: &str| -> Result<Vec<u8>, String> {
+            asked.lock().unwrap().push(url.to_string());
+            Err("network intentionally disabled in test".into())
+        };
+        let log = |_: String| {};
+        assert!(download_from_mojang(&pins, &dir, &fetch, &log).is_err());
+        assert!(!asked.lock().unwrap().is_empty());
+        let _ = fs::remove_dir_all(&dir);
+
+        let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut files = vec![src.clone()];
+        let mut sources = Vec::new();
+        while let Some(path) = files.pop() {
+            if path.is_dir() {
+                files.extend(fs::read_dir(&path).unwrap().map(|e| e.unwrap().path()));
+            } else if path.extension().is_some_and(|e| e == "rs") {
+                let name = path.file_name().unwrap().to_string_lossy().to_string();
+                let in_tests = name.contains("tests") || path.parent().unwrap() != src;
+                let mut text = fs::read_to_string(&path).unwrap().replace("\\r\\n", "\\n");
+                text.truncate(text.find("#[cfg(test)]").unwrap_or(text.len()));
+                sources.push((name, in_tests, text));
+            }
+        }
+        let calls: Vec<_> = sources
+            .iter()
+            .filter(|(_, tests, _)| !tests)
+            .flat_map(|(name, _, text)| text.matches("mojang::download(").map(move |_| name.as_str()))
+            .collect();
+        assert_eq!(calls, ["backend.rs"]);
+        let backend = &sources.iter().find(|(n, ..)| n == "backend.rs").unwrap().2;
+        let body = |f: &str| {
+            let start = backend.find(&format!("\\nfn {f}(")).unwrap();
+            &backend[start..start + backend[start + 1..].find("\\n}\\n").unwrap()]
+        };
+        assert!(body("download_from_mojang").contains("mojang::download("));
+        assert!(!backend.contains("download_for_owner("));
+        assert!(!backend.contains("fn download_for("));
+        assert!(body("refill_own_store").contains("download_from_mojang("));
+        assert!(!body("refill_own_store").contains("account::launch("));
+        let public = |f: &str| {
+            let start = backend.find(&format!("\\npub fn {f}(")).unwrap();
+            &backend[start..start + backend[start + 1..].find("\\n}\\n").unwrap()]
+        };
+        assert!(public("reuse_prepared_everywhere").contains("refill_own_store("));
+        assert!(!public("complete_assets").contains("refill_own_store("));
+        for host in ["piston-data", "libraries.minecraft.net", "resources.download.minecraft.net"] {
+            for (name, tests, text) in &sources {
+                assert!(*tests || name == "mojang.rs" || !text.contains(host), "{name} names {host}");
+            }
+        }
+    }
+
+"""
+backend = backend[:test_start] + new_test + backend[test_end:]
+
 backend_path.write_text(backend, encoding="utf-8", newline="\n")
 
 native_path = root / "launcher/src/native_mods.rs"
