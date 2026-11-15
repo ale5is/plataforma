@@ -165,6 +165,8 @@ def main() -> int:
             except zipfile.BadZipFile as exc:
                 raise ValueError("the uploaded file is not a valid ZIP") from exc
 
+            if any(staging.rglob("*.hmod")):
+                raise ValueError(".hmod content packages are not compiled; submit .hnmod or a native source folder")
             package_count = unpack_nested_packages(staging)
             source = flatten_single_wrapper(staging)
             if not has_bundle(source):
