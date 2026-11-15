@@ -1,0 +1,61 @@
+name: Validate Horizon client export patch
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "horizon-remote-builder/patches/**"
+      - ".github/workflows/validate-client-export-patch.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  compile-check:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout builder
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+
+      - name: Checkout pinned Horizon source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: horizon-rust/horizon
+          ref: e346e57da6694449ba2488c6baaeebf1e11e7fc7
+          path: horizon-src
+          persist-credentials: false
+
+      - name: Install Rust
+        shell: pwsh
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustc --version
+          cargo --version
+
+      - name: Apply and validate patch
+        shell: pwsh
+        run: |
+          git -C horizon-src apply --check "$env:GITHUB_WORKSPACE/horizon-remote-builder/patches/0001-client-output.patch"
+          git -C horizon-src apply "$env:GITHUB_WORKSPACE/horizon-remote-builder/patches/0001-client-output.patch"
+          if (-not (Select-String -Path "horizon-src/launcher/src/cli.rs" -Pattern 'client-output' -Quiet)) {
+            throw "The client-output CLI option was not added."
+          }
+          if (-not (Select-String -Path "horizon-src/launcher/src/native_mods.rs" -Pattern 'pub fn build_client' -Quiet)) {
+            throw "The client export implementation was not added."
+          }
+
+      - name: Compile-check Horizon launcher
+        shell: pwsh
+        run: cargo check --locked --manifest-path horizon-src/launcher/Cargo.toml
+
+      - name: Report
+        if: always()
+        shell: pwsh
+        run: |
+          "Upstream: horizon-rust/horizon @ e346e57da6694449ba2488c6baaeebf1e11e7fc7" | Out-File $env:GITHUB_STEP_SUMMARY -Append
+          "Patch: horizon-remote-builder/patches/0001-client-output.patch" | Out-File $env:GITHUB_STEP_SUMMARY -Append
+          "This job compile-checks the patched launcher. It does not yet build a mod or publish a client artifact." | Out-File $env:GITHUB_STEP_SUMMARY -Append
