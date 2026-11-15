@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/ale5is/plataforma/actions/workflows/build-windows.yml"><b>Download for Windows</b></a> ·
+  <a href="https://github.com/ale5is/plataforma/actions/workflows/build-windows.yml"><b>Windows build artifacts</b></a> ·
   <a href="#install">Install</a> ·
   <a href="#first-run">First run</a> ·
   <a href="#faq">FAQ</a> ·
@@ -32,7 +32,7 @@
 - **You can pick your own jar.** "Choose jar…" takes a `26.3.jar` from anywhere: TLauncher, your Downloads folder, a USB stick. Without a choice, the launcher finds it by itself in the folders of the official launcher, TLauncher, Prism, MultiMC, Modrinth, AstralRinth, ATLauncher, GDLauncher and Dawn.
 - **Updates come from this repository only.** The launcher and the game update themselves from its releases, signed with its own key, so an upstream update can't bring the account requirement back.
 - **Horizon's latest fixes.** The game is built from Horizon's current Nightly with this fork's changes on top.
-- **A real Windows installer**, or one command on any system, with desktop and Start menu shortcuts.
+- **A Windows installer** with Start menu and optional desktop shortcuts. Current automated builds are published as GitHub Actions artifacts.
 
 Everything else works as in Horizon: mods, resource packs, instances, servers, playing with friends by invite code.
 
@@ -41,36 +41,18 @@ Everything else works as in Horizon: mods, resource packs, instances, servers, p
 ## Install
 
 <p align="center">
-  <a href="https://github.com/ale5is/plataforma/actions/workflows/build-windows.yml"><img src="https://img.shields.io/badge/Download%20for%20Windows-Setup.exe-6C4AE0?style=for-the-badge&logo=windows&logoColor=white" alt="Download for Windows"></a>
+  <a href="https://github.com/ale5is/plataforma/actions/workflows/build-windows.yml"><img src="https://img.shields.io/badge/Windows%20build%20artifacts-GitHub%20Actions-6C4AE0?style=for-the-badge&logo=windows&logoColor=white" alt="Download for Windows"></a>
 </p>
 
 ### Windows
 
-1. **[Download `PavoHorizon-Setup.exe`](https://github.com/ale5is/plataforma/actions/workflows/build-windows.yml)**.
+1. Open the [latest successful Windows build](https://github.com/ale5is/plataforma/actions/workflows/build-windows.yml) and download the `PavoHorizon-Setup` artifact from its Artifacts section.
 2. **Run it.** If Windows says "Windows protected your PC", click **More info → Run anyway** (the file just isn't code-signed).
 3. **Install → Finish.** The launcher opens by itself; its shortcuts are in the Start menu and, if you ticked it, on the desktop.
 
 No administrator rights needed: it installs for your user only, in `%LOCALAPPDATA%\Programs\HorizonOfflineLauncher`. To remove it: Settings → Apps → PavoHorizon → Uninstall. Your worlds and settings stay.
 
-<details>
-<summary>Without the installer: one command in PowerShell</summary>
-
-Win+X → Terminal, then:
-
-```powershell
-irm https://github.com/ale5is/plataforma/releases/latest/download/install.ps1 | iex
-```
-
-It puts the launcher in the same place, with the same shortcuts.
-</details>
-
-### Linux and macOS
-
-```sh
-curl -fsSL https://github.com/ale5is/plataforma/releases/latest/download/install.sh | sh
-```
-
-Then start it with `horizon-offline-launcher`. On Linux it adds itself to the applications menu.
+Currently, automated downloadable builds are provided for Windows. Linux and macOS can be built from source (see below).
 
 ## First run
 
@@ -83,7 +65,9 @@ Your offline name is changed with the player button at the top right; its skin i
 
 ## Download Minecraft from Mojang
 
-The launcher can fetch the version JSON, client JAR, libraries and assets directly from Mojang, verify each file against Mojang's published size and SHA-1, and then run Horizon's normal preparation. It does not use third-party mirrors or bundle Minecraft files. Microsoft sign-in is not required for the download itself. File integrity is still checked against Mojang's published size and SHA-1. Online-mode multiplayer still requires a valid Microsoft account. See [the complete download and setup explanation](docs/descarga-minecraft-mojang.md).\n\n## FAQ
+The launcher can fetch the version JSON, client JAR, libraries and assets directly from Mojang, verify each file against Mojang's published size and SHA-1, and then run Horizon's normal preparation. It does not use third-party mirrors or bundle Minecraft files. Microsoft sign-in is not required for the download itself. File integrity is still checked against Mojang's published size and SHA-1. Online-mode multiplayer still requires a valid Microsoft account. See [the complete download and setup explanation](docs/descarga-minecraft-mojang.md).
+
+## FAQ
 
 **Will a jar of another version (1.21, say) work?** No. Horizon reproduces 26.3 exactly: its data and network protocol are tied to that version. The launcher checks the file's checksum and says so when the jar isn't the right one.
 
@@ -109,7 +93,7 @@ Windows (needs [Visual Studio Build Tools](https://visualstudio.microsoft.com/vi
 
 ```powershell
 git clone https://github.com/ale5is/plataforma
-cd Horizon-Offline-Launcher
+cd plataforma
 powershell -ExecutionPolicy Bypass -File build.ps1
 ```
 
@@ -192,25 +176,7 @@ The game and nearly all of the code are [Horizon](https://github.com/horizon-rus
 
 Права администратора не нужны: установка только для вашего пользователя, в `%LOCALAPPDATA%\Programs\HorizonOfflineLauncher`. Удалить: «Параметры» → «Приложения» → PavoHorizon → «Удалить». Миры и настройки останутся.
 
-<details>
-<summary>Без установщика: одна команда в PowerShell</summary>
-
-Win+X → «Терминал», затем:
-
-```powershell
-irm https://github.com/ale5is/plataforma/releases/latest/download/install.ps1 | iex
-```
-
-Лаунчер встанет в то же место, с теми же ярлыками.
-</details>
-
-**Linux и macOS:**
-
-```sh
-curl -fsSL https://github.com/ale5is/plataforma/releases/latest/download/install.sh | sh
-```
-
-После установки лаунчер запускается командой `horizon-offline-launcher`. На Linux он сам добавит себя в меню приложений.
+Сейчас готовые автоматические сборки доступны для Windows. Linux и macOS можно собрать из исходников (см. ниже).
 
 ### Первый запуск
 
