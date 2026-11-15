@@ -40,7 +40,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: ${{ github.repository }}
-          ref: main
+          ref: 8a1bf01e88d2d603ae565fe4d56ce4c6574cff5f
           path: horizon-src
           persist-credentials: false
 
@@ -97,6 +97,33 @@ jobs:
           }
           Write-Host "All builder scripts passed syntax validation."
 
+      - name: Reclaim unused Windows runner disk
+        shell: pwsh
+        run: |
+          $paths = @(
+            "C:\hostedtoolcache\windows\Android",
+            "C:\hostedtoolcache\windows\Go",
+            "C:\hostedtoolcache\windows\Java",
+            "C:\hostedtoolcache\windows\Ruby",
+            "C:\hostedtoolcache\windows\CodeQL",
+            "C:\hostedtoolcache\windows\Miniconda",
+            "C:\Program Files\Android",
+            "$env:USERPROFILE\.nuget\packages"
+          )
+          foreach ($path in $paths) {
+            if (Test-Path -LiteralPath $path) {
+              Remove-Item -LiteralPath $path -Recurse -Force -ErrorAction SilentlyContinue
+            }
+          }
+          $drive = [IO.Path]::GetPathRoot($env:RUNNER_TEMP).Substring(0, 1)
+          $disk = Get-PSDrive -Name $drive
+          $free = [math]::Round($disk.Free / 1GB, 2)
+          "Build volume: $($drive):" | Out-File $env:GITHUB_STEP_SUMMARY -Append
+          "Free space after cleanup: $free GiB" | Out-File $env:GITHUB_STEP_SUMMARY -Append
+          if ($disk.Free -lt 4GB) {
+            throw "Less than 4 GiB is free on the build volume."
+          }
+
       - name: Install stable Rust
         uses: dtolnay/rust-toolchain@stable
 
@@ -107,7 +134,7 @@ jobs:
             ${{ runner.temp }}\horizon-launcher\rust
             ${{ runner.temp }}\horizon-launcher\cargo
             horizon-src\launcher\target
-          key: horizon-windows-x64-${{ hashFiles('horizon-src/**/Cargo.lock', 'horizon-src/launcher/src/rust_toolchain.rs') }}
+          key: horizon-windows-x64-8a1bf01-${{ hashFiles('horizon-src/**/Cargo.lock', 'horizon-src/launcher/src/rust_toolchain.rs') }}
 
       - name: Build the launcher used by the remote compiler
         working-directory: horizon-src\launcher
