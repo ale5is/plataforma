@@ -27,7 +27,7 @@
 
 [Horizon](https://github.com/horizon-rust/horizon) is Minecraft: Java Edition 26.3 rewritten in Rust: its own renderer, world, mobs and redstone, compatible with vanilla worlds. This repository is a fork of it where:
 
-- **No account is required.** Play starts the game offline under your own name, and everything works without one: mods, resource packs, shaders, instances, servers, friends. These builds have no Microsoft sign-in at all.
+- **Offline play stays available.** You can start the game under your own name without signing in. Builds configured with their own Microsoft application can also sign in optionally, verify Java Edition ownership and download Minecraft 26.3 directly from Mojang. This is needed for the automatic download and online-mode authentication; it does not remove offline play.
 - **Your own skin and cape.** Pick a skin PNG (classic or slim arms) and a cape PNG in Settings → Account: you wear them in single player and on servers that send no skin of their own.
 - **You can pick your own jar.** "Choose jar…" takes a `26.3.jar` from anywhere: TLauncher, your Downloads folder, a USB stick. Without a choice, the launcher finds it by itself in the folders of the official launcher, TLauncher, Prism, MultiMC, Modrinth, AstralRinth, ATLauncher, GDLauncher and Dawn.
 - **Updates come from this repository only.** The launcher and the game update themselves from its releases, signed with its own key, so an upstream update can't bring the account requirement back.
@@ -74,14 +74,14 @@ Then start it with `horizon-offline-launcher`. On Linux it adds itself to the ap
 
 ## First run
 
-1. **Have Minecraft 26.3.** If you don't yet, download and start version **26.3** once in any launcher (official, TLauncher, Prism…).
+1. **Choose how to get the game files.** If you already have Minecraft 26.3, start it once in any launcher (official, TLauncher, Prism…). If you don't have the files, use a build configured with Microsoft sign-in, sign in with an account that owns Java Edition, and choose **Download and prepare**. The build needs its own Microsoft App ID approved by Mojang; see [Mojang download setup](docs/descarga-minecraft-mojang.md).
 2. **Open Horizon Offline Launcher.** It downloads the latest Horizon by itself.
 3. **Press "Prepare"** on the Resources row. The launcher finds your `26.3.jar` and builds the textures and sounds from it: once, in a few minutes. If it can't find the jar, press **"Choose jar…"** and pick `26.3.jar`; it is usually in `.minecraft\versions\26.3\`.
 4. **Press "Play".**
 
 Your offline name is changed with the player button at the top right; its skin in Settings → Account.
 
-## FAQ
+## Download Minecraft from Mojang\n\nThe launcher can fetch the version JSON, client JAR, libraries and assets directly from Mojang, verify each file against Mojang's published size and SHA-1, and then run Horizon's normal preparation. It does not use third-party mirrors or bundle Minecraft files. Microsoft sign-in is optional for offline play, but automatic downloads require a Microsoft account that owns Java Edition and a build configured with its own Mojang-approved application ID. See [the complete download and setup explanation](docs/descarga-minecraft-mojang.md).\n\n## FAQ
 
 **Will a jar of another version (1.21, say) work?** No. Horizon reproduces 26.3 exactly: its data and network protocol are tied to that version. The launcher checks the file's checksum and says so when the jar isn't the right one.
 
