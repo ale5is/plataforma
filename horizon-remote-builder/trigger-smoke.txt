@@ -1,1 +1,1 @@
-Run the Windows x64 native-build pipeline smoke test.
+Run the packaged .hnmod extraction and Windows x64 native-build smoke test.
