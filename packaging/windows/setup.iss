@@ -1,7 +1,7 @@
 ; PavoHorizon's Windows installer (Inno Setup 6), built by .github/workflows/build-windows.yml:
 ;   iscc /DAppVersion=1.2.0 /DSource=path\to\horizon-launcher.exe /Odist packaging\windows\setup.iss
 ; It installs for this user only, without administrator rights, in the same per-user install directory
-; (%LOCALAPPDATA%\Programs\HorizonOfflineLauncher), so either one updates the other's install and the
+; (%LOCALAPPDATA%\Programs\PavoHorizon), so PavoHorizon cannot replace the original launcher's install and the
 ; launcher's own updates replace the same file. Uninstalling keeps the game, worlds and settings
 ; (%APPDATA%\horizon-launcher).
 
@@ -23,7 +23,7 @@ AppPublisher=PavoHorizon
 AppPublisherURL=https://github.com/ale5is/plataforma
 AppSupportURL=https://github.com/ale5is/plataforma/issues
 AppUpdatesURL=https://github.com/ale5is/plataforma/actions/workflows/build-windows.yml
-DefaultDirName={localappdata}\Programs\HorizonOfflineLauncher
+DefaultDirName={localappdata}\Programs\PavoHorizon
 DisableDirPage=yes
 DisableProgramGroupPage=yes
 DisableReadyPage=yes
