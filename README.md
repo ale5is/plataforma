@@ -74,14 +74,14 @@ Then start it with `horizon-offline-launcher`. On Linux it adds itself to the ap
 
 ## First run
 
-1. **Choose how to get the game files.** If you already have Minecraft 26.3, start it once in any launcher (official, TLauncher, Prism…). If you don't have the files, use a build configured with Microsoft sign-in, sign in with an account that owns Java Edition, and choose **Download and prepare**. The build needs its own Microsoft App ID approved by Mojang; see [Mojang download setup](docs/descarga-minecraft-mojang.md).
+1. **Choose how to get the game files.** If you already have Minecraft 26.3, start it once in any launcher (official, TLauncher, Prism…). If you don't have the files, choose **Download and prepare**; the launcher downloads them directly from Mojang without a Microsoft sign-in. See [Mojang download setup](docs/descarga-minecraft-mojang.md).
 2. **Open Horizon Offline Launcher.** It downloads the latest Horizon by itself.
 3. **Press "Prepare"** on the Resources row. The launcher finds your `26.3.jar` and builds the textures and sounds from it: once, in a few minutes. If it can't find the jar, press **"Choose jar…"** and pick `26.3.jar`; it is usually in `.minecraft\versions\26.3\`.
 4. **Press "Play".**
 
 Your offline name is changed with the player button at the top right; its skin in Settings → Account.
 
-## Download Minecraft from Mojang\n\nThe launcher can fetch the version JSON, client JAR, libraries and assets directly from Mojang, verify each file against Mojang's published size and SHA-1, and then run Horizon's normal preparation. It does not use third-party mirrors or bundle Minecraft files. Microsoft sign-in is optional for offline play, but automatic downloads require a Microsoft account that owns Java Edition and a build configured with its own Mojang-approved application ID. See [the complete download and setup explanation](docs/descarga-minecraft-mojang.md).\n\n## FAQ
+## Download Minecraft from Mojang\n\nThe launcher can fetch the version JSON, client JAR, libraries and assets directly from Mojang, verify each file against Mojang's published size and SHA-1, and then run Horizon's normal preparation. It does not use third-party mirrors or bundle Minecraft files. Microsoft sign-in is not required for the download itself. File integrity is still checked against Mojang's published size and SHA-1. Online-mode multiplayer still requires a valid Microsoft account. See [the complete download and setup explanation](docs/descarga-minecraft-mojang.md).\n\n## FAQ
 
 **Will a jar of another version (1.21, say) work?** No. Horizon reproduces 26.3 exactly: its data and network protocol are tied to that version. The launcher checks the file's checksum and says so when the jar isn't the right one.
 
