@@ -36,7 +36,7 @@ El launcher principal usa `horizon_mods::index::native::Bundle::read` y `native_
 - Aceptar `.hmod` como entrada en `Upload-And-Build.ps1`, sin asumir que todos son compilables.
 - Actualizar `unpack_hnmods.py` para extraer tanto `.hnmod` como `.hmod` y validar que cada paquete tenga manifiesto nativo. Los `.hmod` solo de contenido fallan con un error explícito.
 - Rechazar enlaces simbólicos/reparse points en carpetas de mods locales antes de empaquetar.
-- Hacer que los scripts locales respeten `HORIZON_LAUNCHER_HOME` si el usuario tiene una ruta personalizada.
+- Hacer que los scripts locales respeten `HORIZON_LAUNCHER_HOME` y detecten la ubicación configurada en `location.json` / `HORIZON_LAUNCHER_LOCATION_FILE`, con fallback a la carpeta predeterminada.
 - Verificar native-data, recursos base y marcador de instalación cuando el importador encuentra una versión que ya existe.
 - Aceptar `nightly` como base también en el runner remoto, igual que en el script de subida.
 - Medir el espacio libre en el volumen real de `RUNNER_TEMP`, no asumir que siempre es C:.
