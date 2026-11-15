@@ -49,7 +49,7 @@ Parámetros principales:
 - `-Profile`: `performance`, `dev` o `release`.
 - `-BaseVersion`: `latest`, `nightly` o una versión `v...`.
 - `-Instance`: instancia local que recibirá la build; por defecto `horizon`.
-- `-LauncherHome`: carpeta de datos del launcher. Por defecto usa `HORIZON_LAUNCHER_HOME` si está definido; si no, `%APPDATA%\horizon-launcher`.
+- `-LauncherHome`: carpeta de datos del launcher. Por defecto usa `HORIZON_LAUNCHER_HOME` si está definido; si no, detecta la ruta configurada en `%APPDATA%\horizon-launcher-location\location.json` (o en `HORIZON_LAUNCHER_LOCATION_FILE`); si no hay una ubicación válida, usa `%APPDATA%\horizon-launcher`.
 - `-LauncherExe`: opcional; se necesita si el instalador debe instalar/preparar localmente la versión base.
 
 El script pide un Fine-grained Personal Access Token para este repositorio. Permisos necesarios:
