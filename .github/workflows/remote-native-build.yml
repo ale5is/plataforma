@@ -231,12 +231,6 @@ jobs:
             gh api --method DELETE "repos/$REPOSITORY/releases/assets/$input_asset"
           fi
 
-          request_path="horizon-remote-builder/requests/$REQUEST_ID.json"
-          request_sha="$(gh api "repos/$REPOSITORY/contents/$request_path?ref=horizon-remote-builder" --jq '.sha')"
-          gh api --method DELETE "repos/$REPOSITORY/contents/$request_path" \
-            -f message="Clean up remote native build request $REQUEST_ID" \
-            -f sha="$request_sha" \
-            -f branch="horizon-remote-builder"
 
   cleanup-failed-request:
     needs:
@@ -262,11 +256,3 @@ jobs:
           fi
           gh api --method DELETE "repos/$REPOSITORY/git/refs/tags/$RELEASE_TAG" 2>/dev/null
 
-          request_path="horizon-remote-builder/requests/$REQUEST_ID.json"
-          request_sha="$(gh api "repos/$REPOSITORY/contents/$request_path?ref=horizon-remote-builder" --jq '.sha' 2>/dev/null)"
-          if [ -n "$request_sha" ]; then
-            gh api --method DELETE "repos/$REPOSITORY/contents/$request_path" \
-              -f message="Clean up failed remote native build request $REQUEST_ID" \
-              -f sha="$request_sha" \
-              -f branch="horizon-remote-builder"
-          fi
