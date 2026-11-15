@@ -1,7 +1,7 @@
 //! Per-user setup on Windows, no administrator needed.
 //!
 //! `PavoHorizon-Setup.exe` (the launcher's own binary under another name, made by the
-//! release workflow) copies itself to `%LOCALAPPDATA%\Programs\PavoHorizon\horizon-launcher.exe`,
+//! release workflow) copies itself to `%LOCALAPPDATA%\Programs\PavoHorizon\PavoHorizon.exe`,
 //! makes the Start menu shortcut (and the desktop one if asked) and the Uninstall entry under HKCU,
 //! and starts the installed copy. `PavoHorizon.exe uninstall` takes it all away again: the
 //! launcher's data folder only when asked, the game's folder never.
