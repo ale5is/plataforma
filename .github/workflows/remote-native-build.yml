@@ -82,6 +82,17 @@ jobs:
           path: horizon-src
           persist-credentials: false
 
+      - name: Apply the remote-builder token-isolation patch
+        shell: pwsh
+        run: |
+          $patch = Join-Path $env:GITHUB_WORKSPACE "builder\horizon-remote-builder\patches\scrub-horizon-github-token.patch"
+          $source = Join-Path $env:GITHUB_WORKSPACE "horizon-src"
+          git -C $source apply $patch
+          if ($LASTEXITCODE -ne 0) { throw "Could not apply the native-build token-isolation patch." }
+          $hash = (Get-FileHash -LiteralPath $patch -Algorithm SHA256).Hash.ToLowerInvariant()
+          "HORIZON_SOURCE_PATCH_SHA256=$hash" | Add-Content -LiteralPath $env:GITHUB_ENV
+          Write-Host "Applied token-isolation patch $hash"
+
       - name: Read the queued request
         id: request
         shell: pwsh
