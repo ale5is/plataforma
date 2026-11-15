@@ -100,7 +100,7 @@ def unpack_nested_packages(staging: Path) -> int:
         if path.is_file() and path.suffix.lower() in {".hnmod", ".hmod"}
     )
     if len(packages) > MAX_MODS:
-        raise ValueError(f"too many .hnmod packages (maximum {MAX_MODS})")
+        raise ValueError(f"too many native packages (maximum {MAX_MODS})")
     used_ids: set[str] = set()
     for package in packages:
         if package.stat().st_size > MAX_OUTER_BYTES:
