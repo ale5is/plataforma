@@ -31,8 +31,9 @@ jobs:
       - name: Replace repository contents with the release source
         shell: bash
         run: |
-          rsync -a --delete --exclude='.git' upstream/ ./
-          rm -rf upstream
+          mv upstream "$RUNNER_TEMP/horizon-upstream"
+          rsync -a --delete --exclude='.git' "$RUNNER_TEMP/horizon-upstream/" ./
+          rm -rf "$RUNNER_TEMP/horizon-upstream"
           git add -A
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
