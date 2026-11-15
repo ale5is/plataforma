@@ -11,7 +11,7 @@
   #define Source "..\..\launcher\target\release\horizon-launcher.exe"
 #endif
 #define AppName "PavoHorizon"
-#define AppExe "horizon-launcher.exe"
+#define AppExe "PavoHorizon.exe"
 
 [Setup]
 AppId={{6F0C3B7E-4A1D-4C8B-9E52-3D7A1F2B8C90}
