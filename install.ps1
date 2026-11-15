@@ -17,7 +17,7 @@ param(
 $ErrorActionPreference = "Stop"
 $Name = "PavoHorizon"
 $Dir = Join-Path $env:LOCALAPPDATA "Programs\PavoHorizon"
-$Target = Join-Path $Dir "horizon-launcher.exe"
+$Target = Join-Path $Dir "PavoHorizon.exe"
 
 function Say($text) { Write-Host "  $text" }
 
