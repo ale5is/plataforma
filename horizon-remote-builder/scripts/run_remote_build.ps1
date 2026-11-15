@@ -115,12 +115,13 @@ if ($LASTEXITCODE -ne 0) {
 }
 Write-Host "Prepared the base version from Mojang's public game-file endpoints."
 
-if (-not $Smoke) {
-    Remove-Item Env:GITHUB_TOKEN -ErrorAction SilentlyContinue
-    Remove-Item Env:GH_TOKEN -ErrorAction SilentlyContinue
-    Remove-Item Env:ACTIONS_RUNTIME_TOKEN -ErrorAction SilentlyContinue
-    Remove-Item Env:ACTIONS_ID_TOKEN_REQUEST_TOKEN -ErrorAction SilentlyContinue
-    Remove-Item Env:ACTIONS_ID_TOKEN_REQUEST_URL -ErrorAction SilentlyContinue
+Remove-Item Env:GITHUB_TOKEN -ErrorAction SilentlyContinue
+Remove-Item Env:GH_TOKEN -ErrorAction SilentlyContinue
+Remove-Item Env:ACTIONS_RUNTIME_TOKEN -ErrorAction SilentlyContinue
+Remove-Item Env:ACTIONS_ID_TOKEN_REQUEST_TOKEN -ErrorAction SilentlyContinue
+Remove-Item Env:ACTIONS_ID_TOKEN_REQUEST_URL -ErrorAction SilentlyContinue
+Get-ChildItem Env: | Where-Object { $_.Name -match "TOKEN|SECRET|PASSWORD" } | ForEach-Object {
+    Remove-Item "Env:$($_.Name)" -ErrorAction SilentlyContinue
 }
 
 $buildLog = Join-Path $env:RUNNER_TEMP "native-build.log"
@@ -183,6 +184,9 @@ if (Test-Path -LiteralPath $nativeData -PathType Container) {
 $dataFiles = @()
 $payloadData = Join-Path $payload "native-data"
 if (Test-Path -LiteralPath $payloadData -PathType Container) {
+    if (Get-ChildItem -LiteralPath $payloadData -Force -Recurse | Where-Object { $_.Attributes -band [System.IO.FileAttributes]::ReparsePoint }) {
+        throw "Native build output contains a reparse point; refusing to export it."
+    }
     $dataFiles = @(Get-ChildItem -LiteralPath $payloadData -File -Recurse | ForEach-Object {
         [ordered]@{
             path = $_.FullName.Substring($payloadData.Length).TrimStart("\").Replace("\", "/")
