@@ -1,28 +1,24 @@
 <#
 .SYNOPSIS
-  Installs Horizon Offline Launcher on Windows: the launcher, a Start menu shortcut and a desktop
+  Installs PavoHorizon on Windows: the launcher, a Start menu shortcut and a desktop
   shortcut. No administrator rights needed.
 
 .DESCRIPTION
   One line, in PowerShell:
-    irm https://github.com/gerdaroot/Horizon-Offline-Launcher/releases/latest/download/install.ps1 | iex
-
-  Or with a launcher you built yourself (build.ps1 does this for you):
+  With a launcher you built yourself (build.ps1 does this for you):
     .\install.ps1 -Exe launcher\target\release\horizon-launcher.exe
 #>
 param(
-    # A local horizon-launcher.exe to install instead of downloading the latest release.
+    # The local PavoHorizon launcher executable to install.
     [string]$Exe = "",
     # Don't start the launcher when it is installed.
     [switch]$NoStart
 )
 
 $ErrorActionPreference = "Stop"
-$Repo = "gerdaroot/Horizon-Offline-Launcher"
-$Asset = "horizon-launcher-windows-x64.zip"
-$Name = "Horizon Offline Launcher"
+$Name = "PavoHorizon"
 $Dir = Join-Path $env:LOCALAPPDATA "Programs\HorizonOfflineLauncher"
-$Target = Join-Path $Dir "horizon-offline-launcher.exe"
+$Target = Join-Path $Dir "horizon-launcher.exe"
 
 function Say($text) { Write-Host "  $text" }
 
@@ -39,25 +35,13 @@ Get-Process | Where-Object { $_.Path -eq $Target } | ForEach-Object {
 
 New-Item -ItemType Directory -Force -Path $Dir | Out-Null
 
-if ($Exe) {
-    if (-not (Test-Path $Exe)) { throw "No file at $Exe" }
-    Say "Installing $Exe"
-    Copy-Item $Exe $Target -Force
-} else {
-    $url = "https://github.com/$Repo/releases/latest/download/$Asset"
-    Say "Downloading the latest release"
-    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-    $work = Join-Path $env:TEMP "horizon-offline-launcher-install"
-    Remove-Item $work -Recurse -Force -ErrorAction SilentlyContinue
-    New-Item -ItemType Directory -Force -Path $work | Out-Null
-    $zip = Join-Path $work $Asset
-    Invoke-WebRequest -Uri $url -OutFile $zip -UseBasicParsing
-    Expand-Archive $zip -DestinationPath $work -Force
-    $new = Get-ChildItem $work -Recurse -Filter "horizon-launcher.exe" | Select-Object -First 1
-    if (-not $new) { throw "The download has no horizon-launcher.exe" }
-    Move-Item $new.FullName $Target -Force
-    Remove-Item $work -Recurse -Force -ErrorAction SilentlyContinue
+if (-not $Exe) {
+    throw "No public release installer is configured here. Download PavoHorizon-Setup.exe from this repository's Windows Actions build, or pass -Exe with a locally built horizon-launcher.exe."
 }
+if (-not (Test-Path -LiteralPath $Exe -PathType Leaf)) { throw "No file at $Exe" }
+Say "Installing $Exe"
+Copy-Item -LiteralPath $Exe -Destination $Target -Force
+
 # Downloaded files carry a "from the internet" mark that makes Windows ask before each start.
 Unblock-File $Target -ErrorAction SilentlyContinue
 
