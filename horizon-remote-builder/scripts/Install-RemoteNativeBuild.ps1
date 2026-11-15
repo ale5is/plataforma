@@ -223,6 +223,9 @@ try {
             $existingDataFiles = @(Get-ChildItem -LiteralPath $existingDataRoot -File -Recurse)
         }
         $existingDataMatches = $existingDataFiles.Count -eq $expectedNativeData.Count
+        if (Test-Path -LiteralPath $existingDataRoot -PathType Leaf) {
+            $existingDataMatches = $false
+        }
         if ($existingDataMatches) {
             foreach ($item in $expectedNativeData) {
                 $relative = [string]$item.path
