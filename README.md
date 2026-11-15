@@ -1,11 +1,11 @@
-<h1 align="center">Horizon Offline Launcher</h1>
+<h1 align="center">PavoHorizon</h1>
 
 <p align="center">
   <b>A launcher for <a href="https://github.com/horizon-rust/horizon">Horizon</a> (Minecraft: Java Edition 26.3 rewritten in Rust) that plays without a Microsoft account and lets you pick your own jar.</b>
 </p>
 
 <p align="center">
-  <a href="https://github.com/gerdaroot/Horizon-Offline-Launcher/releases/latest/download/Horizon-Offline-Launcher-Setup.exe"><b>Download for Windows</b></a> ·
+  <a href="https://github.com/ale5is/plataforma/actions/workflows/build-windows.yml"><b>Download for Windows</b></a> ·
   <a href="#install">Install</a> ·
   <a href="#first-run">First run</a> ·
   <a href="#faq">FAQ</a> ·
@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/gerdaroot/Horizon-Offline-Launcher/actions/workflows/launcher.yml"><img src="https://github.com/gerdaroot/Horizon-Offline-Launcher/actions/workflows/launcher.yml/badge.svg" alt="Build"></a>
+  <a href="https://github.com/ale5is/plataforma/actions/workflows/build-windows.yml"><img src="https://github.com/ale5is/plataforma/actions/workflows/build-windows.yml/badge.svg" alt="Build"></a>
   <img src="https://img.shields.io/badge/Minecraft-Java%2026.3-5D9C3F" alt="Minecraft Java 26.3">
   <img src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-2A2470" alt="Windows, Linux, macOS">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-3B2F7E" alt="MIT"></a>
@@ -41,16 +41,16 @@ Everything else works as in Horizon: mods, resource packs, instances, servers, p
 ## Install
 
 <p align="center">
-  <a href="https://github.com/gerdaroot/Horizon-Offline-Launcher/releases/latest/download/Horizon-Offline-Launcher-Setup.exe"><img src="https://img.shields.io/badge/Download%20for%20Windows-Setup.exe-6C4AE0?style=for-the-badge&logo=windows&logoColor=white" alt="Download for Windows"></a>
+  <a href="https://github.com/ale5is/plataforma/actions/workflows/build-windows.yml"><img src="https://img.shields.io/badge/Download%20for%20Windows-Setup.exe-6C4AE0?style=for-the-badge&logo=windows&logoColor=white" alt="Download for Windows"></a>
 </p>
 
 ### Windows
 
-1. **[Download `Horizon-Offline-Launcher-Setup.exe`](https://github.com/gerdaroot/Horizon-Offline-Launcher/releases/latest/download/Horizon-Offline-Launcher-Setup.exe)**.
+1. **[Download `PavoHorizon-Setup.exe`](https://github.com/ale5is/plataforma/actions/workflows/build-windows.yml)**.
 2. **Run it.** If Windows says "Windows protected your PC", click **More info → Run anyway** (the file just isn't code-signed).
 3. **Install → Finish.** The launcher opens by itself; its shortcuts are in the Start menu and, if you ticked it, on the desktop.
 
-No administrator rights needed: it installs for your user only, in `%LOCALAPPDATA%\Programs\HorizonOfflineLauncher`. To remove it: Settings → Apps → Horizon Offline Launcher → Uninstall. Your worlds and settings stay.
+No administrator rights needed: it installs for your user only, in `%LOCALAPPDATA%\Programs\HorizonOfflineLauncher`. To remove it: Settings → Apps → PavoHorizon → Uninstall. Your worlds and settings stay.
 
 <details>
 <summary>Without the installer: one command in PowerShell</summary>
@@ -58,7 +58,7 @@ No administrator rights needed: it installs for your user only, in `%LOCALAPPDAT
 Win+X → Terminal, then:
 
 ```powershell
-irm https://github.com/gerdaroot/Horizon-Offline-Launcher/releases/latest/download/install.ps1 | iex
+irm https://github.com/ale5is/plataforma/releases/latest/download/install.ps1 | iex
 ```
 
 It puts the launcher in the same place, with the same shortcuts.
@@ -67,7 +67,7 @@ It puts the launcher in the same place, with the same shortcuts.
 ### Linux and macOS
 
 ```sh
-curl -fsSL https://github.com/gerdaroot/Horizon-Offline-Launcher/releases/latest/download/install.sh | sh
+curl -fsSL https://github.com/ale5is/plataforma/releases/latest/download/install.sh | sh
 ```
 
 Then start it with `horizon-offline-launcher`. On Linux it adds itself to the applications menu.
@@ -75,13 +75,15 @@ Then start it with `horizon-offline-launcher`. On Linux it adds itself to the ap
 ## First run
 
 1. **Choose how to get the game files.** If you already have Minecraft 26.3, start it once in any launcher (official, TLauncher, Prism…). If you don't have the files, choose **Download and prepare**; the launcher downloads them directly from Mojang without a Microsoft sign-in. See [Mojang download setup](docs/descarga-minecraft-mojang.md).
-2. **Open Horizon Offline Launcher.** It downloads the latest Horizon by itself.
+2. **Open PavoHorizon.** It downloads the latest Horizon by itself.
 3. **Press "Prepare"** on the Resources row. The launcher finds your `26.3.jar` and builds the textures and sounds from it: once, in a few minutes. If it can't find the jar, press **"Choose jar…"** and pick `26.3.jar`; it is usually in `.minecraft\versions\26.3\`.
 4. **Press "Play".**
 
 Your offline name is changed with the player button at the top right; its skin in Settings → Account.
 
-## Download Minecraft from Mojang\n\nThe launcher can fetch the version JSON, client JAR, libraries and assets directly from Mojang, verify each file against Mojang's published size and SHA-1, and then run Horizon's normal preparation. It does not use third-party mirrors or bundle Minecraft files. Microsoft sign-in is not required for the download itself. File integrity is still checked against Mojang's published size and SHA-1. Online-mode multiplayer still requires a valid Microsoft account. See [the complete download and setup explanation](docs/descarga-minecraft-mojang.md).\n\n## FAQ
+## Download Minecraft from Mojang
+
+The launcher can fetch the version JSON, client JAR, libraries and assets directly from Mojang, verify each file against Mojang's published size and SHA-1, and then run Horizon's normal preparation. It does not use third-party mirrors or bundle Minecraft files. Microsoft sign-in is not required for the download itself. File integrity is still checked against Mojang's published size and SHA-1. Online-mode multiplayer still requires a valid Microsoft account. See [the complete download and setup explanation](docs/descarga-minecraft-mojang.md).\n\n## FAQ
 
 **Will a jar of another version (1.21, say) work?** No. Horizon reproduces 26.3 exactly: its data and network protocol are tied to that version. The launcher checks the file's checksum and says so when the jar isn't the right one.
 
@@ -106,7 +108,7 @@ Your offline name is changed with the player button at the top right; its skin i
 Windows (needs [Visual Studio Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) with "Desktop development with C++"):
 
 ```powershell
-git clone https://github.com/gerdaroot/Horizon-Offline-Launcher
+git clone https://github.com/ale5is/plataforma
 cd Horizon-Offline-Launcher
 powershell -ExecutionPolicy Bypass -File build.ps1
 ```
@@ -132,7 +134,7 @@ Both are signed with the repository's key (the `RELEASE_SIGNING_KEY` secret); la
 
 ## How it differs from Horizon
 
-| | Horizon | Horizon Offline Launcher |
+| | Horizon | PavoHorizon |
 |---|---|---|
 | Microsoft account | required | not needed |
 | Your own skin offline | no | yes, Settings → Account |
@@ -151,10 +153,10 @@ The game and nearly all of the code are [Horizon](https://github.com/horizon-rus
 
 ## Русский
 
-**Horizon Offline Launcher** — лаунчер для [Horizon](https://github.com/horizon-rust/horizon) (Minecraft: Java Edition 26.3, переписанный на Rust) без обязательного аккаунта Microsoft и с выбором своего jar.
+**PavoHorizon** — лаунчер для [Horizon](https://github.com/horizon-rust/horizon) (Minecraft: Java Edition 26.3, переписанный на Rust) без обязательного аккаунта Microsoft и с выбором своего jar.
 
 <p>
-  <a href="https://github.com/gerdaroot/Horizon-Offline-Launcher/releases/latest/download/Horizon-Offline-Launcher-Setup.exe"><b>Скачать для Windows</b></a> ·
+  <a href="https://github.com/ale5is/plataforma/actions/workflows/build-windows.yml"><b>Скачать для Windows</b></a> ·
   <a href="#установка">Установка</a> ·
   <a href="#первый-запуск">Первый запуск</a> ·
   <a href="#вопросы">Вопросы</a> ·
@@ -179,16 +181,16 @@ The game and nearly all of the code are [Horizon](https://github.com/horizon-rus
 ### Установка
 
 <p align="center">
-  <a href="https://github.com/gerdaroot/Horizon-Offline-Launcher/releases/latest/download/Horizon-Offline-Launcher-Setup.exe"><img src="https://img.shields.io/badge/%D0%A1%D0%BA%D0%B0%D1%87%D0%B0%D1%82%D1%8C%20%D0%B4%D0%BB%D1%8F%20Windows-Setup.exe-6C4AE0?style=for-the-badge&logo=windows&logoColor=white" alt="Скачать для Windows"></a>
+  <a href="https://github.com/ale5is/plataforma/actions/workflows/build-windows.yml"><img src="https://img.shields.io/badge/%D0%A1%D0%BA%D0%B0%D1%87%D0%B0%D1%82%D1%8C%20%D0%B4%D0%BB%D1%8F%20Windows-Setup.exe-6C4AE0?style=for-the-badge&logo=windows&logoColor=white" alt="Скачать для Windows"></a>
 </p>
 
 **Windows**
 
-1. **[Скачайте `Horizon-Offline-Launcher-Setup.exe`](https://github.com/gerdaroot/Horizon-Offline-Launcher/releases/latest/download/Horizon-Offline-Launcher-Setup.exe)**.
+1. **[Скачайте `PavoHorizon-Setup.exe`](https://github.com/ale5is/plataforma/actions/workflows/build-windows.yml)**.
 2. **Запустите его.** Если Windows покажет «Windows защитила ваш компьютер», нажмите **«Подробнее» → «Выполнить в любом случае»** (файл просто не подписан сертификатом).
 3. **«Установить» → «Завершить».** Лаунчер откроется сам; ярлыки — в меню «Пуск» и, если отметили галочку, на рабочем столе.
 
-Права администратора не нужны: установка только для вашего пользователя, в `%LOCALAPPDATA%\Programs\HorizonOfflineLauncher`. Удалить: «Параметры» → «Приложения» → Horizon Offline Launcher → «Удалить». Миры и настройки останутся.
+Права администратора не нужны: установка только для вашего пользователя, в `%LOCALAPPDATA%\Programs\HorizonOfflineLauncher`. Удалить: «Параметры» → «Приложения» → PavoHorizon → «Удалить». Миры и настройки останутся.
 
 <details>
 <summary>Без установщика: одна команда в PowerShell</summary>
@@ -196,7 +198,7 @@ The game and nearly all of the code are [Horizon](https://github.com/horizon-rus
 Win+X → «Терминал», затем:
 
 ```powershell
-irm https://github.com/gerdaroot/Horizon-Offline-Launcher/releases/latest/download/install.ps1 | iex
+irm https://github.com/ale5is/plataforma/releases/latest/download/install.ps1 | iex
 ```
 
 Лаунчер встанет в то же место, с теми же ярлыками.
@@ -205,7 +207,7 @@ irm https://github.com/gerdaroot/Horizon-Offline-Launcher/releases/latest/downlo
 **Linux и macOS:**
 
 ```sh
-curl -fsSL https://github.com/gerdaroot/Horizon-Offline-Launcher/releases/latest/download/install.sh | sh
+curl -fsSL https://github.com/ale5is/plataforma/releases/latest/download/install.sh | sh
 ```
 
 После установки лаунчер запускается командой `horizon-offline-launcher`. На Linux он сам добавит себя в меню приложений.
@@ -213,7 +215,7 @@ curl -fsSL https://github.com/gerdaroot/Horizon-Offline-Launcher/releases/latest
 ### Первый запуск
 
 1. **Нужен Minecraft 26.3.** Если его ещё нет, скачайте и один раз запустите версию **26.3** в любом лаунчере (официальном, TLauncher, Prism и т. д.).
-2. **Откройте Horizon Offline Launcher.** Он сам скачает последнюю версию Horizon.
+2. **Откройте PavoHorizon.** Он сам скачает последнюю версию Horizon.
 3. **Нажмите «Подготовить»** в строке «Ресурсы». Лаунчер найдёт ваш `26.3.jar` и соберёт из него текстуры и звуки. Это делается один раз и занимает несколько минут. Если jar не нашёлся, нажмите **«Выбрать jar…»** и укажите файл `26.3.jar`; обычно он лежит в `.minecraft\versions\26.3\`.
 4. **Нажмите «Играть».**
 
@@ -244,7 +246,7 @@ curl -fsSL https://github.com/gerdaroot/Horizon-Offline-Launcher/releases/latest
 Windows (нужны [Visual Studio Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) с «Разработкой классических приложений на C++»):
 
 ```powershell
-git clone https://github.com/gerdaroot/Horizon-Offline-Launcher
+git clone https://github.com/ale5is/plataforma
 cd Horizon-Offline-Launcher
 powershell -ExecutionPolicy Bypass -File build.ps1
 ```
@@ -270,7 +272,7 @@ GitHub Actions собирает Windows, Linux и macOS (Apple Silicon и Intel)
 
 ### Чем отличается от Horizon
 
-| | Horizon | Horizon Offline Launcher |
+| | Horizon | PavoHorizon |
 |---|---|---|
 | Аккаунт Microsoft | обязателен | не нужен |
 | Свой скин без аккаунта | нет | да, «Настройки → Аккаунт» |
