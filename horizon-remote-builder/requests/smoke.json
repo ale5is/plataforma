@@ -1,0 +1,4 @@
+{
+  "smoke": true,
+  "purpose": "Validate the remote native build pipeline without a real mod"
+}
