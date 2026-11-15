@@ -323,6 +323,8 @@ fn the_modrinth_app_atlauncher_and_gdlauncher_are_found() {
     for (root, base, jar) in [
         ("ModrinthApp", "meta", "versions/26.3/26.3.jar"),
         ("AstralRinthApp", "meta", "versions/26.3/26.3.jar"),
+        // SKLauncher keeps the official launcher's layout in its own folder (#23).
+        (".sklauncher", "", "versions/26.3/26.3.jar"),
         (
             "atlauncher",
             "",
