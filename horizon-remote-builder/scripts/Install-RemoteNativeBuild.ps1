@@ -139,16 +139,30 @@ try {
 
     $versionsDirectory = Join-Path $LauncherHome "versions"
     $baseDirectory = Join-Path $versionsDirectory $baseVersion
-    if (-not (Test-Path -LiteralPath (Join-Path $baseDirectory ".installed") -PathType Leaf)) {
+    $baseInstalled = Test-Path -LiteralPath (Join-Path $baseDirectory ".installed") -PathType Leaf
+    $resourceRoot = Join-Path $baseDirectory ".local\horizon-client"
+    $preparedManifest = if (Test-Path -LiteralPath $resourceRoot -PathType Container) {
+        Get-ChildItem -LiteralPath $resourceRoot -Filter "horizon-resources.json" -File -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+    }
+    else {
+        $null
+    }
+
+    if (-not $baseInstalled -or -not $preparedManifest) {
         if (-not $LauncherExe -or -not (Test-Path -LiteralPath $LauncherExe -PathType Leaf)) {
-            throw "Base version $baseVersion is not installed. Install and prepare it in Horizon first, or pass -LauncherExe to do that automatically."
+            throw "Base version $baseVersion must be installed and prepared. Pass -LauncherExe to install and prepare it automatically."
         }
         $env:HORIZON_LAUNCHER_HOME = $LauncherHome
-        & $LauncherExe install $baseVersion
-        if ($LASTEXITCODE -ne 0) { throw "Could not install base version $baseVersion." }
+        if (-not $baseInstalled) {
+            & $LauncherExe install $baseVersion
+            if ($LASTEXITCODE -ne 0) { throw "Could not install base version $baseVersion." }
+        }
         & $LauncherExe prepare --version $baseVersion --download
         if ($LASTEXITCODE -ne 0) { throw "Could not prepare base version $baseVersion from Mojang." }
+        $preparedManifest = Get-ChildItem -LiteralPath $resourceRoot -Filter "horizon-resources.json" -File -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+        if (-not $preparedManifest) { throw "Horizon did not create its prepared-resource manifest." }
     }
+
     $baseClient = Join-Path $baseDirectory "horizon-client.exe"
     if (-not (Test-Path -LiteralPath $baseClient -PathType Leaf) -or (Get-PeMachine $baseClient) -ne 0x8664) {
         throw "The installed base version is not a prepared Windows x64 client."
@@ -157,7 +171,10 @@ try {
     $destination = Join-Path $versionsDirectory $buildVersion
     if (Test-Path -LiteralPath $destination) {
         $existingMetadata = Join-Path $destination "native-mods.json"
-        if ((Test-Path -LiteralPath $existingMetadata) -and (Get-Sha256 $existingMetadata) -eq [string]$manifest.metadata_sha256) {
+        $existingClient = Join-Path $destination "horizon-client.exe"
+        if ((Test-Path -LiteralPath $existingMetadata) -and (Test-Path -LiteralPath $existingClient) -and
+            (Get-Sha256 $existingMetadata) -eq [string]$manifest.metadata_sha256 -and
+            (Get-Sha256 $existingClient) -eq [string]$manifest.client_sha256) {
             Write-Host "This exact native build is already installed."
         }
         else {
