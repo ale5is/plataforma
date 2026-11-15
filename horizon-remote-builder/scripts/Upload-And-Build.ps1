@@ -5,7 +5,7 @@ param(
     [string]$Profile = "performance",
     [string]$BaseVersion = "latest",
     [string]$Instance = "horizon",
-    [string]$LauncherHome = (Join-Path $env:APPDATA "horizon-launcher"),
+    [string]$LauncherHome = $(if ($env:HORIZON_LAUNCHER_HOME) { $env:HORIZON_LAUNCHER_HOME } else { Join-Path $env:APPDATA "horizon-launcher" }),
     [string]$LauncherExe,
     [string]$OutputDirectory = (Join-Path $PWD "remote-native-build")
 )
@@ -109,11 +109,12 @@ try {
         $resolved = (Resolve-Path -LiteralPath $inputPath).Path
         if (Test-Path -LiteralPath $resolved -PathType Leaf) {
             $extension = [System.IO.Path]::GetExtension($resolved).ToLowerInvariant()
-            if ($extension -eq ".hmod") {
-                throw ".hmod is a content package and is not compiled. Submit native .hnmod files or a native source folder."
+            if ($extension -notin @(".hnmod", ".hmod")) {
+                throw "A file input must be a .hnmod or .hmod package. A .hmod must contain native code."
             }
-            if ($extension -ne ".hnmod") {
-                throw "A file input must be a .hnmod package: $resolved"
+            $item = Get-Item -LiteralPath $resolved -Force
+            if ($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint) {
+                throw "Symbolic links and reparse points are not accepted: $resolved"
             }
             $target = Join-Path $staging ([System.IO.Path]::GetFileName($resolved))
             if (Test-Path -LiteralPath $target) { throw "Duplicate input file name: $target" }
@@ -124,8 +125,10 @@ try {
         if (-not (Test-Path -LiteralPath $resolved -PathType Container)) {
             throw "Mod input is not a file or folder: $resolved"
         }
-        if (Get-ChildItem -LiteralPath $resolved -Filter "*.hmod" -File -Recurse) {
-            throw "The selected folder contains .hmod content packages. Only native .hnmod or horizon-mixin.toml projects are compiled."
+        $links = Get-ChildItem -LiteralPath $resolved -Force -Recurse |
+            Where-Object { $_.Attributes -band [System.IO.FileAttributes]::ReparsePoint }
+        if ($links) {
+            throw "The selected folder contains symbolic links or reparse points. Remove them before uploading."
         }
         $children = Get-ChildItem -LiteralPath $resolved -Force
         foreach ($child in $children) {
