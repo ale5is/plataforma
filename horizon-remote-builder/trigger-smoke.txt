@@ -1,1 +1,1 @@
-Run the Windows x64 native compiler smoke test with the pinned launcher source and .hnmod/.hmod extraction checks.
+Run the Windows x64 smoke test and emit full launcher install diagnostics if Mojang/Horizon base installation fails.
