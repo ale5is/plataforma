@@ -1,0 +1,40 @@
+name: Import Horizon Offline Launcher 1.4.0
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/import-launcher-1.4.0.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  import-release-source:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout this repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+
+      - name: Checkout exact 1.4.0 release source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: gerdaroot/Horizon-Offline-Launcher
+          ref: 9a8df5101293069704ed39fb54933dd59a3900be
+          path: upstream
+          persist-credentials: false
+
+      - name: Replace repository contents with the release source
+        shell: bash
+        run: |
+          rsync -a --delete --exclude='.git' upstream/ ./
+          rm -rf upstream
+          git add -A
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Import Horizon Offline Launcher 1.4.0 source"
+          git push origin HEAD:main
