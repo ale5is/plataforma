@@ -29,7 +29,7 @@
 
 - **Offline play stays available.** You can start the game under your own name without signing in. Builds configured with their own Microsoft application can also sign in optionally, verify Java Edition ownership and download Minecraft 26.3 directly from Mojang. This is needed for the automatic download and online-mode authentication; it does not remove offline play.
 - **Your own skin and cape.** Pick a skin PNG (classic or slim arms) and a cape PNG in Settings → Account: you wear them in single player and on servers that send no skin of their own.
-- **You can pick your own jar.** "Choose jar…" takes a `26.3.jar` from anywhere: TLauncher, your Downloads folder, a USB stick. Without a choice, the launcher finds it by itself in the folders of the official launcher, TLauncher, Prism, MultiMC, Modrinth, AstralRinth, ATLauncher, GDLauncher and Dawn.
+- **You can pick your own jar.** "Choose jar…" takes a `26.3.jar` from anywhere: TLauncher, your Downloads folder, a USB stick. Without a choice, the launcher finds it by itself in the folders of the official launcher, TLauncher, Prism, MultiMC, Modrinth, AstralRinth, ATLauncher, GDLauncher, Dawn and SKLauncher.
 - **PavoHorizon keeps its identity.** The launcher does not replace itself with an upstream binary. Update the launcher by installing the newest Windows artifact from this repository's Actions; game releases continue to come from the upstream Horizon Offline Launcher channel.
 - **Horizon's latest fixes.** The game is built from Horizon's current Nightly with this fork's changes on top.
 - **A Windows installer** with Start menu and optional desktop shortcuts. Current automated builds are published as GitHub Actions artifacts.
