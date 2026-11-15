@@ -1,2 +1,1 @@
-Run the packaged .hnmod extraction and Windows x64 native-build smoke test.
-Validate .hmod native package handling as part of the smoke test.
+Run the final pinned-source Windows x64 .hnmod smoke test with runner disk cleanup.
