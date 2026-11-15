@@ -23,6 +23,36 @@ jobs:
       - name: Ignore ordinary branch updates
         run: echo "No remote build request in this push."
 
+  validate-scripts:
+    if: ${{ contains(github.event.head_commit.message, 'Validate remote builder scripts') }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out builder scripts
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          path: builder
+          persist-credentials: false
+
+      - name: Validate PowerShell and Python scripts
+        shell: pwsh
+        run: |
+          $files = Get-ChildItem -LiteralPath "builder/horizon-remote-builder/scripts" -Filter "*.ps1" -File
+          foreach ($file in $files) {
+            $tokens = $null
+            $errors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$tokens, [ref]$errors) | Out-Null
+            if ($errors.Count -gt 0) {
+              $errors | ForEach-Object { Write-Host $_.Message }
+              throw "PowerShell syntax validation failed: $($file.Name)"
+            }
+          }
+          python3 -m py_compile "builder/horizon-remote-builder/scripts/unpack_hnmods.py" "builder/horizon-remote-builder/scripts/test_unpack_hnmods.py"
+          if ($LASTEXITCODE -ne 0) { throw "Python syntax validation failed." }
+          python3 "builder/horizon-remote-builder/scripts/test_unpack_hnmods.py"
+          if ($LASTEXITCODE -ne 0) { throw "Native package extraction tests failed." }
+          Write-Host "PowerShell syntax and native package extraction tests passed."
+
   build:
     if: ${{ contains(github.event.head_commit.message, 'Queue remote native build') || contains(github.event.head_commit.message, 'Start remote builder smoke test') }}
     runs-on: windows-latest
