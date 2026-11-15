@@ -78,6 +78,25 @@ jobs:
             throw "This push is not a remote build request or smoke-test trigger."
           }
 
+      - name: Validate PowerShell and Python builder scripts
+        shell: pwsh
+        run: |
+          $files = Get-ChildItem -LiteralPath "builder\horizon-remote-builder\scripts" -Filter "*.ps1" -File
+          foreach ($file in $files) {
+            $tokens = $null
+            $errors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$tokens, [ref]$errors) | Out-Null
+            if ($errors.Count -gt 0) {
+              $errors | ForEach-Object { Write-Host $_.Message }
+              throw "PowerShell syntax validation failed: $($file.Name)"
+            }
+          }
+          py -3 -m py_compile "builder\horizon-remote-builder\scripts\unpack_hnmods.py"
+          if ($LASTEXITCODE -ne 0) {
+            throw "Python syntax validation failed."
+          }
+          Write-Host "All builder scripts passed syntax validation."
+
       - name: Install stable Rust
         uses: dtolnay/rust-toolchain@stable
 
