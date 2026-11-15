@@ -280,6 +280,7 @@ $manifest = [ordered]@{
     native_data = $dataFiles
     source_repository = $env:GITHUB_REPOSITORY
     source_commit = (git -C (Join-Path $env:GITHUB_WORKSPACE "horizon-src") rev-parse HEAD).Trim()
+    source_patch_sha256 = $env:HORIZON_SOURCE_PATCH_SHA256
     builder_commit = $env:GITHUB_SHA
     smoke_test = [bool]$Smoke
 }
@@ -291,6 +292,7 @@ $summary = @(
     "- Base: $baseTag",
     "- Build: $buildTag",
     "- Horizon commit: $($about.horizon)",
+    "- Launcher source patch SHA-256: $env:HORIZON_SOURCE_PATCH_SHA256",
     "- Profile: $($about.profile)",
     "- Target: Windows x64",
     "- Client SHA-256: $(Get-Sha256 $client)",
