@@ -180,6 +180,13 @@ def main() -> int:
 
             package_count = unpack_nested_packages(staging)
             source = flatten_single_wrapper(staging)
+            root_bundle = (source / "horizon-native.json").is_file() or (source / "horizon-mixin.toml").is_file()
+            nested_bundles = [
+                child for child in source.iterdir()
+                if child.is_dir() and ((child / "horizon-native.json").is_file() or (child / "horizon-mixin.toml").is_file())
+            ]
+            if root_bundle and nested_bundles:
+                raise ValueError("do not mix a root-level native bundle with nested bundles in one upload")
             if not has_bundle(source):
                 raise ValueError(
                     "no native mod found; provide .hnmod/.hmod packages with native manifests "
