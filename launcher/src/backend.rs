@@ -3339,13 +3339,11 @@ fn launcher_asset_running_from(appimage: bool) -> Option<&'static str> {
     }
 }
 
-/// Whether the launcher replaces itself with newer releases of [`REPO`].
-/// `HORIZON_LAUNCHER_NO_SELF_UPDATE=1` keeps updates with a package manager (and out of tests);
-/// a debug build never replaces itself.
+/// PavoHorizon is a private fork without its own public launcher release channel.
+/// Never replace its branded binary with an upstream Horizon Offline Launcher release.
+/// Re-enable only after PavoHorizon publishes and signs its own launcher releases.
 pub fn self_update_allowed() -> bool {
-    !cfg!(debug_assertions)
-        && std::env::var_os("HORIZON_LAUNCHER_NO_SELF_UPDATE")
-            .is_none_or(|v| v.is_empty() || v == "0")
+    false
 }
 
 /// The version in `horizon-launcher --version`'s output (`horizon-launcher 0.1.5`).
