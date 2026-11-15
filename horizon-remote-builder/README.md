@@ -1,91 +1,94 @@
-# Horizon Remote Native Mod Builder
+# Compilador remoto de mods nativos de Horizon
 
-Compilador remoto para **mods nativos de Horizon PC**. La PC local solo empaqueta y sube el mod; GitHub Actions compila el cliente Windows x64. Después el script local importa el resultado en la instalación de Horizon.
+Este flujo permite compilar mods nativos de Horizon en un runner Windows x64 de GitHub Actions, en vez de consumir CPU, RAM y disco de la PC local. La compilación se solicita desde PowerShell y el resultado vuelve cifrado para que solo la PC que inició la solicitud pueda descifrarlo.
 
-## Qué compila
+## Cómo funciona
 
-El formato de este proyecto distingue:
+1. `Upload-And-Build.ps1` reúne uno o varios mods, crea `mods.zip`, genera una clave RSA temporal y crea un borrador privado de Release.
+2. Sube el paquete al borrador y guarda una solicitud en `horizon-remote-builder/requests/`. El commit de esa solicitud dispara GitHub Actions.
+3. El runner Windows x64 descarga la solicitud y el paquete con un token de solo lectura, prepara la versión base y compila mediante el comando nativo que ya trae el launcher.
+4. Antes de ejecutar el código del mod, el script elimina del entorno los tokens y credenciales de GitHub. El job de compilación solo tiene permisos de lectura.
+5. El runner valida el ejecutable PE x64, `native-mods.json` y los archivos `native-data`. Luego cifra el payload con AES-256-GCM y protege la clave AES con la clave pública RSA enviada en la solicitud.
+6. Un job separado, con permiso de escritura, adjunta el archivo cifrado al borrador privado y elimina `mods.zip` y el JSON de solicitud.
+7. PowerShell descarga el resultado cifrado, lo descifra localmente usando la clave privada que mantuvo en memoria y ejecuta `Install-RemoteNativeBuild.ps1`. El instalador copia los recursos base locales, coloca el ejecutable y los datos nativos compilados, verifica hashes y selecciona la instancia indicada.
 
-- **`.hnmod`**: mod nativo. Contiene un `horizon-native.json` y bundles `mixins/<id>/horizon-mixin.toml`; se compila con `horizon-mixins`.
-- **Carpeta nativa sin empaquetar**: contiene `horizon-mixin.toml`, o `horizon-native.json` con su carpeta `mixins/<id>/`.
-- **`.hmod`**: mod de contenido (datos y assets: bloques, ítems, recetas, modelos, texturas, etc.). No contiene código nativo y no se compila. Se instala como contenido.
+El runner nunca recibe la clave privada. El payload publicado en el borrador está cifrado; el borrador no se publica.
 
-La referencia está en [docs/mods.md](https://github.com/ale5is/plataforma/blob/main/docs/mods.md) y [docs/native-mods.md](https://github.com/ale5is/plataforma/blob/main/docs/native-mods.md).
+## Formatos admitidos
 
-## Cómo compila realmente Horizon
+- **`.hnmod`**: paquete nativo de Horizon; se acepta para compilación.
+- **`.hmod` con código nativo**: se acepta si contiene `horizon-native.json` y las fuentes `mixins/<id>/horizon-mixin.toml`.
+- **`.hmod` solo de contenido**: no se compila. El desempaquetador lo rechaza porque no contiene manifiesto nativo.
+- **Carpeta de fuentes**: se acepta si contiene `horizon-mixin.toml` o la estructura nativa desempaquetada que reconoce el launcher.
 
-El builder no inventa otro compilador ni copia el pipeline Android de Starling. Usa el comando que ya trae el launcher de esta rama:
+No todo archivo .hmod es código compilable. El criterio es que el paquete tenga el manifiesto nativo y las fuentes de mixins que requiere Horizon.
 
-```powershell
-horizon-launcher native-build FOLDER --trust-native-code --profile performance
-```
+## Uso desde Windows
 
-Ese pipeline descarga la revisión de Horizon que fijan los mods (o usa la versión base si no hay pin), aplica los mixins, prepara el toolchain Rust/MinGW administrado por Horizon y compila el **cliente completo** con los mods. Por eso el trabajo pesado ocurre en el runner, no en la PC de destino.
-
-Starling ejecuta su compilación nativa en el propio dispositivo Android y su toolchain apunta a Android/ARM64; no es un servicio remoto ni produce un cliente Windows. Este builder remoto reutiliza el pipeline nativo de Horizon para el target Windows x64.
-
-## Flujo completo
-
-1. `Upload-And-Build.ps1` recibe uno o varios `.hnmod` o una carpeta de fuentes nativas.
-2. Crea una release temporal en borrador y sube el ZIP de entrada. La release es privada mientras está en borrador.
-3. Genera una clave RSA local. Solo la clave pública se envía al runner.
-4. Crea una solicitud en esta rama; ese commit dispara el workflow.
-5. Un runner Windows x64 instala y prepara la versión base descargando los archivos públicos de Mojang, sin login Microsoft.
-6. El runner valida y desempaqueta los mods y ejecuta `native-build`.
-7. Se exportan únicamente `horizon-client.exe`, `native-mods.json`, `native-data/` y un manifiesto con hashes. No se suben assets, bibliotecas ni archivos de Minecraft.
-8. El resultado se cifra con AES-256-GCM y la clave AES se envuelve con RSA-OAEP-SHA256. El job de publicación adjunta el archivo cifrado a la release temporal.
-9. El script local descarga y descifra el resultado, comprueba SHA-256 y copia la versión base local preparada para crear una versión nativa nueva. Después actualiza el metadato de la instancia.
-
-El output se cifra como defensa en profundidad. El repositorio es privado, la release temporal permanece en borrador y el artefacto de Actions contiene solo el archivo cifrado. Los logs de compilación se filtran para no mostrar fragmentos de código del mod.
-
-## Uso
-
-Requisitos: Windows 10/11 x64, PowerShell 7.4+, conexión a Internet y un fine-grained GitHub token limitado a este repositorio con permisos **Contents: read/write** y **Actions: read**.
-
-Desde esta carpeta:
+Abrí PowerShell 7 en la carpeta del repositorio y ejecutá:
 
 ```powershell
-pwsh -File .\scripts\Upload-And-Build.ps1 -Mods "C:\Mods\mi-mod.hnmod"
+pwsh -ExecutionPolicy Bypass -File .\horizon-remote-builder\scripts\Upload-And-Build.ps1 -Mods "C:\Mods\mi-mod.hnmod" -Profile performance -BaseVersion latest -LauncherExe "C:\ruta\horizon-launcher.exe"
 ```
 
-También acepta una carpeta con `horizon-mixin.toml` o una carpeta que contenga varias carpetas de mods nativos:
+`-Mods` admite varias rutas, archivos .hnmod, .hmod nativos o carpetas de fuentes. Para una carpeta:
 
 ```powershell
-pwsh -File .\scripts\Upload-And-Build.ps1 -Mods "C:\Mods\mi-mod"
+pwsh -ExecutionPolicy Bypass -File .\horizon-remote-builder\scripts\Upload-And-Build.ps1 -Mods "C:\Mods\MiMod" -Profile performance -BaseVersion latest
 ```
 
-Parámetros útiles:
+Parámetros principales:
 
-- `-BaseVersion latest`: usa la última versión estable instalada por el launcher del runner.
-- `-BaseVersion vX.Y.Z`: fija una release concreta.
-- `-Profile performance|dev|release`: perfil de compilación; predeterminado `performance`.
-- `-Instance horizon`: instancia local a la que se asigna la build; `horizon` es la predeterminada.
-- `-LauncherHome "C:\ruta\horizon-launcher"`: carpeta de datos del launcher si se personalizó.
-- `-LauncherExe "C:\ruta\horizon-launcher.exe"`: permite instalar/preparar automáticamente la versión base local si falta.
+- `-Profile`: `performance`, `dev` o `release`.
+- `-BaseVersion`: `latest`, `nightly` o una versión `v...`.
+- `-Instance`: instancia local que recibirá la build; por defecto `horizon`.
+- `-LauncherHome`: carpeta de datos del launcher. Por defecto usa `HORIZON_LAUNCHER_HOME` si está definido; si no, `%APPDATA%\horizon-launcher`.
+- `-LauncherExe`: opcional; se necesita si el instalador debe instalar/preparar localmente la versión base.
 
-El script pide el token de GitHub de forma segura si no está definido en `GH_TOKEN`. No lo guarda en archivos ni lo envía al runner.
+El script pide un Fine-grained Personal Access Token para este repositorio. Permisos necesarios:
 
-## Seguridad
+- Contents: Read and write
+- Actions: Read
 
-Los mods nativos ejecutan código con los permisos del proceso de compilación. El runner es efímero, no recibe secretos de usuario, elimina el token de lectura antes de ejecutar `native-build`, y no conserva cachés de los binarios compilados ni del código de mods. Solo se cachean toolchains y dependencias públicas.
+El token no se guarda en el repositorio ni se envía al runner como token personal. El workflow usa su propio `GITHUB_TOKEN` de solo lectura durante la compilación y un token de escritura únicamente en el job posterior de publicación.
 
-**No envíes mods cuyo código no hayas revisado y en el que no confíes.** Un mod nativo puede ejecutar acciones arbitrarias durante su compilación. Los logs se redactan, pero el código del mod se ejecuta en el runner y tiene acceso a la red.
+El script espera a que termine Actions, descifra el resultado y lo instala. El ZIP descifrado queda en la carpeta de salida indicada por `-OutputDirectory` (por defecto `remote-native-build`).
 
-## Límites actuales
+## Descarga y preparación de Minecraft
 
-- Solo cliente **Windows x64**. No genera Android, Linux ni ARM64.
-- La primera compilación instala el launcher, prepara la base y descarga Rust/MinGW y dependencias. Puede tardar bastante.
-- El runner Windows estándar para este repositorio privado tiene 2 CPU, 8 GB RAM y 14 GB SSD. El espacio disponible es el límite que hay que medir: el caché nativo de Horizon tiene un límite de limpieza posterior de 30 GiB, no un tope de espacio máximo durante la compilación. Si el build supera el SSD disponible, el workflow fallará; no se debe presentar como compilado.
-- Se cachean el toolchain administrado, Cargo y el target del launcher. No se cachea el target nativo de mods porque podría filtrar código entre solicitudes.
+El runner usa el descargador público de Mojang incorporado en `main`, fijado en el commit `8a1bf01e88d2d603ae565fe4d56ce4c6574cff5f`. La preparación de los archivos del juego no requiere iniciar sesión con Microsoft. Los archivos se siguen verificando con tamaño y SHA-1 publicados por Mojang.
 
-## Estado de verificación
+La compilación de mods sigue siendo la del propio launcher: `native-build`, `horizon-mixins` y el toolchain nativo administrado por Horizon. No se sustituye por un compilador inventado ni por otro fork con una API distinta.
 
-- [x] Revisado el pipeline nativo real del launcher y el formato `.hnmod`.
-- [x] Separado el flujo Android de Starling del target Windows x64.
-- [x] Añadido el extractor con límites y protección contra ZIP traversal y symlinks.
-- [x] Añadido el runner Windows y la preparación de la base desde Mojang sin login.
-- [x] Añadido cifrado del artefacto y un importador local que conserva los recursos Minecraft locales.
-- [ ] Pasar el smoke test de compilación Windows x64.
-- [ ] Compilar un `.hnmod` real y verificar el arranque del cliente importado.
+## Recursos del runner
 
-Hasta que los dos últimos pasos estén verificados, el compilador se considera experimental.
+El workflow usa `windows-latest` x64 y conserva cachés de toolchain Rust, dependencias Cargo y el build del launcher. No comparte el directorio de salida de una compilación de mod con otra. El job limpia herramientas preinstaladas que no necesita y mide el espacio libre en el volumen real de `RUNNER_TEMP`.
+
+El runner estándar tiene recursos limitados, especialmente almacenamiento. Si la compilación supera el espacio disponible, el job fallará y mostrará el espacio libre; no se debe presentar una build incompleta como exitosa. Un runner Windows más grande puede requerir un plan GitHub Team/Enterprise o un runner propio.
+
+## Seguridad y límites
+
+- Los mods nativos ejecutan código y build scripts. Solo subí mods cuyo código confíes.
+- El runner es efímero y el job de compilación no tiene permisos de escritura en el repositorio.
+- Los tokens de GitHub se eliminan del entorno antes de ejecutar el compilador del mod.
+- El resultado se cifra con AES-GCM y la clave se protege con RSA-OAEP-SHA256. La clave privada se mantiene en el proceso PowerShell local.
+- El borrador de Release no se publica y se elimina después de instalar o cuando falla la solicitud.
+- El instalador local no sobrescribe una versión existente y comprueba el ejecutable, los metadatos, los recursos y cada archivo nativo con SHA-256.
+
+## Prueba de humo
+
+El workflow reconoce un commit cuyo mensaje sea exactamente `Start remote builder smoke test`. Ese modo compila el fixture mínimo `fixtures/noop_mod` sin crear una solicitud privada ni publicar un artefacto. Sirve para verificar el runner, toolchain, descarga de base, `native-build` y exportación antes de usar mods reales.
+
+## Estado actual
+
+- [x] Flujo de solicitud privada, Release temporal y respuesta cifrada.
+- [x] Importador local del resultado remoto.
+- [x] Prueba de sintaxis de PowerShell y Python en el runner.
+- [x] Fuente del launcher fijada al commit `8a1bf01e88d2d603ae565fe4d56ce4c6574cff5f`.
+- [x] Medición de disco en el volumen usado por el build.
+- [x] Aceptar .hnmod y .hmod con manifiesto nativo; rechazar .hmod solo de contenido.
+- [ ] Ejecutar y completar la prueba de humo Windows x64.
+- [ ] Probar una subida real de .hnmod y otra de .hmod nativo.
+- [ ] Verificar el arranque del cliente importado en la PC local.
+
+Workflow: https://github.com/ale5is/plataforma/actions/workflows/remote-native-build.yml
