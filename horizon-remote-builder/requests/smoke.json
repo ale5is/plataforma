@@ -1,5 +1,6 @@
 {
   "smoke": true,
   "purpose": "Validate the remote native build pipeline without a real mod",
-  "patch_sha256": "verified-array-length-9"
+  "patch_sha256": "verified-array-length-9",
+  "retry": 2
 }
