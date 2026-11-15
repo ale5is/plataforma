@@ -137,7 +137,15 @@ $installStdout = Join-Path $env:RUNNER_TEMP "install.stdout"
 $installStderr = Join-Path $env:RUNNER_TEMP "install.stderr"
 & $launcher --json install $baseVersion 1> $installStdout 2> $installStderr
 if ($LASTEXITCODE -ne 0) {
-    Get-Content -LiteralPath $installStderr -Tail 30 | ForEach-Object { Write-Host $_ }
+    Write-Host "Horizon base installation exited with code $LASTEXITCODE."
+    Write-Host "Launcher install stdout:"
+    if (Test-Path -LiteralPath $installStdout) {
+        Get-Content -LiteralPath $installStdout -Tail 60 | ForEach-Object { Write-Host $_ }
+    }
+    Write-Host "Launcher install stderr:"
+    if (Test-Path -LiteralPath $installStderr) {
+        Get-Content -LiteralPath $installStderr -Tail 60 | ForEach-Object { Write-Host $_ }
+    }
     throw "Horizon base installation failed."
 }
 $installed = Get-Content -LiteralPath $installStdout -Raw | ConvertFrom-Json
