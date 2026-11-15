@@ -77,22 +77,20 @@ an offline name or the game's own. Offline names can be added without an account
 Each account's keychain item keeps the last ownership answer (`owns`): it says whether Horizon can
 download the game from Mojang for that account.
 
-## Downloading the game for an owner
+## Downloading the game
 
-Decided 2026-10-27. This is the only exception to "Horizon never downloads the game", and it
-applies only on the player's machine, for an account `account::launch` just asked about. The
-launcher's "Download and prepare" (`horizon-launcher prepare --download`) fetches the pinned
-version straight from Mojang (`launcher/src/mojang.rs`): the version file, the client jar,
-libraries, the asset index and the assets, each checked against the size and sha1 Mojang lists.
-They go to `minecraft/` in the launcher's data folder, and the preparation runs as usual. The
-download can be cancelled and goes on where it stopped. CI, agents, harnesses and the repo never
-download or keep Mojang's files.
+The launcher downloads the pinned version directly from Mojang on the player's computer.
+This fork does not require a Microsoft sign-in or an ownership/entitlements check to fetch or
+prepare the public game files. Every file is still checked against the size and SHA-1 published
+by Mojang; this is an integrity check, not an account check.
 
-Refresh: the Minecraft token is renewed from the Microsoft refresh token (steps 2-5 with
-`grant_type=refresh_token`) when it has less than an hour left, before every launch; steps 6-7 run
-at every launch. A refused
-refresh token (`invalid_grant`) asks the player to sign in again. Several accounts can be signed in;
-one is selected. "Sign out" deletes the account's secrets from the keychain.
+The files go to `minecraft/` in the launcher's data folder. The download can be cancelled and
+resumed, and the normal Horizon preparation runs afterward. The repository and CI never store
+or redistribute Mojang's game files.
+
+Microsoft sign-in remains separate: it is used for online-mode multiplayer, account profile
+data and other authenticated Minecraft services. Downloading the files without sign-in does
+not grant a Minecraft license or make online-mode servers accept an unauthenticated player.
 
 ## Token storage
 
