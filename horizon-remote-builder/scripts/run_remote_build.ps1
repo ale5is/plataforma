@@ -37,6 +37,9 @@ $gameHome = Join-Path $env:RUNNER_TEMP "horizon-game"
 New-Item -ItemType Directory -Force -Path $launcherHome, $gameHome | Out-Null
 $env:HORIZON_LAUNCHER_HOME = $launcherHome
 $env:HORIZON_HOME = $gameHome
+if ($env:GITHUB_TOKEN) {
+    $env:HORIZON_GITHUB_TOKEN = $env:GITHUB_TOKEN
+}
 $launcher = Join-Path $env:GITHUB_WORKSPACE "horizon-src\launcher\target\release\horizon-launcher.exe"
 
 if (-not (Test-Path -LiteralPath $launcher -PathType Leaf)) {
@@ -164,6 +167,7 @@ if ($LASTEXITCODE -ne 0) {
 Write-Host "Prepared the base version from Mojang's public game-file endpoints."
 
 Remove-Item Env:GITHUB_TOKEN -ErrorAction SilentlyContinue
+Remove-Item Env:HORIZON_GITHUB_TOKEN -ErrorAction SilentlyContinue
 Remove-Item Env:GH_TOKEN -ErrorAction SilentlyContinue
 Remove-Item Env:ACTIONS_RUNTIME_TOKEN -ErrorAction SilentlyContinue
 Remove-Item Env:ACTIONS_ID_TOKEN_REQUEST_TOKEN -ErrorAction SilentlyContinue
