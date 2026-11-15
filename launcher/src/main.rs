@@ -3437,14 +3437,13 @@ impl Launcher {
         } else {
             div().flex().gap(px(8.)).child(prepare).child(download)
         };
-        let owner = self.owner == Some(true);
         let minecraft = self.settings.minecraft_dir.as_deref().map_or_else(
             || {
                 div()
                     .child(if owner {
-                        tr("None needed: Horizon downloads Minecraft from Mojang for your account.")
+                        tr("No install needed: Horizon can download Minecraft directly from Mojang.")
                     } else {
-                        tr("Not found. Choose the folder where your launcher keeps Minecraft.")
+                        tr("No install selected. You can download Minecraft directly from Mojang or choose an existing game folder.")
                     })
                     .into_any_element()
             },
@@ -3498,7 +3497,7 @@ impl Launcher {
                 Some(
                     div()
                         .child(trf(
-                            "Minecraft {version} (Java Edition). Play downloads it from Mojang for your account the first time, with the Java it needs.",
+                            "Minecraft {version} (Java Edition). The launcher downloads it from Mojang the first time, then prepares it with the required Java runtime.",
                             &[("version", &java.minecraft)],
                         ))
                         .into_any_element(),
