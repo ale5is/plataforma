@@ -55,9 +55,14 @@ jobs:
           path: dist/PavoHorizon-Setup.exe
           if-no-files-found: error
 
+      - name: Prepare branded standalone executable
+        run: |
+          New-Item -ItemType Directory -Force ..\dist | Out-Null
+          Copy-Item target\release\horizon-launcher.exe ..\dist\PavoHorizon.exe
+
       - name: Upload standalone executable
         uses: actions/upload-artifact@v4
         with:
           name: PavoHorizon-windows-x64
-          path: launcher/target/release/horizon-launcher.exe
+          path: dist/PavoHorizon.exe
           if-no-files-found: error
