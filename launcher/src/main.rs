@@ -1701,8 +1701,7 @@ impl Launcher {
         cx.notify();
     }
 
-    /// Prepares the selected version, its Minecraft files from the player's install or, for an
-    /// owner who asks, from Mojang.
+    /// Prepares the selected version from an existing install or by downloading the files from Mojang.
     fn prepare(&mut self, from: backend::MinecraftFrom) {
         let Some(tag) = self.selected().cloned() else {
             return;
@@ -3387,7 +3386,7 @@ impl Launcher {
         let left = self.download_left();
         let steps = self.preparing.then(|| self.steps(&version, left));
 
-        let no_install = self.settings.minecraft_dir.is_none();
+        let no_install = self.settings.minecraft_dir.is_none() && self.settings.minecraft_jar.is_none();
         let resources_value = if self.preparing {
             tr("Preparing…").to_string()
         } else if !prepared {
@@ -3440,11 +3439,7 @@ impl Launcher {
         let minecraft = self.settings.minecraft_dir.as_deref().map_or_else(
             || {
                 div()
-                    .child(if owner {
-                        tr("No install needed: Horizon can download Minecraft directly from Mojang.")
-                    } else {
-                        tr("No install selected. You can download Minecraft directly from Mojang or choose an existing game folder.")
-                    })
+                    .child(tr("No install selected. You can download Minecraft directly from Mojang or choose an existing game folder."))
                     .into_any_element()
             },
             |p| {
