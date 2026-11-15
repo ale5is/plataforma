@@ -22,7 +22,7 @@ horizon-launcher native-build FOLDER --trust-native-code --profile performance
 
 Ese pipeline descarga la revisión de Horizon que fijan los mods (o usa la versión base si no hay pin), aplica los mixins, prepara el toolchain Rust/MinGW administrado por Horizon y compila el **cliente completo** con los mods. Por eso el trabajo pesado ocurre en el runner, no en la PC de destino.
 
-Starling tiene un flujo remoto para su objetivo Android ARM64. Su biblioteca no sirve para Windows x64; aquí se conserva el target Windows del launcher.
+Starling ejecuta su compilación nativa en el propio dispositivo Android y su toolchain apunta a Android/ARM64; no es un servicio remoto ni produce un cliente Windows. Este builder remoto reutiliza el pipeline nativo de Horizon para el target Windows x64.
 
 ## Flujo completo
 
