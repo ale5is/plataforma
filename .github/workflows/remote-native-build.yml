@@ -22,6 +22,8 @@ jobs:
     timeout-minutes: 120
     permissions:
       contents: read
+    env:
+      HORIZON_TELEMETRY_URL: "off"
     outputs:
       request_id: ${{ steps.request.outputs.request_id }}
       release_tag: ${{ steps.request.outputs.release_tag }}
