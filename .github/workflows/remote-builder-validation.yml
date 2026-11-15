@@ -32,6 +32,14 @@ jobs:
           path: horizon-src
           persist-credentials: false
 
+      - name: Validate GitHub Actions workflow syntax
+        shell: bash
+        run: |
+          go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.7
+          "$(go env GOPATH)/bin/actionlint" \
+            "builder/.github/workflows/remote-native-build.yml" \
+            "builder/.github/workflows/remote-builder-validation.yml"
+
       - name: Verify token-isolation patch applies
         shell: pwsh
         run: |
