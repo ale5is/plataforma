@@ -98,11 +98,15 @@ jobs:
               throw "PowerShell syntax validation failed: $($file.Name)"
             }
           }
-          py -3 -m py_compile "builder\horizon-remote-builder\scripts\unpack_hnmods.py"
+          py -3 -m py_compile "builder\horizon-remote-builder\scripts\unpack_hnmods.py" "builder\horizon-remote-builder\scripts\test_unpack_hnmods.py"
           if ($LASTEXITCODE -ne 0) {
             throw "Python syntax validation failed."
           }
-          Write-Host "All builder scripts passed syntax validation."
+          py -3 "builder\horizon-remote-builder\scripts\test_unpack_hnmods.py"
+          if ($LASTEXITCODE -ne 0) {
+            throw "Native package extraction tests failed."
+          }
+          Write-Host "PowerShell syntax and native package extraction tests passed."
 
       - name: Reclaim unused Windows runner disk
         shell: pwsh
