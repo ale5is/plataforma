@@ -1,0 +1,199 @@
+name: Horizon remote native mod compiler
+
+on:
+  push:
+    branches:
+      - horizon-remote-builder
+    paths:
+      - "horizon-remote-builder/requests/*.json"
+      - "horizon-remote-builder/trigger-smoke.txt"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: horizon-remote-native-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: contains(github.event.head_commit.message, 'Queue remote native build') || (contains(github.event.head_commit.message, 'Start remote builder smoke test') && hashFiles('horizon-remote-builder/trigger-smoke.txt') != '')
+    runs-on: windows-latest
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    outputs:
+      request_id: ${{ steps.request.outputs.request_id }}
+      release_tag: ${{ steps.request.outputs.release_tag }}
+      smoke: ${{ steps.request.outputs.smoke }}
+    steps:
+      - name: Check out builder scripts
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          path: builder
+          persist-credentials: false
+
+      - name: Check out the Horizon launcher source
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository }}
+          ref: main
+          path: horizon-src
+          persist-credentials: false
+
+      - name: Read the queued request
+        id: request
+        shell: pwsh
+        env:
+          HEAD_MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          if ($env:HEAD_MESSAGE -match '^Queue remote native build ([a-f0-9]{32})$') {
+            $id = $Matches[1]
+            $path = "builder\horizon-remote-builder\requests\$id.json"
+            if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
+              throw "The queued request file is missing."
+            }
+            $request = Get-Content -LiteralPath $path -Raw | ConvertFrom-Json
+            if ($request.id -ne $id) {
+              throw "The request id does not match its filename."
+            }
+            "REQUEST_ID=$id" >> $env:GITHUB_ENV
+            "RELEASE_TAG=$($request.release_tag)" >> $env:GITHUB_ENV
+            "REQUEST_PATH=$path" >> $env:GITHUB_ENV
+            "SMOKE_MODE=false" >> $env:GITHUB_ENV
+            "request_id=$id" >> $env:GITHUB_OUTPUT
+            "release_tag=$($request.release_tag)" >> $env:GITHUB_OUTPUT
+            "smoke=false" >> $env:GITHUB_OUTPUT
+          }
+          elseif ($env:HEAD_MESSAGE -eq "Start remote builder smoke test") {
+            "SMOKE_MODE=true" >> $env:GITHUB_ENV
+            "request_id=" >> $env:GITHUB_OUTPUT
+            "release_tag=" >> $env:GITHUB_OUTPUT
+            "smoke=true" >> $env:GITHUB_OUTPUT
+          }
+          else {
+            throw "This push is not a remote build request or smoke-test trigger."
+          }
+
+      - name: Install stable Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Restore safe toolchain and dependency caches
+        uses: actions/cache@v4
+        with:
+          path: |
+            ${{ runner.temp }}\horizon-launcher\rust
+            ${{ runner.temp }}\horizon-launcher\cargo
+            horizon-src\launcher\target
+          key: horizon-windows-x64-${{ hashFiles('horizon-src/**/Cargo.lock', 'horizon-src/launcher/src/rust_toolchain.rs') }}
+
+      - name: Build the launcher used by the remote compiler
+        working-directory: horizon-src\launcher
+        shell: pwsh
+        run: cargo build --release --locked
+
+      - name: Install, prepare and compile the native client
+        id: compile
+        shell: pwsh
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_SHA: ${{ github.sha }}
+        run: |
+          $script = "builder\horizon-remote-builder\scripts\run_remote_build.ps1"
+          if ($env:SMOKE_MODE -eq "true") {
+            & $script -Smoke
+          }
+          else {
+            & $script -RequestPath $env:REQUEST_PATH
+          }
+          if ($LASTEXITCODE -ne 0) {
+            exit $LASTEXITCODE
+          }
+
+      - name: Upload encrypted output for the private publish step
+        if: steps.request.outputs.request_id != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: remote-build-encrypted
+          path: remote-build.hbr
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    needs: build
+    if: needs.build.result == 'success' && needs.build.outputs.request_id != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Download the encrypted build
+        uses: actions/download-artifact@v4
+        with:
+          name: remote-build-encrypted
+          path: encrypted
+
+      - name: Attach the encrypted build to the private draft release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ needs.build.outputs.release_tag }}
+          REQUEST_ID: ${{ needs.build.outputs.request_id }}
+          REPOSITORY: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          release="repos/$REPOSITORY/releases/tags/$RELEASE_TAG"
+          upload_url="$(gh api "$release" --jq '.upload_url' | sed 's/{?name,label}//')"
+          curl --fail-with-body --silent --show-error \
+            -X POST "${upload_url}?name=remote-build.hbr" \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            -H "Content-Type: application/octet-stream" \
+            --data-binary "@encrypted/remote-build.hbr"
+
+          input_asset="$(gh api "$release" --jq '.assets[] | select(.name == "mods.zip") | .id')"
+          if [ -n "$input_asset" ]; then
+            gh api --method DELETE "repos/$REPOSITORY/releases/assets/$input_asset"
+          fi
+
+          request_path="horizon-remote-builder/requests/$REQUEST_ID.json"
+          request_sha="$(gh api "repos/$REPOSITORY/contents/$request_path?ref=horizon-remote-builder" --jq '.sha')"
+          gh api --method DELETE "repos/$REPOSITORY/contents/$request_path" \
+            -f message="Clean up remote native build request $REQUEST_ID" \
+            -f sha="$request_sha" \
+            -f branch="horizon-remote-builder"
+
+  cleanup-failed-request:
+    needs:
+      - build
+      - publish
+    if: always() && needs.build.outputs.request_id != '' && (needs.build.result != 'success' || needs.publish.result == 'failure')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Delete the failed private request and draft release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ needs.build.outputs.release_tag }}
+          REQUEST_ID: ${{ needs.build.outputs.request_id }}
+          REPOSITORY: ${{ github.repository }}
+        shell: bash
+        run: |
+          set +e
+          release_id="$(gh api "repos/$REPOSITORY/releases/tags/$RELEASE_TAG" --jq '.id' 2>/dev/null)"
+          if [ -n "$release_id" ]; then
+            gh api --method DELETE "repos/$REPOSITORY/releases/$release_id"
+          fi
+          gh api --method DELETE "repos/$REPOSITORY/git/refs/tags/$RELEASE_TAG" 2>/dev/null
+
+          request_path="horizon-remote-builder/requests/$REQUEST_ID.json"
+          request_sha="$(gh api "repos/$REPOSITORY/contents/$request_path?ref=horizon-remote-builder" --jq '.sha' 2>/dev/null)"
+          if [ -n "$request_sha" ]; then
+            gh api --method DELETE "repos/$REPOSITORY/contents/$request_path" \
+              -f message="Clean up failed remote native build request $REQUEST_ID" \
+              -f sha="$request_sha" \
+              -f branch="horizon-remote-builder"
+          fi
