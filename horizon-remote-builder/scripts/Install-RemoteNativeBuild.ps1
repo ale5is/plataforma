@@ -1,12 +1,40 @@
 param(
     [Parameter(Mandatory = $true)]
     [string]$ArtifactZip,
-    [string]$LauncherHome = $(if ($env:HORIZON_LAUNCHER_HOME) { $env:HORIZON_LAUNCHER_HOME } else { Join-Path $env:APPDATA "horizon-launcher" }),
+    [string]$LauncherHome = "",
     [string]$Instance = "horizon",
     [string]$LauncherExe
 )
 
 $ErrorActionPreference = "Stop"
+if ([string]::IsNullOrWhiteSpace($LauncherHome)) {
+    if (-not [string]::IsNullOrWhiteSpace($env:HORIZON_LAUNCHER_HOME)) {
+        $LauncherHome = $env:HORIZON_LAUNCHER_HOME
+    }
+    else {
+        $locationFile = $env:HORIZON_LAUNCHER_LOCATION_FILE
+        if ([string]::IsNullOrWhiteSpace($locationFile)) {
+            $locationFile = Join-Path $env:APPDATA "horizon-launcher-location\location.json"
+        }
+        if (Test-Path -LiteralPath $locationFile -PathType Leaf) {
+            try {
+                $location = Get-Content -LiteralPath $locationFile -Raw | ConvertFrom-Json
+                $configured = [string]$location.roots.launcher
+                if ($location.version -eq 1 -and -not [string]::IsNullOrWhiteSpace($configured) -and
+                    (Test-Path -LiteralPath $configured -PathType Container)) {
+                    $LauncherHome = $configured
+                }
+            }
+            catch {
+                Write-Warning "Could not read the configured launcher location; using the default data folder."
+            }
+        }
+        if ([string]::IsNullOrWhiteSpace($LauncherHome)) {
+            $LauncherHome = Join-Path $env:APPDATA "horizon-launcher"
+        }
+    }
+}
+$LauncherHome = [System.IO.Path]::GetFullPath($LauncherHome)
 
 function Get-Sha256([string]$Path) {
     return (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant()
