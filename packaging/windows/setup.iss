@@ -1,6 +1,6 @@
-; PavoHorizon's Windows installer (Inno Setup 6), built by .github/workflows/launcher.yml:
+; PavoHorizon's Windows installer (Inno Setup 6), built by .github/workflows/build-windows.yml:
 ;   iscc /DAppVersion=1.2.0 /DSource=path\to\horizon-launcher.exe /Odist packaging\windows\setup.iss
-; It installs for this user only, without administrator rights, in the same place as install.ps1
+; It installs for this user only, without administrator rights, in the same per-user install directory
 ; (%LOCALAPPDATA%\Programs\HorizonOfflineLauncher), so either one updates the other's install and the
 ; launcher's own updates replace the same file. Uninstalling keeps the game, worlds and settings
 ; (%APPDATA%\horizon-launcher).
