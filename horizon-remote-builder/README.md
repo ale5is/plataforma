@@ -1,59 +1,69 @@
 # Horizon Remote Native Mod Builder
 
-Compilador remoto experimental para mods nativos de la rama de modding de Horizon. La PC local prepara/sube el proyecto y recibe el overlay compilado; el trabajo pesado se ejecuta en un runner temporal Windows x64 de GitHub Actions.
+Compilador remoto experimental para los mods nativos del launcher de este repositorio. La PC local no compila Horizon: envía un proyecto o paquete y recibe una carpeta de cliente Windows x64 ya compilada.
 
-## Fuente técnica fijada
+## Fuente exacta
 
-- Repositorio de modding: https://github.com/arismoko/horizon
-- Revisión probada por este proyecto: \`1151e8d700ed05f5168f9b398406cbd332c62f40\`
-- Documentación nativa: https://github.com/arismoko/horizon/blob/main/docs/modding/src/how-to/native-mods.md
-- Documentación del SDK: https://github.com/arismoko/horizon/tree/main/docs/modding/src/reference/sdk
+- Launcher: https://github.com/ale5is/plataforma
+- Rama de código fijada: \`main\`
+- Commit fijado: \`8a1bf01e88d2d603ae565fe4d56ce4c6574cff5f\`
+- Pipeline nativo: \`launcher/src/native_mods.rs\`
+- Toolchain administrado por Horizon: Rust 1.99.1 y WinLibs fijado por SHA-256 en \`launcher/src/rust_toolchain.rs\`
 
-Esta es una bifurcación de modding, no el repositorio oficial upstream. Se fija un commit para que un cambio futuro de la rama main no rompa una compilación en curso.
+No se compila contra \`arismoko/horizon\`: ese fork tiene otra API y otro formato de mods. Este builder usa el mismo pipeline que ya tiene el launcher de \`main\`.
 
-## Qué se compila
+## Formatos que acepta el compilador actual
 
-En esta rama actual, un mod nativo es un proyecto Rust con:
+- **\`.hnmod\`**: paquete nativo de Horizon. Se desempaqueta y se valida mediante \`horizon-native.json\` y \`mixins/<id>/\`.
+- **\`.hmod\` con código nativo**: también puede compilarse si contiene \`horizon-native.json\` y sus fuentes nativas. El formato puede incluir además contenido.
+- **\`.hmod\` solo de contenido**: no se compila; sus recursos se instalan como contenido.
+- **Carpeta nativa sin empaquetar**: debe contener \`horizon-mixin.toml\` o la estructura \`horizon-native.json\` + \`mixins/<id>/\`.
 
-- \`horizon-mod.toml\` y una sección \`[native]\`;
-- \`Cargo.toml\`;
-- \`src/\`.
+El compilador usa \`horizon-mixins\` para aplicar los mixins a la revisión de Horizon fijada por los mods y compila el cliente completo. No es solo un empaquetador ni un compilador de una DLL aislada.
 
-El archivo empaquetado \`.hmod\` puede ser de contenido o nativo: se inspecciona el manifiesto, no se decide solo por la extensión. Un \`.hmod\` de contenido no se compila. El \`.hnmod\` de Starling/formatos anteriores no es intercambiable con el formato actual y no entra en este pipeline sin conversión.
+## Qué agrega la rama
 
-\`cargo horizon-mod build\` empaqueta el proyecto en \`.hmod\`; no es la compilación nativa final. La compilación nativa la realiza \`horizon-launcher native-build\` contra el SDK firmado de la versión exacta de Horizon. El juego no se recompila completo: se compilan los mods y los componentes nativos que el SDK requiere.
+El script \`scripts/apply_remote_patches.py\` adapta el commit fijado y añade:
 
-## Qué agrega el adaptador
+- \`horizon-launcher native-build FOLDER --client-output DIR\`.
+- Usa el mismo pipeline que el botón de compilación de una instancia, pero no cambia ninguna instancia.
+- Exporta el directorio completo del cliente: ejecutable, recursos de la versión base, datos de los mods y metadatos.
+- Escribe \`remote-build.json\` con versión, base, perfil y arquitectura.
 
-El script \`scripts/apply_remote_patches.py\` adapta el checkout fijado para agregar:
+La descarga de Minecraft para preparar el runner usa el descargador público de Mojang ya incorporado en \`main\`; no requiere iniciar sesión con Microsoft. La verificación de tamaño y SHA-1 se mantiene.
 
-- \`native-build FOLDER --client-output DIR\`: compila para el cliente y exporta el overlay sin seleccionar ni modificar una instancia.
-- Descarga pública de los archivos de Minecraft desde Mojang para preparar la base del runner, sin exigir login Microsoft. Se mantienen las comprobaciones de tamaño y SHA-1.
+## Cómo funcionará el servicio remoto
 
-El export es un **overlay de versión**, no una copia autónoma de Minecraft. Incluye el cliente compilado y los metadatos de la build, pero reutiliza los recursos preparados de su versión base. La instalación local debe tener instalada y preparada exactamente esa base.
+1. GitHub Actions arranca un runner Windows x64 temporal.
+2. Compila el launcher modificado.
+3. Instala y prepara una versión base de Horizon/Minecraft.
+4. Desempaqueta y valida el \`.hnmod\` o \`.hmod\` nativo.
+5. Ejecuta \`native-build\` con el perfil elegido y compila Horizon con los mods.
+6. Empaqueta la carpeta completa, genera SHA-256 y publica el artefacto.
+7. Un instalador PowerShell copia la carpeta a \`%APPDATA%\\horizon-launcher\\versions\\<tag>\\\`, sin sobrescribir una versión existente.
 
-## Estado
+El runner es Windows x64 para que el ejecutable resultante coincida con la PC de destino. La compilación nativa puede tardar bastante: el launcher descarga Rust/WinLibs y Horizon compila su código desde la revisión fijada por los mods. El objetivo es trasladar ese consumo de CPU, RAM y disco fuera de la PC local, no prometer que el tiempo de pared siempre será menor.
 
-- [x] Identificar el pipeline actual: SDK firmado, toolchain Rust fijado por Horizon y target Windows GNU x64.
-- [x] Corregir el destino del adaptador: \`arismoko/horizon\`, no el upstream antiguo.
-- [x] Crear un parcheador determinista que falla si cambian los puntos de inserción.
-- [x] Preparar un workflow Windows que aplica el adaptador y ejecuta \`cargo check\`.
-- [ ] Confirmar que el parcheador aplica sobre el commit fijado.
-- [ ] Completar la compilación del launcher modificado.
-- [ ] Compilar un mod nativo mínimo de prueba.
-- [ ] Publicar el overlay con manifiesto y hashes SHA-256.
-- [ ] Probar la importación en una instalación local con la misma base.
-- [ ] Probar que el cliente arranca y carga el mod.
+## Límite del runner gratuito
 
-La ejecución de validación está en Actions: \`.github/workflows/validate-client-export-patch.yml\`. Hasta que termine en verde, no se considera compilado.
+El repositorio es público, por lo que los runners estándar de GitHub Actions son gratuitos para este proyecto. El runner Windows estándar tiene 4 CPU, 16 GB de RAM y 14 GB de SSD. El espacio en disco es el riesgo principal: el caché nativo de Horizon permite hasta 30 GiB, aunque una compilación limpia individual puede ocupar menos. El workflow medirá el espacio, limpiará herramientas preinstaladas que no necesita y fallará con un diagnóstico si no alcanza.
+
+Los runners Windows más grandes (por ejemplo 150 GB de SSD) requieren GitHub Team o Enterprise Cloud; no se asumen disponibles en una cuenta Free. Referencias: [runner estándar](https://docs.github.com/en/actions/how-tos/write-workflows/choose-where-workflows-run/choose-the-runner-for-a-job) y [larger runners](https://docs.github.com/en/actions/reference/runners/larger-runners).
 
 ## Seguridad
 
-Los mods nativos y algunas dependencias pueden ejecutar código con los permisos del proceso de compilación. Los jobs deben ser manuales, efímeros, sin secretos ni permisos de escritura y sin cachés mutables compartidas entre proyectos no confiables. La autorización para compilar un mod no equivale a confiar automáticamente en sus build scripts o proc-macros; si el launcher solicita consentimiento para dependencias, el job debe detenerse de forma segura.
+Los mods nativos no están aislados: su código y posibles build scripts se ejecutan con los permisos del proceso de compilación. Por eso los jobs serán manuales, en runners efímeros, con \`contents: read\`, sin secretos y sin credenciales persistidas en el checkout del mod. No se compartirán cachés mutables entre mods no confiables. El usuario debe leer y confiar en el código antes de compilarlo.
 
-## Próximas fases
+## Estado
 
-1. Validar el parche y compilar el launcher.
-2. Ejecutar una compilación real de un mod nativo mínimo en Windows x64.
-3. Añadir entrada por repositorio público o paquete \`.hmod\`, verificación del manifiesto, hashes y artefacto descargable.
-4. Añadir el importador local que instala el overlay solo cuando coincide la versión base.
+- [x] Confirmar que el launcher de \`main\` usa \`horizon-mixins\` y acepta \`.hnmod\` / \`.hmod\` con código nativo.
+- [x] Confirmar que la descarga pública de Mojang ya está implementada en \`main\`.
+- [x] Añadir el parcheador para exportar el target cliente sin modificar instancias.
+- [x] Añadir la validación Windows del launcher parcheado.
+- [ ] Pasar \`cargo fmt\` y \`cargo check\` en el commit fijado.
+- [ ] Compilar un paquete de prueba pequeño (\`coords-hud\`) en Windows x64.
+- [ ] Publicar el artefacto completo con \`remote-build.json\` y SHA-256.
+- [ ] Probar el instalador local y arrancar el cliente con el mod.
+- [ ] Añadir entrada genérica por repositorio público y paquete local subido a un repositorio.
+
+La validación está en [GitHub Actions](https://github.com/ale5is/plataforma/actions). Hasta que el workflow termine en verde, no se considera compilado.
