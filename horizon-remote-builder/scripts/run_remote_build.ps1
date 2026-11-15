@@ -184,6 +184,9 @@ Copy-Item -LiteralPath $client -Destination (Join-Path $payload "horizon-client.
 Copy-Item -LiteralPath $metadata -Destination (Join-Path $payload "native-mods.json")
 $nativeData = Join-Path $versionDirectory "native-data"
 if (Test-Path -LiteralPath $nativeData -PathType Container) {
+    if (Get-ChildItem -LiteralPath $nativeData -Force -Recurse | Where-Object { $_.Attributes -band [System.IO.FileAttributes]::ReparsePoint }) {
+        throw "Native build output contains a reparse point; refusing to export it."
+    }
     Copy-Item -LiteralPath $nativeData -Destination (Join-Path $payload "native-data") -Recurse
 }
 
