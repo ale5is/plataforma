@@ -80,7 +80,7 @@ backend = backend[:enum_start] + enum_block.replace(old_install, new_install, 1)
 # Replace the old ownership-gate tests with a test of the public downloader.
 test_start = backend.index("/// The launcher downloads Mojang's game files")
 test_end = backend.index("/// A preparation that reuses the imported game files", test_start)
-new_test = """    /// Public Mojang game-file downloads do not require a Microsoft account.
+new_test = """/// Public Mojang game-file downloads do not require a Microsoft account.
     #[test]
     fn mojang_download_does_not_require_sign_in() {
         let dir = std::env::temp_dir().join(format!("horizon-public-mojang-{}", std::process::id()));
