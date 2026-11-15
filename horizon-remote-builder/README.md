@@ -67,6 +67,8 @@ El runner usa el descargador público de Mojang incorporado en `main`, fijado en
 
 La compilación de mods sigue siendo la del propio launcher: `native-build`, `horizon-mixins` y el toolchain nativo administrado por Horizon. No se sustituye por un compilador inventado ni por otro fork con una API distinta.
 
+El flujo remoto respeta los pins de Horizon y de `horizon-mixins`: no fuerza `--allow-version-mismatch` ni `--ignore-pins`. Si un mod exige otra revisión, elegí `-BaseVersion` compatible; el compilador debe detenerse antes de producir una build potencialmente incompatible.
+
 ## Recursos del runner
 
 El workflow usa `windows-latest` x64 y conserva cachés de toolchain Rust, dependencias Cargo y el build del launcher. No comparte el directorio de salida de una compilación de mod con otra. El job limpia herramientas preinstaladas que no necesita y mide el espacio libre en el volumen real de `RUNNER_TEMP`.
