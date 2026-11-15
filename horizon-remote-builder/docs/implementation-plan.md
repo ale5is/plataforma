@@ -42,6 +42,7 @@ El launcher principal usa `horizon_mods::index::native::Bundle::read` y `native_
 - Medir el espacio libre en el volumen real de `RUNNER_TEMP`, no asumir que siempre es C:.
 - Fijar el checkout del launcher en `8a1bf01e88d2d603ae565fe4d56ce4c6574cff5f`, que contiene la descarga pública desde Mojang sin login.
 - Limpiar toolchains preinstalados innecesarios en el runner antes de compilar, conservando Visual Studio/MSVC y las herramientas necesarias.
+- Aplicar concurrencia solo al job de compilación; las validaciones de scripts y los pushes de documentación ya no cancelan una compilación en cola.
 
 ## Flujo y permisos
 
