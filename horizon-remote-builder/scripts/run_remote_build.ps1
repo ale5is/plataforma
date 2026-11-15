@@ -329,5 +329,3 @@ finally {
 
 Write-WorkflowOutput "build_version" $buildTag
 Write-Host "Encrypted the native build for its owner. No Minecraft assets or source files were included."
-Write-WorkflowOutput "build_version" $buildTag
-Write-Host "Encrypted the native build for its owner. No Minecraft assets or source files were included."
