@@ -1,75 +1,71 @@
-# Plan técnico y criterios de aceptación
+# Plan técnico: compilador remoto de mods nativos
 
 ## 1. Fuente reproducible
 
-- Usar el fork de modding \`arismoko/horizon\`, no el upstream antiguo \`horizon-rust/horizon\`.
-- Fijar el checkout en \`1151e8d700ed05f5168f9b398406cbd332c62f40\` hasta validar y revisar el siguiente avance.
-- Registrar SHA de Horizon, versión/base, SDK build ID, Rust 1.99.1, target triple, sistema operativo, perfil, orden de mods y hashes de entrada.
-- No reutilizar una build si cualquiera de esos valores cambia.
+- Compilar el código de \`ale5is/plataforma\` fijado en \`8a1bf01e88d2d603ae565fe4d56ce4c6574cff5f\`.
+- No usar \`arismoko/horizon\`: su API nativa es distinta y no genera un build compatible con este launcher.
+- El script parcheador debe comprobar el SHA del checkout y fallar si cambia.
+- Registrar launcher commit, revisión Horizon, revisión horizon-mixins, tag base, perfil, arquitectura, lista/IDs de mods y SHA-256 de cada entrada y salida.
 
-## 2. Formatos de entrada
+## 2. Entrada y validación
 
-| Entrada | Tratamiento |
-|---|---|
-| Carpeta con \`horizon-mod.toml\` y \`[native]\`, \`Cargo.toml\`, \`src/\` | Proyecto nativo actual: compilar contra el SDK fijado |
-| Archivo \`.hmod\` | Leer el paquete, validar rutas y manifiesto; compilar solo si contiene \`[native]\` |
-| \`.hmod\` solo de contenido | No compilar; conservar como paquete de contenido |
-| \`.hnmod\` de Starling/legacy | Rechazar en este pipeline y pedir conversión/port compatible |
-| Formato desconocido o manifiesto incompleto | Rechazar antes de ejecutar código |
+Formatos:
+- \`.hnmod\`: paquete nativo, siempre contiene código nativo.
+- \`.hmod\`: paquete de contenido o mixto; solo se compila si incluye \`horizon-native.json\`.
+- Carpeta nativa sin empaquetar: \`horizon-mixin.toml\` o \`horizon-native.json\` más \`mixins/<id>/\`.
+- Un \`.hmod\` de contenido sin manifiesto nativo se rechaza como entrada de compilación.
 
-La extracción de paquetes debe rechazar rutas absolutas, \`..\`, enlaces simbólicos, archivos duplicados y tamaños descomprimidos excesivos.
+El extractor debe limitar archivos y bytes descomprimidos, rechazar rutas absolutas, \`..\`, barras invertidas, enlaces simbólicos, nombres duplicados, archivos especiales y entradas con rutas no permitidas. Después de extraer, el launcher vuelve a validar el paquete con \`horizon_mods::index::native::Bundle::read\` y \`native_mods::bundles\`.
 
-## 3. Pipeline de compilación
+## 3. Pipeline de cliente
 
-1. El runner temporal Windows x64 obtiene el checkout fijado de Horizon y aplica el adaptador.
-2. Compila el launcher con Rust 1.99.1.
-3. Instala una versión base de Horizon y prepara los recursos de Minecraft desde Mojang. El adaptador usa el descargador oficial con SHA-1 y tamaño; no hace login ni consulta ownership para descargar archivos.
-4. Prepara el proyecto nativo y valida su manifiesto, pin de Horizon, dependencias y compatibilidad.
-5. Descarga/verifica el SDK firmado de la build exacta. El launcher trae su toolchain Rust 1.99.1 y el linker GNU de Windows x64 con hashes fijados.
-6. Compila los mods y componentes nativos necesarios contra el SDK. No recompila el juego completo como fallback.
-7. Exporta el target cliente en un directorio externo mediante staging y rename atómico.
-8. Escribe metadatos de build, genera SHA-256 por archivo y publica un artefacto.
+1. Runner Windows x64 temporal.
+2. Checkout de la fuente fijada y aplicación del adaptador \`--client-output\`.
+3. Compilar el launcher con el Rust estable usado por su workflow.
+4. Instalar una versión base compatible y prepararla desde Mojang, sin login.
+5. Desempaquetar el paquete y comprobar que sus pins/compatibilidad coinciden o que el usuario autorizó \`--allow-version-mismatch\` / \`--ignore-pins\`.
+6. Ejecutar el pipeline existente de \`native_mods::pipeline\` con \`Target::Client\`. Este descarga la revisión Horizon que requieren los mods, aplica \`horizon-mixins\`, descarga el Rust portátil 1.99.1 y el linker WinLibs fijado, y compila el cliente.
+7. Exportar con el helper de staging/rename existente. El directorio incluye los recursos de la versión base y los datos post-build, no es un overlay vacío.
+8. Escribir \`remote-build.json\`, hashes SHA-256 y empaquetar el directorio.
+9. Publicar el artefacto temporal y un instalador PowerShell que lo copie a la carpeta versions sin sobrescribir otra build.
 
-La compilación inicial puede descargar varios cientos de MB entre SDK, Rust y linker; ejecuciones posteriores en runners efímeros vuelven a descargarlo si no se incorpora una caché segura. No se habilitará una caché Cargo compartida con proyectos no confiables.
+## 4. Prueba inicial
 
-## 4. Salida e importación
+Usar \`horizon-rust/horizon-mods/native/coords-hud\` como mod de prueba:
+- La registry mantiene su \`compatibility.json\`, \`Cargo.lock\`, \`Cargo.toml\` y fuentes en \`mixins/coords_hud/\`.
+- Su script oficial \`native/tools/native.py package coords-hud\` crea el paquete \`.hnmod\`.
+- Declara hooks API 1, por lo que es una prueba pequeña que puede seguir la versión base que instala el runner.
+- Después de empaquetar, extraer de forma segura y ejecutar \`native-build\` para el cliente.
 
-La salida es un **overlay de versión**. Contiene el ejecutable cliente generado, los metadatos de native mods y los archivos propios de esa build. No contiene los recursos compartidos de la base de Minecraft/Horizon.
+## 5. Espacio y rendimiento
 
-El manifiesto debe incluir:
-- versión/tag de overlay;
-- tag de base requerido;
-- build ID y commit Horizon;
-- target Windows x64;
-- versión Rust y revisión de toolchain;
-- IDs y hashes de los mods;
-- hashes SHA-256 de los archivos exportados.
+Runner estándar Windows público: 4 CPU, 16 GB RAM, 14 GB SSD. El límite del SSD se debe medir antes y durante la compilación. Limpiar solo herramientas preinstaladas no necesarias, conservar Visual Studio/MSVC para compilar el launcher y reservar espacio para el checkout, toolchains, Horizon source, Cargo target y runtime exportado.
 
-El importador local debe comprobar que la base exacta está instalada y preparada, que el target coincide, que los hashes son correctos y que el destino no existe. No debe sobrescribir una build ni cambiar la instancia por defecto sin confirmación.
+La configuración nativa de Horizon permite 30 GiB de caché, por lo que una compilación puede superar el espacio del runner estándar. Si ocurre, no ocultar el error ni fingir que el build está listo: informar el uso real y decidir entre reducir el artefacto/caché, usar un runner mayor (Team/Enterprise) o un runner Windows self-hosted. En una cuenta Free no asumir larger runners.
 
-## 5. Seguridad de Actions
+Perfil inicial: \`performance\`, el predeterminado incremental. El runner no comparte caché entre jobs al principio; primero se valida la corrección y el tamaño real. Una caché futura solo se habilita con claves que incluyan commit Horizon, revisión de mixins, perfil y target, y sin mezclar builds de código no confiable.
 
-- Runner efímero Windows x64.
-- \`permissions: contents: read\`.
-- Sin secretos, token de publicación ni credenciales disponibles durante la compilación de código de mods.
-- No usar \`pull_request_target\` para ejecutar código externo.
-- Checkout de repositorios de mods públicos con \`persist-credentials: false\`.
-- No compartir cachés Cargo mutables entre proyectos no confiables.
-- Separar compilación y publicación.
-- La autorización de código nativo no concede automáticamente permiso a build scripts o proc-macros de dependencias. Si falta el consentimiento requerido, el job debe fallar cerrado.
+## 6. Seguridad
 
-## 6. Criterios de aceptación
+- Manual dispatch, no \`pull_request_target\`.
+- Runner efímero, permisos mínimos \`contents: read\`.
+- Checkout del mod con \`persist-credentials: false\`.
+- No pasar secretos ni tokens al paso que ejecuta código nativo.
+- Sin caché compartida entre mods de usuarios distintos.
+- La autorización de \`--trust-native-code\` es explícita; el usuario debe revisar el código.
+- Publicar checksums; no llamar al resultado "firmado" si no existe una firma verificable.
 
-1. El parche se aplica exactamente al commit fijado y falla si cambian los puntos de inserción.
-2. \`cargo fmt --check\` y \`cargo check --locked\` pasan en Windows.
-3. El launcher modificado puede instalar y preparar la base en el runner sin login Microsoft.
-4. Un mod nativo mínimo generado con el template oficial compila con \`--client-output\`.
-5. El artefacto contiene \`remote-build.json\`, \`native-mods.json\`, el cliente y hashes SHA-256.
-6. Se importa en una instalación local con la misma base, sin sobrescribir otras versiones.
-7. El cliente arranca y carga el mod de prueba.
-8. Una entrada inválida o un \`.hmod\` de contenido falla antes de ejecutar código.
-9. Una compilación repetida registra el mismo input identity y reutiliza el resultado solo si todos los pins coinciden.
+## 7. Criterios de aceptación
 
-## 7. Estado
+1. El parche se aplica solo al SHA fijado y \`cargo fmt --check\` pasa.
+2. \`cargo check --locked\` compila el launcher parcheado.
+3. El runner instala/prepara la base sin Microsoft login.
+4. \`coords-hud\` se empaqueta, extrae y compila como cliente Windows x64.
+5. El artefacto incluye el directorio runtime completo, \`remote-build.json\` y SHA-256.
+6. El instalador lo copia sin sobrescribir otra versión.
+7. El launcher lista la versión y el cliente arranca con el mod.
+8. Un \`.hmod\` solo de contenido se rechaza antes de ejecutar código.
 
-El primer parche antiguo no aplicaba porque apuntaba a \`horizon-rust/horizon\` y a firmas de funciones anteriores. Se reemplazó por un parcheador determinista para \`arismoko/horizon\`. La primera validación real debe terminar antes de añadir el workflow de producción y el importador local.
+## 8. Estado
+
+La validación anterior contra \`arismoko/horizon\` se descarta: era otro pipeline. La rama ahora parchea la fuente real de \`ale5is/plataforma/main\`, que es la que usa \`horizon-mixins\` y los paquetes \`.hnmod\`.
