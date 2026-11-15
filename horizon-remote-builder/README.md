@@ -1,46 +1,59 @@
 # Horizon Remote Native Mod Builder
 
-Constructor remoto para mods nativos de Horizon PC. La compilación pesada se ejecutará en runners de GitHub Actions; el equipo local solo prepara el proyecto y descarga el resultado.
+Compilador remoto experimental para mods nativos de la rama de modding de Horizon. La PC local prepara/sube el proyecto y recibe el overlay compilado; el trabajo pesado se ejecuta en un runner temporal Windows x64 de GitHub Actions.
 
-## Estado actual
+## Fuente técnica fijada
 
-- Se añadió un parche versionado sobre Horizon upstream que incorpora `horizon-launcher native-build FOLDER --client-output DIR`.
-- El exportador reutiliza el pipeline nativo de Horizon con `Target::Client` y exporta la carpeta completa de la versión: ejecutable, recursos, runtime y metadatos.
-- Hay un workflow que aplica el parche y ejecuta `cargo check` sobre el launcher.
-- **Todavía no está validado por una ejecución de GitHub Actions y todavía no hay un workflow que compile un mod real y publique el cliente.**
+- Repositorio de modding: https://github.com/arismoko/horizon
+- Revisión probada por este proyecto: \`1151e8d700ed05f5168f9b398406cbd332c62f40\`
+- Documentación nativa: https://github.com/arismoko/horizon/blob/main/docs/modding/src/how-to/native-mods.md
+- Documentación del SDK: https://github.com/arismoko/horizon/tree/main/docs/modding/src/reference/sdk
 
-## Referencias
+Esta es una bifurcación de modding, no el repositorio oficial upstream. Se fija un commit para que un cambio futuro de la rama main no rompa una compilación en curso.
 
-- Upstream: https://github.com/horizon-rust/horizon
-- Fork de referencia: https://github.com/arismoko/horizon
-- Mods oficiales: https://github.com/horizon-rust/horizon-mods
-- [Documentación de mods nativos](https://arismoko.github.io/horizon/how-to/native-mods.html)
-- [Issue de herramienta de build independiente](https://github.com/horizon-rust/horizon/issues/11671)
-- [Issue de builds precompiladas](https://github.com/horizon-rust/horizon/issues/11859)
+## Qué se compila
 
-El workflow obtiene Horizon desde una revisión fijada; no mantenemos una copia manual del launcher que pueda quedar desactualizada.
+En esta rama actual, un mod nativo es un proyecto Rust con:
 
-## Cómo debe funcionar
+- \`horizon-mod.toml\` y una sección \`[native]\`;
+- \`Cargo.toml\`;
+- \`src/\`.
 
-1. Recibir una carpeta de mods nativos y una versión base de Horizon.
-2. Identificar los formatos por manifiesto y estructura, no solo por extensión.
-3. Revisar compatibilidad, dependencias y pasos post-build.
-4. Compilar en un runner Windows x64 temporal.
-5. Exportar la carpeta completa del cliente sin modificar una instancia.
-6. Generar hashes SHA-256 y un manifiesto de procedencia.
-7. Entregar un artefacto descargable e instalable.
+El archivo empaquetado \`.hmod\` puede ser de contenido o nativo: se inspecciona el manifiesto, no se decide solo por la extensión. Un \`.hmod\` de contenido no se compila. El \`.hnmod\` de Starling/formatos anteriores no es intercambiable con el formato actual y no entra en este pipeline sin conversión.
 
-## Formatos
+\`cargo horizon-mod build\` empaqueta el proyecto en \`.hmod\`; no es la compilación nativa final. La compilación nativa la realiza \`horizon-launcher native-build\` contra el SDK firmado de la versión exacta de Horizon. El juego no se recompila completo: se compilan los mods y los componentes nativos que el SDK requiere.
 
-No son intercambiables:
+## Qué agrega el adaptador
 
-- Los proyectos nativos actuales pueden contener `horizon-mod.toml` (sección `[native]`), `Cargo.toml` y `src/`.
-- `.hmod` puede incluir contenido y/o componentes nativos o WASM; hay que inspeccionar su manifiesto.
-- `.hnmod` es el formato legacy de mixins nativos y usa su pipeline específico.
-- `cargo horizon-mod build` empaqueta contenido; no sustituye la compilación del cliente nativo.
+El script \`scripts/apply_remote_patches.py\` adapta el checkout fijado para agregar:
 
-El pipeline nativo ejecuta código de los mods con los permisos del runner. Por eso la compilación debe ser manual, aislada, sin secretos y con permisos mínimos. Nunca se debe ejecutar código nativo de un pull request no confiable con secretos disponibles.
+- \`native-build FOLDER --client-output DIR\`: compila para el cliente y exporta el overlay sin seleccionar ni modificar una instancia.
+- Descarga pública de los archivos de Minecraft desde Mojang para preparar la base del runner, sin exigir login Microsoft. Se mantienen las comprobaciones de tamaño y SHA-1.
 
-## Requisito pendiente para la compilación remota
+El export es un **overlay de versión**, no una copia autónoma de Minecraft. Incluye el cliente compilado y los metadatos de la build, pero reutiliza los recursos preparados de su versión base. La instalación local debe tener instalada y preparada exactamente esa base.
 
-El pipeline de Horizon exige una versión base instalada y preparada. El runner necesitará obtener esa base de forma legítima y reproducible; no se deben redistribuir archivos del juego ni fingir que un checkout del código fuente equivale a una instalación preparada.
+## Estado
+
+- [x] Identificar el pipeline actual: SDK firmado, toolchain Rust fijado por Horizon y target Windows GNU x64.
+- [x] Corregir el destino del adaptador: \`arismoko/horizon\`, no el upstream antiguo.
+- [x] Crear un parcheador determinista que falla si cambian los puntos de inserción.
+- [x] Preparar un workflow Windows que aplica el adaptador y ejecuta \`cargo check\`.
+- [ ] Confirmar que el parcheador aplica sobre el commit fijado.
+- [ ] Completar la compilación del launcher modificado.
+- [ ] Compilar un mod nativo mínimo de prueba.
+- [ ] Publicar el overlay con manifiesto y hashes SHA-256.
+- [ ] Probar la importación en una instalación local con la misma base.
+- [ ] Probar que el cliente arranca y carga el mod.
+
+La ejecución de validación está en Actions: \`.github/workflows/validate-client-export-patch.yml\`. Hasta que termine en verde, no se considera compilado.
+
+## Seguridad
+
+Los mods nativos y algunas dependencias pueden ejecutar código con los permisos del proceso de compilación. Los jobs deben ser manuales, efímeros, sin secretos ni permisos de escritura y sin cachés mutables compartidas entre proyectos no confiables. La autorización para compilar un mod no equivale a confiar automáticamente en sus build scripts o proc-macros; si el launcher solicita consentimiento para dependencias, el job debe detenerse de forma segura.
+
+## Próximas fases
+
+1. Validar el parche y compilar el launcher.
+2. Ejecutar una compilación real de un mod nativo mínimo en Windows x64.
+3. Añadir entrada por repositorio público o paquete \`.hmod\`, verificación del manifiesto, hashes y artefacto descargable.
+4. Añadir el importador local que instala el overlay solo cuando coincide la versión base.
