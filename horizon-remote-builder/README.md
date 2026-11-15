@@ -21,7 +21,7 @@ El runner nunca recibe la clave privada. El payload publicado en el borrador est
 - **`.hmod` solo de contenido**: no se compila. El desempaquetador lo rechaza porque no contiene manifiesto nativo.
 - **Carpeta de fuentes**: se acepta si contiene `horizon-mixin.toml` o la estructura nativa desempaquetada que reconoce el launcher.
 
-No todo archivo .hmod es código compilable. El criterio es que el paquete tenga el manifiesto nativo y las fuentes de mixins que requiere Horizon.
+No todo archivo .hmod es código compilable. El criterio es que el paquete tenga el manifiesto nativo y las fuentes de mixins que requiere Horizon. Los datos del mod deben estar bajo `mixins/<id>/data`; el compilador los exporta como `native-data/<id>` y el importador los integra en la versión local.
 
 ### Límites de carga
 
