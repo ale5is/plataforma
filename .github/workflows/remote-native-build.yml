@@ -171,6 +171,7 @@ jobs:
       - name: Restore safe toolchain and dependency caches
         uses: actions/cache@v4
         with:
+          save-always: true
           path: |
             ${{ runner.temp }}\horizon-launcher\rust
             ${{ runner.temp }}\horizon-launcher\cargo
