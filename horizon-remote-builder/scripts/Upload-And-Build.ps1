@@ -68,6 +68,31 @@ function Get-Sha256([string]$Path) {
     return (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant()
 }
 
+$excludedBuildDirectories = @(
+    ".git", ".hg", ".svn", ".vs", ".idea",
+    "target", "bin", "obj", "node_modules", "__pycache__"
+)
+
+function Copy-ModTree {
+    param(
+        [Parameter(Mandatory = $true)][string]$SourcePath,
+        [Parameter(Mandatory = $true)][string]$DestinationPath
+    )
+    New-Item -ItemType Directory -Force -Path $DestinationPath | Out-Null
+    foreach ($entry in Get-ChildItem -LiteralPath $SourcePath -Force) {
+        if ($entry.PSIsContainer -and $excludedBuildDirectories -contains $entry.Name.ToLowerInvariant()) {
+            continue
+        }
+        $target = Join-Path $DestinationPath $entry.Name
+        if ($entry.PSIsContainer) {
+            Copy-ModTree -SourcePath $entry.FullName -DestinationPath $target
+        }
+        else {
+            Copy-Item -LiteralPath $entry.FullName -Destination $target
+        }
+    }
+}
+
 function Decrypt-RemoteBuild([string]$EncryptedPath, [string]$OutputPath, [System.Security.Cryptography.RSA]$Rsa) {
     $bytes = [System.IO.File]::ReadAllBytes($EncryptedPath)
     if ($bytes.Length -lt 6 -or $bytes[0] -ne 0x48 -or $bytes[1] -ne 0x42 -or $bytes[2] -ne 0x52 -or $bytes[3] -ne 0x31) {
@@ -160,9 +185,17 @@ try {
         }
         $children = Get-ChildItem -LiteralPath $resolved -Force
         foreach ($child in $children) {
+            if ($child.PSIsContainer -and $excludedBuildDirectories -contains $child.Name.ToLowerInvariant()) {
+                continue
+            }
             $target = Join-Path $staging $child.Name
             if (Test-Path -LiteralPath $target) { throw "Two inputs contain the same top-level name: $($child.Name)" }
-            Copy-Item -LiteralPath $child.FullName -Destination $target -Recurse -Force
+            if ($child.PSIsContainer) {
+                Copy-ModTree -SourcePath $child.FullName -DestinationPath $target
+            }
+            else {
+                Copy-Item -LiteralPath $child.FullName -Destination $target
+            }
         }
     }
 
