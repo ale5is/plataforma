@@ -20,14 +20,14 @@ jobs:
       - name: Check out builder scripts
         uses: actions/checkout@v4
         with:
-          ref: \${{ github.sha }}
+          ref: ${{ github.sha }}
           path: builder
           persist-credentials: false
 
       - name: Check out the pinned launcher source
         uses: actions/checkout@v4
         with:
-          repository: \${{ github.repository }}
+          repository: ${{ github.repository }}
           ref: 8a1bf01e88d2d603ae565fe4d56ce4c6574cff5f
           path: horizon-src
           persist-credentials: false
