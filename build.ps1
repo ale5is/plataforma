@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-  Builds Horizon Offline Launcher from source on Windows and installs it (install.ps1).
+  Builds PavoHorizon from source on Windows and installs it (install.ps1).
 
 .DESCRIPTION
   Run from the repository's folder:
