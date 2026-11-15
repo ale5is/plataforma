@@ -32,13 +32,36 @@ replacement = '''fn download_from_mojang(
 backend = backend[:start] + replacement + backend[end:]
 backend = backend.replace("download_for_owner(", "download_from_mojang(")
 
+# Replace stale owner-gate documentation around the public downloader.
+doc_anchor = backend.index("Downloads the pinned version from Mojang into")
+doc_start = backend.rfind("///", 0, doc_anchor)
+function_start = backend.index("fn download_from_mojang(", doc_anchor)
+backend = backend[:doc_start] + """/// Downloads the pinned public game files from Mojang. No Microsoft sign-in or ownership
+/// lookup is required; every downloaded file is still checked against Mojang's metadata.
+""" + backend[function_start:]
+
 # Remove the old owner-verification helper, now unused.
 helper_anchor = backend.index("owner gate's answer:")
 helper_start = backend.rfind("///", 0, helper_anchor)
 helper_end = backend.index("/// The Java home for this version:", helper_anchor)
 backend = backend[:helper_start] + backend[helper_end:]
 
-# Update the preparation source description.
+# Update the preparation source description and the legacy function's documentation.
+version_doc_anchor = backend.index("Downloads Minecraft id (any version on Mojang's list")
+version_doc_start = backend.rfind("///", 0, version_doc_anchor)
+version_fn_start = backend.index("pub fn download_version_for_owner(", version_doc_anchor)
+backend = backend[:version_doc_start] + """/// Downloads Minecraft id from Mojang into Horizon's own game folder, in the official
+/// launcher's layout. Returns that folder; no account ownership lookup is performed.
+""" + backend[version_fn_start:]
+
+refill_anchor = backend.find("Horizon's own download (an owner's)")
+if refill_anchor >= 0:
+    refill_start = backend.rfind("///", 0, refill_anchor)
+    refill_fn_start = backend.index("fn refill_own_store(", refill_anchor)
+    backend = backend[:refill_start] + """/// Horizon's public Mojang download may have stopped before the sounds and languages.
+/// Complete-assets recovery retries missing files once per run, keeping files already whole.
+""" + backend[refill_fn_start:]
+
 enum_anchor = backend.index("pub enum MinecraftFrom")
 enum_start = backend.rfind("///", 0, enum_anchor)
 enum_end = backend.index("}", enum_anchor)
@@ -134,7 +157,7 @@ pub fn build_client(
         let version = built.version.clone();
         let metadata = serde_json::json!({
             "schema": 1,
-            "version": version,
+            "version": &version,
             "base": base,
             "target": "client",
             "os": std::env::consts::OS,
@@ -233,10 +256,13 @@ client_branch = """            if let Some(output) = client_output {
 if cli.count(branch_marker) != 1:
     raise SystemExit("cli.rs: could not find server-output dispatch point")
 cli = cli.replace(branch_marker, client_branch + branch_marker, 1)
-cli = cli.replace(
-    """        /// Download Minecraft from Mojang for the signed-in account that owns it, instead of
+old_prepare_help = """        /// Download Minecraft from Mojang for the signed-in account that owns it, instead of
         /// using an install
-""",
+"""
+if cli.count(old_prepare_help) != 1:
+    raise SystemExit("cli.rs: could not find the old prepare --download help text")
+cli = cli.replace(
+    old_prepare_help,
     """        /// Download Minecraft's public game files directly from Mojang, instead of using an install
 """,
     1,
