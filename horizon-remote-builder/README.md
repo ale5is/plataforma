@@ -36,7 +36,7 @@ Starling tiene un flujo remoto para su objetivo Android ARM64. Su biblioteca no 
 8. El resultado se cifra con AES-256-GCM y la clave AES se envuelve con RSA-OAEP-SHA256. El job de publicación adjunta el archivo cifrado a la release temporal.
 9. El script local descarga y descifra el resultado, comprueba SHA-256 y copia la versión base local preparada para crear una versión nativa nueva. Después actualiza el metadato de la instancia.
 
-El output se cifra porque este repositorio es público: el artefacto de Actions solo contiene el archivo cifrado y la release temporal permanece en borrador. Los logs de compilación se filtran para no publicar fragmentos de código del mod.
+El output se cifra como defensa en profundidad. El repositorio es privado, la release temporal permanece en borrador y el artefacto de Actions contiene solo el archivo cifrado. Los logs de compilación se filtran para no mostrar fragmentos de código del mod.
 
 ## Uso
 
