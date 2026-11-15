@@ -112,6 +112,12 @@ try {
     if ($manifest.target -ne "client" -or $about.target -ne "client" -or $about.base -ne $baseVersion) {
         throw "The build metadata does not describe this client/base combination."
     }
+    if ([string]$about.horizon -ne [string]$manifest.horizon_commit -or
+        [string]$about.horizon_mixins -ne [string]$manifest.horizon_mixins -or
+        [string]$about.profile -ne [string]$manifest.profile -or
+        [string]$about.rust_target -ne [string]$manifest.rust_target) {
+        throw "The build manifest does not match native-mods.json."
+    }
     if ((Get-Sha256 $clientPath) -ne [string]$manifest.client_sha256) {
         throw "The compiled client failed its SHA-256 check."
     }
@@ -125,7 +131,8 @@ try {
     $payloadData = Join-Path $temp "native-data"
     foreach ($item in @($manifest.native_data)) {
         $relative = [string]$item.path
-        if (-not $relative -or $relative.Contains("\") -or $relative.Contains(":") -or $relative.Split("/") -contains "..") {
+        if (-not $relative -or $relative.Contains("\") -or $relative.Contains(":") -or $relative.StartsWith("/") -or
+            $relative.Split("/") -contains ".." -or $relative.Split("/") -contains ".") {
             throw "The manifest contains an unsafe native-data path."
         }
         $file = Join-Path $payloadData ($relative.Replace("/", "\"))
