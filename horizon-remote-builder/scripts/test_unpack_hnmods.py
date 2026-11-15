@@ -35,6 +35,7 @@ def main() -> int:
             "horizon-mod.toml": b'[mod]\nid = "mixed_test"\nversion = "1.0.0"\n',
             "horizon-native.json": json.dumps({"id": "mixed_test", "version": "1.0.0"}).encode(),
             "mixins/mixed_test/horizon-mixin.toml": b'[mod]\nid = "mixed_test"\nversion = "1.0.0"\n',
+            "mixins/mixed_test/data/example.txt": b"native mod data",
             "assets/mixed_test/example.txt": b"content plus native code",
         })
         with zipfile.ZipFile(outer, "w", compression=zipfile.ZIP_DEFLATED) as archive:
@@ -49,6 +50,8 @@ def main() -> int:
             raise SystemExit("native .hmod manifest was not extracted")
         if not (output / "mixed_test" / "mixins" / "mixed_test" / "horizon-mixin.toml").is_file():
             raise SystemExit("native .hmod mixin sources were not extracted")
+        if not (output / "mixed_test" / "mixins" / "mixed_test" / "data" / "example.txt").is_file():
+            raise SystemExit("native .hmod data files were not extracted")
 
         content_only = root / "content-only.hmod"
         content_outer = root / "content-only.zip"
