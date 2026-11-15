@@ -1,7 +1,7 @@
 param(
     [Parameter(Mandatory = $true)]
     [string]$ArtifactZip,
-    [string]$LauncherHome = (Join-Path $env:APPDATA "horizon-launcher"),
+    [string]$LauncherHome = $(if ($env:HORIZON_LAUNCHER_HOME) { $env:HORIZON_LAUNCHER_HOME } else { Join-Path $env:APPDATA "horizon-launcher" }),
     [string]$Instance = "horizon",
     [string]$LauncherExe
 )
@@ -179,13 +179,37 @@ try {
     if (Test-Path -LiteralPath $destination) {
         $existingMetadata = Join-Path $destination "native-mods.json"
         $existingClient = Join-Path $destination "horizon-client.exe"
+        $existingMarker = Join-Path $destination ".installed"
+        $existingResources = Join-Path $destination ".local\horizon-client\horizon-resources.json"
+        $expectedNativeData = @()
+        if ($manifest.native_data) { $expectedNativeData = @($manifest.native_data) }
+        $existingDataRoot = Join-Path $destination "native-data"
+        $existingDataFiles = @()
+        if (Test-Path -LiteralPath $existingDataRoot -PathType Container) {
+            $existingDataFiles = @(Get-ChildItem -LiteralPath $existingDataRoot -File -Recurse)
+        }
+        $existingDataMatches = $existingDataFiles.Count -eq $expectedNativeData.Count
+        if ($existingDataMatches) {
+            foreach ($item in $expectedNativeData) {
+                $relative = [string]$item.path
+                $existingFile = Join-Path $existingDataRoot ($relative.Replace("/", "\"))
+                if (-not (Test-Path -LiteralPath $existingFile -PathType Leaf) -or
+                    (Get-Item -LiteralPath $existingFile).Length -ne [int64]$item.size -or
+                    (Get-Sha256 $existingFile) -ne [string]$item.sha256) {
+                    $existingDataMatches = $false
+                    break
+                }
+            }
+        }
         if ((Test-Path -LiteralPath $existingMetadata) -and (Test-Path -LiteralPath $existingClient) -and
+            (Test-Path -LiteralPath $existingMarker) -and (Test-Path -LiteralPath $existingResources) -and
             (Get-Sha256 $existingMetadata) -eq [string]$manifest.metadata_sha256 -and
-            (Get-Sha256 $existingClient) -eq [string]$manifest.client_sha256) {
+            (Get-Sha256 $existingClient) -eq [string]$manifest.client_sha256 -and
+            $existingDataMatches) {
             Write-Host "This exact native build is already installed."
         }
         else {
-            throw "Version folder already exists with different contents: $buildVersion"
+            throw "Version folder already exists with different or incomplete contents: $buildVersion"
         }
     }
     else {
