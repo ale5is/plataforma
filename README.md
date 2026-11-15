@@ -1,2 +1,0 @@
-# plataforma
- tp-parcial
