@@ -70,5 +70,5 @@ jobs:
         shell: pwsh
         run: |
           "Launcher source: ale5is/plataforma @ 8a1bf01e88d2d603ae565fe4d56ce4c6574cff5f" | Out-File $env:GITHUB_STEP_SUMMARY -Append
-          "Target: the existing horizon-mixins native mod pipeline (.hnmod and native .hmod)" | Out-File $env:GITHUB_STEP_SUMMARY -Append
-          "This job compiles the patched launcher only. The separate remote-build workflow performs the full game build." | Out-File $env:GITHUB_STEP_SUMMARY -Append
+          "Target: horizon-mixins native mods (.hnmod and native .hmod)" | Out-File $env:GITHUB_STEP_SUMMARY -Append
+          "This job compiles the patched launcher only. The separate remote-build workflow performs the full client build." | Out-File $env:GITHUB_STEP_SUMMARY -Append
