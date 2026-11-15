@@ -1,10 +1,13 @@
-name: Validate Horizon client export patch
+name: Validate remote native client export
 
 on:
   workflow_dispatch:
   push:
+    branches: [horizon-remote-builder]
     paths:
-      - "horizon-remote-builder/patches/**"
+      - "horizon-remote-builder/scripts/**"
+      - "horizon-remote-builder/docs/**"
+      - "horizon-remote-builder/README.md"
       - ".github/workflows/validate-client-export-patch.yml"
 
 permissions:
@@ -14,41 +17,50 @@ jobs:
   compile-check:
     runs-on: windows-latest
     timeout-minutes: 60
+    env:
+      CARGO_INCREMENTAL: "0"
     steps:
       - name: Checkout builder
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
 
-      - name: Checkout pinned Horizon source
+      - name: Checkout pinned Horizon modding source
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          repository: horizon-rust/horizon
-          ref: e346e57da6694449ba2488c6baaeebf1e11e7fc7
+          repository: arismoko/horizon
+          ref: 1151e8d700ed05f5168f9b398406cbd332c62f40
           path: horizon-src
           persist-credentials: false
 
-      - name: Install Rust
+      - name: Install the exact Rust version used by Horizon
         shell: pwsh
         run: |
-          rustup toolchain install stable --profile minimal
-          rustup default stable
+          rustup toolchain install 1.99.1 --profile minimal --component rustfmt
+          rustup default 1.99.1
           rustc --version
           cargo --version
 
-      - name: Apply and validate patch
+      - name: Apply remote-build adapter
         shell: pwsh
         run: |
-          git -C horizon-src apply --check "$env:GITHUB_WORKSPACE/horizon-remote-builder/patches/0001-client-output.patch"
-          git -C horizon-src apply "$env:GITHUB_WORKSPACE/horizon-remote-builder/patches/0001-client-output.patch"
+          python horizon-remote-builder/scripts/apply_remote_patches.py horizon-src
+          if ($LASTEXITCODE -ne 0) { throw "Remote build patching failed." }
           if (-not (Select-String -Path "horizon-src/launcher/src/cli.rs" -Pattern 'client-output' -Quiet)) {
             throw "The client-output CLI option was not added."
           }
           if (-not (Select-String -Path "horizon-src/launcher/src/native_mods.rs" -Pattern 'pub fn build_client' -Quiet)) {
             throw "The client export implementation was not added."
           }
+          if (Select-String -Path "horizon-src/launcher/src/backend.rs" -Pattern 'download_for_owner' -Quiet) {
+            throw "The old Microsoft ownership gate remains in the downloader."
+          }
 
-      - name: Compile-check Horizon launcher
+      - name: Check Rust formatting
+        shell: pwsh
+        run: cargo fmt --manifest-path horizon-src/Cargo.toml --all -- --check
+
+      - name: Compile-check the patched launcher
         shell: pwsh
         run: cargo check --locked --manifest-path horizon-src/launcher/Cargo.toml
 
@@ -56,6 +68,6 @@ jobs:
         if: always()
         shell: pwsh
         run: |
-          "Upstream: horizon-rust/horizon @ e346e57da6694449ba2488c6baaeebf1e11e7fc7" | Out-File $env:GITHUB_STEP_SUMMARY -Append
-          "Patch: horizon-remote-builder/patches/0001-client-output.patch" | Out-File $env:GITHUB_STEP_SUMMARY -Append
-          "This job compile-checks the patched launcher. It does not yet build a mod or publish a client artifact." | Out-File $env:GITHUB_STEP_SUMMARY -Append
+          "Horizon source: arismoko/horizon @ 1151e8d700ed05f5168f9b398406cbd332c62f40" | Out-File $env:GITHUB_STEP_SUMMARY -Append
+          "Adapter: horizon-remote-builder/scripts/apply_remote_patches.py" | Out-File $env:GITHUB_STEP_SUMMARY -Append
+          "This check compiles the patched launcher; it does not yet compile a mod or publish a client overlay." | Out-File $env:GITHUB_STEP_SUMMARY -Append
