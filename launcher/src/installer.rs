@@ -403,7 +403,7 @@ pub fn uninstall(remove_data: bool, progress: impl Fn(Step, f32)) -> Result<Vec<
         }
     }
     // `Software\Horizon` goes only when nothing else (the game) keeps anything in it.
-    if let Ok(parent) = hkcu.open_subkey_with_flags(r"Software\Horizon", KEY_READ) {
+    if let Ok(parent) = hkcu.open_subkey_with_flags(r"Software\PavoHorizon", KEY_READ) {
         let empty = parent
             .query_info()
             .is_ok_and(|info| info.sub_keys == 0 && info.values == 0);
@@ -442,7 +442,7 @@ pub fn uninstall(remove_data: bool, progress: impl Fn(Step, f32)) -> Result<Vec<
         // Only the folder the launcher itself names: `HORIZON_LAUNCHER_HOME` may point anywhere.
         if data
             .file_name()
-            .is_some_and(|n| n.eq_ignore_ascii_case("horizon-launcher"))
+            .is_some_and(|n| n.eq_ignore_ascii_case("pavohorizon"))
         {
             remove_all(&data, &mut left);
             // A profile whose name isn't ASCII keeps the build folder in %ProgramData%
