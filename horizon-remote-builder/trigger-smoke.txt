@@ -1,1 +1,1 @@
-Validate the latest repaired PowerShell runner, RSA/AES helpers, and .hnmod/.hmod extractor tests.
+Run the final Windows x64 native compiler smoke test, including PowerShell, .hnmod/.hmod extraction and configured launcher path checks.
