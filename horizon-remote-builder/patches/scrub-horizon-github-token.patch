@@ -1,8 +1,7 @@
 diff --git a/launcher/src/rust_toolchain.rs b/launcher/src/rust_toolchain.rs
 --- a/launcher/src/rust_toolchain.rs
 +++ b/launcher/src/rust_toolchain.rs
-@@
--const SCRUBBED: [&str; 8] = [
-+const SCRUBBED: [&str; 9] = [
+@@ -384,2 +384,3 @@
+ const SCRUBBED: [&str; 8] = [
 +    "HORIZON_GITHUB_TOKEN",
      "RUSTUP_TOOLCHAIN",
