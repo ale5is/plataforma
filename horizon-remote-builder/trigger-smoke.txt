@@ -1,1 +1,1 @@
-Validate the current upload tree filter, nightly resolver, PowerShell scripts and native package tests.
+Run the Windows x64 native compiler smoke test with the pinned launcher source and .hnmod/.hmod extraction checks.
