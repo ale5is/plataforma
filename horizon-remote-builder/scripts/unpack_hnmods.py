@@ -16,6 +16,8 @@ from typing import Iterable
 
 MAX_OUTER_BYTES = 32 * 1024 * 1024
 MAX_EXPANDED_BYTES = 160 * 1024 * 1024
+MAX_NESTED_TOTAL_BYTES = 512 * 1024 * 1024
+MAX_NESTED_TOTAL_ENTRIES = 8192
 MAX_ENTRIES = 4096
 MAX_MODS = 32
 VALID_ID = re.compile(r"^[a-z0-9_]{1,64}$")
@@ -102,12 +104,20 @@ def unpack_nested_packages(staging: Path) -> int:
     if len(packages) > MAX_MODS:
         raise ValueError(f"too many native packages (maximum {MAX_MODS})")
     used_ids: set[str] = set()
+    expanded_total = 0
+    entry_total = 0
     for package in packages:
         if package.stat().st_size > MAX_OUTER_BYTES:
             raise ValueError(f"{package.name} is larger than the upload limit")
         try:
             with zipfile.ZipFile(package) as archive:
                 entries = checked_entries(archive, MAX_EXPANDED_BYTES)
+                expanded_total += sum(info.file_size for info in entries if not info.is_dir())
+                entry_total += len(entries)
+                if expanded_total > MAX_NESTED_TOTAL_BYTES:
+                    raise ValueError("native packages expand beyond the aggregate 512 MiB limit")
+                if entry_total > MAX_NESTED_TOTAL_ENTRIES:
+                    raise ValueError("native packages contain too many aggregate entries")
                 mod_id = manifest_id(archive, entries)
                 if mod_id in used_ids or (staging / mod_id).exists():
                     raise ValueError(f"duplicate native mod id: {mod_id}")
