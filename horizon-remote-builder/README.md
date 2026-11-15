@@ -7,7 +7,7 @@ Este flujo permite compilar mods nativos de Horizon en un runner Windows x64 de 
 1. `Upload-And-Build.ps1` reúne uno o varios mods, crea `mods.zip`, genera una clave RSA temporal y crea un borrador privado de Release.
 2. Sube el paquete al borrador y guarda una solicitud en `horizon-remote-builder/requests/`. El commit de esa solicitud dispara GitHub Actions.
 3. El runner Windows x64 descarga la solicitud y el paquete con un token de solo lectura, prepara la versión base y compila mediante el comando nativo que ya trae el launcher.
-4. Antes de ejecutar el código del mod, el script elimina del entorno los tokens y credenciales de GitHub. El job de compilación solo tiene permisos de lectura.
+4. El launcher necesita consultar GitHub para resolver commits fijados por los mods. El token de solo lectura queda únicamente en el proceso confiable del launcher; un parche auditado agrega `HORIZON_GITHUB_TOKEN` a la lista de variables que `rust_toolchain::command` elimina al crear los procesos Cargo. Así no llega a `build.rs`, macros procedurales ni otros procesos del mod. `GITHUB_TOKEN`, `GH_TOKEN` y los tokens de Actions se eliminan antes de iniciar `native-build`.
 5. El runner valida el ejecutable PE x64, `native-mods.json` y los archivos `native-data`. Luego cifra el payload con AES-256-GCM y protege la clave AES con la clave pública RSA enviada en la solicitud.
 6. Un job separado, con permiso de escritura, adjunta el archivo cifrado al borrador privado y elimina `mods.zip` y el JSON de solicitud.
 7. PowerShell descarga el resultado cifrado, lo descifra localmente usando la clave privada que mantuvo en memoria y ejecuta `Install-RemoteNativeBuild.ps1`. El instalador copia los recursos base locales, coloca el ejecutable y los datos nativos compilados, verifica hashes y selecciona la instancia indicada.
@@ -81,7 +81,7 @@ Como este repositorio es privado, `windows-latest` usa el runner estándar de **
 
 - Los mods nativos ejecutan código y build scripts. Solo subí mods cuyo código confíes.
 - El runner es efímero y el job de compilación no tiene permisos de escritura en el repositorio.
-- Los tokens de GitHub se eliminan del entorno antes de ejecutar el compilador del mod.
+- El token de API permanece solo en el proceso del launcher y se elimina del entorno de los procesos Cargo mediante `patches/scrub-horizon-github-token.patch`; el script lo elimina también del proceso padre al terminar.
 - El resultado se cifra con AES-GCM y la clave se protege con RSA-OAEP-SHA256. La clave privada se mantiene en el proceso PowerShell local.
 - El borrador de Release no se publica y se elimina después de instalar o cuando falla la solicitud.
 - El instalador local no sobrescribe una versión existente y comprueba el ejecutable, los metadatos, los recursos y cada archivo nativo con SHA-256.
@@ -95,7 +95,7 @@ El workflow reconoce un commit cuyo mensaje sea exactamente `Start remote builde
 - [x] Flujo de solicitud privada, Release temporal y respuesta cifrada.
 - [x] Importador local del resultado remoto.
 - [ ] Revalidar la sintaxis de PowerShell y Python tras los últimos cambios del importador.
-- [x] Fuente del launcher fijada al commit `8a1bf01e88d2d603ae565fe4d56ce4c6574cff5f`.
+- [x] Fuente del launcher fijada al commit `8a1bf01e88d2d603ae565fe4d56ce4c6574cff5f` y parche de aislamiento de token registrado por SHA-256.
 - [x] Medición de disco en el volumen usado por el build.
 - [x] Aceptar .hnmod y .hmod con manifiesto nativo; rechazar .hmod solo de contenido.
 - [ ] Ejecutar y completar la prueba de humo Windows x64.
