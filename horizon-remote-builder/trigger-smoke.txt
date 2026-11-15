@@ -1,1 +1,1 @@
-Run the Windows x64 smoke test and emit full launcher install diagnostics if Mojang/Horizon base installation fails.
+Validate PowerShell, Python package extraction, and the pinned-source token isolation patch.
