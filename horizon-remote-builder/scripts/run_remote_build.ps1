@@ -167,6 +167,9 @@ Get-ChildItem Env: | Where-Object { $_.Name -match "TOKEN|SECRET|PASSWORD" } | F
 $buildDrive = [IO.Path]::GetPathRoot($launcherHome).Substring(0, 1)
 $diskBefore = Get-PSDrive -Name $buildDrive
 Write-Host "Free disk before native compile on $($buildDrive): $([math]::Round($diskBefore.Free / 1GB, 2)) GiB"
+if ($diskBefore.Free -lt 4GB) {
+    throw "Less than 4 GiB is free on the native build volume after preparation."
+}
 $buildLog = Join-Path $env:RUNNER_TEMP "native-build.log"
 & $launcher native-build $modsDirectory --version $baseTag --trust-native-code --profile $profile *> $buildLog
 $buildExit = $LASTEXITCODE
