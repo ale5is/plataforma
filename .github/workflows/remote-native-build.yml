@@ -167,20 +167,27 @@ jobs:
       - name: Install stable Rust
         uses: dtolnay/rust-toolchain@stable
 
-      - name: Restore safe toolchain and dependency caches
-        uses: actions/cache@v4
+      - name: Restore trusted launcher dependency cache
+        id: launcher-cache
+        uses: actions/cache/restore@v4
         with:
-          save-always: true
           path: |
-            ${{ runner.temp }}\horizon-launcher\rust
             ${{ runner.temp }}\horizon-launcher\cargo
             horizon-src\launcher\target
           key: horizon-windows-x64-8a1bf01-${{ hashFiles('horizon-src/**/Cargo.lock', 'horizon-src/launcher/src/rust_toolchain.rs') }}
-
       - name: Build the launcher used by the remote compiler
         working-directory: horizon-src\launcher
         shell: pwsh
         run: cargo build --release --locked
+
+      - name: Save launcher dependencies before running mod code
+        if: steps.launcher-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ${{ runner.temp }}\horizon-launcher\cargo
+            horizon-src\launcher\target
+          key: ${{ steps.launcher-cache.outputs.cache-primary-key }}
 
       - name: Install, prepare and compile the native client
         id: compile
