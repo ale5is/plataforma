@@ -1,44 +1,46 @@
 # Horizon Remote Native Mod Builder
 
-Proyecto independiente para trasladar la compilación de mods nativos de Horizon a GitHub Actions. El equipo local solo prepara/selecciona los mods y descarga el resultado; la compilación pesada se ejecuta en un runner de Windows.
+Constructor remoto para mods nativos de Horizon PC. La compilación pesada se ejecutará en runners de GitHub Actions; el equipo local solo prepara el proyecto y descarga el resultado.
 
-## Estado
+## Estado actual
 
-**Fase 0 — estructura y verificación del upstream.** Este repositorio todavía no genera un cliente instalable. No se debe presentar un ZIP como compilación hasta implementar y probar la exportación completa del cliente.
+- Se añadió un parche versionado sobre Horizon upstream que incorpora `horizon-launcher native-build FOLDER --client-output DIR`.
+- El exportador reutiliza el pipeline nativo de Horizon con `Target::Client` y exporta la carpeta completa de la versión: ejecutable, recursos, runtime y metadatos.
+- Hay un workflow que aplica el parche y ejecuta `cargo check` sobre el launcher.
+- **Todavía no está validado por una ejecución de GitHub Actions y todavía no hay un workflow que compile un mod real y publique el cliente.**
 
-## Repositorio de referencia
+## Referencias
 
 - Upstream: https://github.com/horizon-rust/horizon
 - Fork de referencia: https://github.com/arismoko/horizon
-- Documentación de mods nativos: https://arismoko.github.io/horizon/how-to/native-mods.html
-- Issue de herramienta de build independiente: https://github.com/horizon-rust/horizon/issues/11671
-- Issue de builds precompiladas: https://github.com/horizon-rust/horizon/issues/11859
+- Mods oficiales: https://github.com/horizon-rust/horizon-mods
+- [Documentación de mods nativos](https://arismoko.github.io/horizon/how-to/native-mods.html)
+- [Issue de herramienta de build independiente](https://github.com/horizon-rust/horizon/issues/11671)
+- [Issue de builds precompiladas](https://github.com/horizon-rust/horizon/issues/11859)
 
-El código fuente del launcher no se copia a mano en esta carpeta: el workflow obtiene una revisión concreta del repositorio upstream. Así evitamos mantener una copia divergente y podemos fijar exactamente la versión compilada.
+El workflow obtiene Horizon desde una revisión fijada; no mantenemos una copia manual del launcher que pueda quedar desactualizada.
 
-## Objetivo de uso
+## Cómo debe funcionar
 
-1. Seleccionar una revisión de Horizon y una carpeta/paquete de mods.
-2. Detectar el formato por su manifiesto y estructura, no solamente por la extensión.
-3. Validar compatibilidad y dependencias antes de ejecutar código de terceros.
-4. Compilar en un runner Windows x64 temporal, sin secretos ni permisos de escritura durante la fase de compilación.
-5. Exportar el cliente completo: ejecutable, archivos base requeridos, DLL/runtime, bibliotecas, metadatos y paquetes de mods.
+1. Recibir una carpeta de mods nativos y una versión base de Horizon.
+2. Identificar los formatos por manifiesto y estructura, no solo por extensión.
+3. Revisar compatibilidad, dependencias y pasos post-build.
+4. Compilar en un runner Windows x64 temporal.
+5. Exportar la carpeta completa del cliente sin modificar una instancia.
 6. Generar hashes SHA-256 y un manifiesto de procedencia.
-7. Descargar el artefacto e instalarlo en Horizon sin sobrescribir la instancia existente.
+7. Entregar un artefacto descargable e instalable.
 
 ## Formatos
 
-No se debe asumir que .hmod y .hnmod son intercambiables:
+No son intercambiables:
 
-- Los proyectos nativos actuales pueden ser carpetas con horizon-mod.toml (sección [native]), Cargo.toml y src/.
-- .hmod puede empaquetar contenido y/o componentes nativos o WASM; debe inspeccionarse su manifiesto.
-- .hnmod corresponde al formato legacy de mixins nativos y requiere su pipeline específico.
-- cargo horizon-mod build empaqueta contenido; no sustituye la compilación del motor/cliente nativo.
+- Los proyectos nativos actuales pueden contener `horizon-mod.toml` (sección `[native]`), `Cargo.toml` y `src/`.
+- `.hmod` puede incluir contenido y/o componentes nativos o WASM; hay que inspeccionar su manifiesto.
+- `.hnmod` es el formato legacy de mixins nativos y usa su pipeline específico.
+- `cargo horizon-mod build` empaqueta contenido; no sustituye la compilación del cliente nativo.
 
-El MVP debe rechazar explícitamente formatos o pasos post-build que todavía no soporte. Nunca debe ignorarlos silenciosamente.
+El pipeline nativo ejecuta código de los mods con los permisos del runner. Por eso la compilación debe ser manual, aislada, sin secretos y con permisos mínimos. Nunca se debe ejecutar código nativo de un pull request no confiable con secretos disponibles.
 
-## Próximo hito técnico
+## Requisito pendiente para la compilación remota
 
-Implementar en el código de Horizon una exportación cliente equivalente al modo autónomo de servidor, pero con staging externo y sin modificar la instancia ni la configuración del launcher. El CLI actual documentado ofrece --server-output; no se debe asumir que --client-output ya existe.
-
-Después se conectará este proyecto con GitHub Actions para compilar y publicar el artefacto cliente completo.
+El pipeline de Horizon exige una versión base instalada y preparada. El runner necesitará obtener esa base de forma legítima y reproducible; no se deben redistribuir archivos del juego ni fingir que un checkout del código fuente equivale a una instalación preparada.
