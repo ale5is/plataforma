@@ -44,6 +44,8 @@ pwsh -ExecutionPolicy Bypass -File .\horizon-remote-builder\scripts\Upload-And-B
 pwsh -ExecutionPolicy Bypass -File .\horizon-remote-builder\scripts\Upload-And-Build.ps1 -Mods "C:\Mods\MiMod" -Profile performance -BaseVersion latest
 ```
 
+El uploader omite carpetas generadas como `.git`, `.vs`, `target`, `bin`, `obj` y `node_modules`. Para varios mods, usá varios paquetes `.hnmod`/`.hmod` o una carpeta padre con una subcarpeta por mod; no mezcles un bundle con manifiesto en la raíz con paquetes anidados en la misma subida.
+
 Parámetros principales:
 
 - `-Profile`: `performance`, `dev` o `release`.
@@ -92,7 +94,7 @@ El workflow reconoce un commit cuyo mensaje sea exactamente `Start remote builde
 
 - [x] Flujo de solicitud privada, Release temporal y respuesta cifrada.
 - [x] Importador local del resultado remoto.
-- [x] Prueba de sintaxis de PowerShell y Python en el runner.
+- [ ] Revalidar la sintaxis de PowerShell y Python tras los últimos cambios del importador.
 - [x] Fuente del launcher fijada al commit `8a1bf01e88d2d603ae565fe4d56ce4c6574cff5f`.
 - [x] Medición de disco en el volumen usado por el build.
 - [x] Aceptar .hnmod y .hmod con manifiesto nativo; rechazar .hmod solo de contenido.
