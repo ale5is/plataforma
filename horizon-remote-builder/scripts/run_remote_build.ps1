@@ -184,7 +184,7 @@ if ($diskBefore.Free -lt 4GB) {
 $buildLog = Join-Path $env:RUNNER_TEMP "native-build.log"
 $buildExit = 0
 try {
-    & $launcher native-build $modsDirectory --version $baseTag --trust-native-code --profile $profile *> $buildLog
+    & $launcher native-build $modsDirectory --instance horizon --version $baseTag --trust-native-code --profile $profile *> $buildLog
     $buildExit = $LASTEXITCODE
 }
 finally {
