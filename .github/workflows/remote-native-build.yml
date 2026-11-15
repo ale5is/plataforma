@@ -60,6 +60,8 @@ jobs:
       contents: read
     env:
       HORIZON_TELEMETRY_URL: "off"
+      RUSTUP_HOME: ${{ runner.temp }}\horizon-launcher\rust
+      CARGO_HOME: ${{ runner.temp }}\horizon-launcher\cargo
     outputs:
       request_id: ${{ steps.request.outputs.request_id }}
       release_tag: ${{ steps.request.outputs.release_tag }}
@@ -164,17 +166,18 @@ jobs:
             throw "Less than 4 GiB is free on the build volume."
           }
 
-      - name: Install stable Rust
-        uses: dtolnay/rust-toolchain@stable
-
       - name: Restore trusted launcher dependency cache
         id: launcher-cache
         uses: actions/cache/restore@v4
         with:
           path: |
+            ${{ runner.temp }}\horizon-launcher\rust
             ${{ runner.temp }}\horizon-launcher\cargo
             horizon-src\launcher\target
           key: horizon-windows-x64-8a1bf01-${{ hashFiles('horizon-src/**/Cargo.lock', 'horizon-src/launcher/src/rust_toolchain.rs') }}
+      - name: Install stable Rust
+        uses: dtolnay/rust-toolchain@stable
+
       - name: Build the launcher used by the remote compiler
         working-directory: horizon-src\launcher
         shell: pwsh
@@ -185,6 +188,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: |
+            ${{ runner.temp }}\horizon-launcher\rust
             ${{ runner.temp }}\horizon-launcher\cargo
             horizon-src\launcher\target
           key: ${{ steps.launcher-cache.outputs.cache-primary-key }}
