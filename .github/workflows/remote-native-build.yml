@@ -30,6 +30,21 @@ jobs:
           path: builder
           persist-credentials: false
 
+      - name: Check out the pinned launcher source
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository }}
+          ref: 8a1bf01e88d2d603ae565fe4d56ce4c6574cff5f
+          path: horizon-src
+          persist-credentials: false
+
+      - name: Verify token-isolation patch applies
+        shell: pwsh
+        run: |
+          $patch = Join-Path $env:GITHUB_WORKSPACE "builder\horizon-remote-builder\patches\scrub-horizon-github-token.patch"
+          git -C (Join-Path $env:GITHUB_WORKSPACE "horizon-src") apply --check $patch
+          if ($LASTEXITCODE -ne 0) { throw "The token-isolation patch no longer applies to the pinned source." }
+
       - name: Validate PowerShell and Python scripts
         shell: pwsh
         run: |
