@@ -4,7 +4,6 @@
   shortcut. No administrator rights needed.
 
 .DESCRIPTION
-  One line, in PowerShell:
   With a launcher you built yourself (build.ps1 does this for you):
     .\install.ps1 -Exe launcher\target\release\horizon-launcher.exe
 #>
