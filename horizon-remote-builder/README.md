@@ -1,69 +1,91 @@
 # Horizon Remote Native Mod Builder
 
-Compilador remoto experimental para los mods nativos del launcher de este repositorio. La PC local no compila Horizon: envía un proyecto o paquete y recibe una carpeta de cliente Windows x64 ya compilada.
+Compilador remoto para **mods nativos de Horizon PC**. La PC local solo empaqueta y sube el mod; GitHub Actions compila el cliente Windows x64. Después el script local importa el resultado en la instalación de Horizon.
 
-## Fuente exacta
+## Qué compila
 
-- Launcher: https://github.com/ale5is/plataforma
-- Rama de código fijada: \`main\`
-- Commit fijado: \`8a1bf01e88d2d603ae565fe4d56ce4c6574cff5f\`
-- Pipeline nativo: \`launcher/src/native_mods.rs\`
-- Toolchain administrado por Horizon: Rust 1.99.1 y WinLibs fijado por SHA-256 en \`launcher/src/rust_toolchain.rs\`
+El formato de este proyecto distingue:
 
-No se compila contra \`arismoko/horizon\`: ese fork tiene otra API y otro formato de mods. Este builder usa el mismo pipeline que ya tiene el launcher de \`main\`.
+- **`.hnmod`**: mod nativo. Contiene un `horizon-native.json` y bundles `mixins/<id>/horizon-mixin.toml`; se compila con `horizon-mixins`.
+- **Carpeta nativa sin empaquetar**: contiene `horizon-mixin.toml`, o `horizon-native.json` con su carpeta `mixins/<id>/`.
+- **`.hmod`**: mod de contenido (datos y assets: bloques, ítems, recetas, modelos, texturas, etc.). No contiene código nativo y no se compila. Se instala como contenido.
 
-## Formatos que acepta el compilador actual
+La referencia está en [docs/mods.md](https://github.com/ale5is/plataforma/blob/main/docs/mods.md) y [docs/native-mods.md](https://github.com/ale5is/plataforma/blob/main/docs/native-mods.md).
 
-- **\`.hnmod\`**: paquete nativo de Horizon. Se desempaqueta y se valida mediante \`horizon-native.json\` y \`mixins/<id>/\`.
-- **\`.hmod\` con código nativo**: también puede compilarse si contiene \`horizon-native.json\` y sus fuentes nativas. El formato puede incluir además contenido.
-- **\`.hmod\` solo de contenido**: no se compila; sus recursos se instalan como contenido.
-- **Carpeta nativa sin empaquetar**: debe contener \`horizon-mixin.toml\` o la estructura \`horizon-native.json\` + \`mixins/<id>/\`.
+## Cómo compila realmente Horizon
 
-El compilador usa \`horizon-mixins\` para aplicar los mixins a la revisión de Horizon fijada por los mods y compila el cliente completo. No es solo un empaquetador ni un compilador de una DLL aislada.
+El builder no inventa otro compilador ni copia el pipeline Android de Starling. Usa el comando que ya trae el launcher de esta rama:
 
-## Qué agrega la rama
+```powershell
+horizon-launcher native-build FOLDER --trust-native-code --profile performance
+```
 
-El script \`scripts/apply_remote_patches.py\` adapta el commit fijado y añade:
+Ese pipeline descarga la revisión de Horizon que fijan los mods (o usa la versión base si no hay pin), aplica los mixins, prepara el toolchain Rust/MinGW administrado por Horizon y compila el **cliente completo** con los mods. Por eso el trabajo pesado ocurre en el runner, no en la PC de destino.
 
-- \`horizon-launcher native-build FOLDER --client-output DIR\`.
-- Usa el mismo pipeline que el botón de compilación de una instancia, pero no cambia ninguna instancia.
-- Exporta el directorio completo del cliente: ejecutable, recursos de la versión base, datos de los mods y metadatos.
-- Escribe \`remote-build.json\` con versión, base, perfil y arquitectura.
+Starling tiene un flujo remoto para su objetivo Android ARM64. Su biblioteca no sirve para Windows x64; aquí se conserva el target Windows del launcher.
 
-La descarga de Minecraft para preparar el runner usa el descargador público de Mojang ya incorporado en \`main\`; no requiere iniciar sesión con Microsoft. La verificación de tamaño y SHA-1 se mantiene.
+## Flujo completo
 
-## Cómo funcionará el servicio remoto
+1. `Upload-And-Build.ps1` recibe uno o varios `.hnmod` o una carpeta de fuentes nativas.
+2. Crea una release temporal en borrador y sube el ZIP de entrada. La release es privada mientras está en borrador.
+3. Genera una clave RSA local. Solo la clave pública se envía al runner.
+4. Crea una solicitud en esta rama; ese commit dispara el workflow.
+5. Un runner Windows x64 instala y prepara la versión base descargando los archivos públicos de Mojang, sin login Microsoft.
+6. El runner valida y desempaqueta los mods y ejecuta `native-build`.
+7. Se exportan únicamente `horizon-client.exe`, `native-mods.json`, `native-data/` y un manifiesto con hashes. No se suben assets, bibliotecas ni archivos de Minecraft.
+8. El resultado se cifra con AES-256-GCM y la clave AES se envuelve con RSA-OAEP-SHA256. El job de publicación adjunta el archivo cifrado a la release temporal.
+9. El script local descarga y descifra el resultado, comprueba SHA-256 y copia la versión base local preparada para crear una versión nativa nueva. Después actualiza el metadato de la instancia.
 
-1. GitHub Actions arranca un runner Windows x64 temporal.
-2. Compila el launcher modificado.
-3. Instala y prepara una versión base de Horizon/Minecraft.
-4. Desempaqueta y valida el \`.hnmod\` o \`.hmod\` nativo.
-5. Ejecuta \`native-build\` con el perfil elegido y compila Horizon con los mods.
-6. Empaqueta la carpeta completa, genera SHA-256 y publica el artefacto.
-7. Un instalador PowerShell copia la carpeta a \`%APPDATA%\\horizon-launcher\\versions\\<tag>\\\`, sin sobrescribir una versión existente.
+El output se cifra porque este repositorio es público: el artefacto de Actions solo contiene el archivo cifrado y la release temporal permanece en borrador. Los logs de compilación se filtran para no publicar fragmentos de código del mod.
 
-El runner es Windows x64 para que el ejecutable resultante coincida con la PC de destino. La compilación nativa puede tardar bastante: el launcher descarga Rust/WinLibs y Horizon compila su código desde la revisión fijada por los mods. El objetivo es trasladar ese consumo de CPU, RAM y disco fuera de la PC local, no prometer que el tiempo de pared siempre será menor.
+## Uso
 
-## Límite del runner gratuito
+Requisitos: Windows 10/11 x64, PowerShell 7.4+, conexión a Internet y un fine-grained GitHub token limitado a este repositorio con permisos **Contents: read/write** y **Actions: read**.
 
-El repositorio es público, por lo que los runners estándar de GitHub Actions son gratuitos para este proyecto. El runner Windows estándar tiene 4 CPU, 16 GB de RAM y 14 GB de SSD. El espacio en disco es el riesgo principal: el caché nativo de Horizon permite hasta 30 GiB, aunque una compilación limpia individual puede ocupar menos. El workflow medirá el espacio, limpiará herramientas preinstaladas que no necesita y fallará con un diagnóstico si no alcanza.
+Desde esta carpeta:
 
-Los runners Windows más grandes (por ejemplo 150 GB de SSD) requieren GitHub Team o Enterprise Cloud; no se asumen disponibles en una cuenta Free. Referencias: [runner estándar](https://docs.github.com/en/actions/how-tos/write-workflows/choose-where-workflows-run/choose-the-runner-for-a-job) y [larger runners](https://docs.github.com/en/actions/reference/runners/larger-runners).
+```powershell
+pwsh -File .\scripts\Upload-And-Build.ps1 -Mods "C:\Mods\mi-mod.hnmod"
+```
+
+También acepta una carpeta con `horizon-mixin.toml` o una carpeta que contenga varias carpetas de mods nativos:
+
+```powershell
+pwsh -File .\scripts\Upload-And-Build.ps1 -Mods "C:\Mods\mi-mod"
+```
+
+Parámetros útiles:
+
+- `-BaseVersion latest`: usa la última versión estable instalada por el launcher del runner.
+- `-BaseVersion vX.Y.Z`: fija una release concreta.
+- `-Profile performance|dev|release`: perfil de compilación; predeterminado `performance`.
+- `-Instance horizon`: instancia local a la que se asigna la build; `horizon` es la predeterminada.
+- `-LauncherHome "C:\ruta\horizon-launcher"`: carpeta de datos del launcher si se personalizó.
+- `-LauncherExe "C:\ruta\horizon-launcher.exe"`: permite instalar/preparar automáticamente la versión base local si falta.
+
+El script pide el token de GitHub de forma segura si no está definido en `GH_TOKEN`. No lo guarda en archivos ni lo envía al runner.
 
 ## Seguridad
 
-Los mods nativos no están aislados: su código y posibles build scripts se ejecutan con los permisos del proceso de compilación. Por eso los jobs serán manuales, en runners efímeros, con \`contents: read\`, sin secretos y sin credenciales persistidas en el checkout del mod. No se compartirán cachés mutables entre mods no confiables. El usuario debe leer y confiar en el código antes de compilarlo.
+Los mods nativos ejecutan código con los permisos del proceso de compilación. El runner es efímero, no recibe secretos de usuario, elimina el token de lectura antes de ejecutar `native-build`, y no conserva cachés de los binarios compilados ni del código de mods. Solo se cachean toolchains y dependencias públicas.
 
-## Estado
+**No envíes mods cuyo código no hayas revisado y en el que no confíes.** Un mod nativo puede ejecutar acciones arbitrarias durante su compilación. Los logs se redactan, pero el código del mod se ejecuta en el runner y tiene acceso a la red.
 
-- [x] Confirmar que el launcher de \`main\` usa \`horizon-mixins\` y acepta \`.hnmod\` / \`.hmod\` con código nativo.
-- [x] Confirmar que la descarga pública de Mojang ya está implementada en \`main\`.
-- [x] Añadir el parcheador para exportar el target cliente sin modificar instancias.
-- [x] Añadir la validación Windows del launcher parcheado.
-- [ ] Pasar \`cargo fmt\` y \`cargo check\` en el commit fijado.
-- [ ] Compilar un paquete de prueba pequeño (\`coords-hud\`) en Windows x64.
-- [ ] Publicar el artefacto completo con \`remote-build.json\` y SHA-256.
-- [ ] Probar el instalador local y arrancar el cliente con el mod.
-- [ ] Añadir entrada genérica por repositorio público y paquete local subido a un repositorio.
+## Límites actuales
 
-La validación está en [GitHub Actions](https://github.com/ale5is/plataforma/actions). Hasta que el workflow termine en verde, no se considera compilado.
+- Solo cliente **Windows x64**. No genera Android, Linux ni ARM64.
+- La primera compilación instala el launcher, prepara la base y descarga Rust/MinGW y dependencias. Puede tardar bastante.
+- El runner estándar Windows de repositorios públicos tiene 4 CPU, 16 GB RAM y 14 GB SSD. El espacio disponible es el límite que hay que medir: el caché nativo de Horizon tiene un límite de limpieza posterior de 30 GiB, no un tope de espacio máximo durante la compilación. Si el build supera el SSD disponible, el workflow fallará; no se debe presentar como compilado.
+- Se cachean el toolchain administrado, Cargo y el target del launcher. No se cachea el target nativo de mods porque podría filtrar código entre solicitudes.
+
+## Estado de verificación
+
+- [x] Revisado el pipeline nativo real del launcher y el formato `.hnmod`.
+- [x] Separado el flujo Android de Starling del target Windows x64.
+- [x] Añadido el extractor con límites y protección contra ZIP traversal y symlinks.
+- [x] Añadido el runner Windows y la preparación de la base desde Mojang sin login.
+- [x] Añadido cifrado del artefacto y un importador local que conserva los recursos Minecraft locales.
+- [ ] Pasar el smoke test de compilación Windows x64.
+- [ ] Compilar un `.hnmod` real y verificar el arranque del cliente importado.
+
+Hasta que los dos últimos pasos estén verificados, el compilador se considera experimental.
