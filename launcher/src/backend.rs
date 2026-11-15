@@ -2310,12 +2310,11 @@ pub fn preparer(
             Ok(body)
         };
         let linked = data_dir().join("linked-minecraft");
-        // Without a signed-in owner, Mojang's download can't happen: the player's own install
-        // is used instead.
-        let mojang =
-            from == MinecraftFrom::Mojang && account::Accounts::load().has_owner(account::store());
+        // Choosing Mojang always downloads the pinned game files directly from Mojang.
+        // Public game-file downloads do not require Microsoft sign-in or an ownership lookup.
+        let mojang = from == MinecraftFrom::Mojang;
         if mojang {
-            // Straight from Mojang (what is already there and whole is kept), for an owner only.
+            // Straight from Mojang; complete files already present are kept.
             download_from_mojang(&pins, &own, &fetch, log)
                 .map_err(|e| e.trim_start_matches("\n  • ").to_string())?;
             own
