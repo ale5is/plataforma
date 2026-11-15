@@ -50,7 +50,29 @@ $baseVersion = "latest"
 $profile = "performance"
 
 if ($Smoke) {
-    $modsDirectory = Join-Path $env:GITHUB_WORKSPACE "builder\horizon-remote-builder\fixtures\noop_mod"
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $fixture = Join-Path $env:GITHUB_WORKSPACE "builder\horizon-remote-builder\fixtures\noop_mod"
+    $smokePackage = Join-Path $env:RUNNER_TEMP "remote_builder_smoke.hnmod"
+    [System.IO.Compression.ZipFile]::CreateFromDirectory(
+        $fixture,
+        $smokePackage,
+        [System.IO.Compression.CompressionLevel]::Optimal,
+        $false
+    )
+    $smokeInput = Join-Path $env:RUNNER_TEMP "smoke-input"
+    New-Item -ItemType Directory -Force -Path $smokeInput | Out-Null
+    Copy-Item -LiteralPath $smokePackage -Destination (Join-Path $smokeInput "remote_builder_smoke.hnmod")
+    $smokeArchive = Join-Path $env:RUNNER_TEMP "smoke-mods.zip"
+    [System.IO.Compression.ZipFile]::CreateFromDirectory(
+        $smokeInput,
+        $smokeArchive,
+        [System.IO.Compression.CompressionLevel]::Optimal,
+        $false
+    )
+    $modsDirectory = Join-Path $env:RUNNER_TEMP "native-mods-input"
+    $unpacker = Join-Path $env:GITHUB_WORKSPACE "builder\horizon-remote-builder\scripts\unpack_hnmods.py"
+    & py -3 $unpacker $smokeArchive $modsDirectory
+    if ($LASTEXITCODE -ne 0) { throw "The smoke .hnmod package was rejected." }
 }
 else {
     if (-not $RequestPath -or -not (Test-Path -LiteralPath $RequestPath -PathType Leaf)) {
