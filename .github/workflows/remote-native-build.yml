@@ -17,7 +17,7 @@ concurrency:
 
 jobs:
   skip-non-request-push:
-    if: !contains(github.event.head_commit.message, 'Queue remote native build') && !contains(github.event.head_commit.message, 'Start remote builder smoke test')
+    if: ${{ !contains(github.event.head_commit.message, 'Queue remote native build') && !contains(github.event.head_commit.message, 'Start remote builder smoke test') }}
     runs-on: ubuntu-latest
     steps:
       - name: Ignore ordinary branch updates
