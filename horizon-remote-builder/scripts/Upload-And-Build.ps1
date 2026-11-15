@@ -5,12 +5,40 @@ param(
     [string]$Profile = "performance",
     [string]$BaseVersion = "latest",
     [string]$Instance = "horizon",
-    [string]$LauncherHome = $(if ($env:HORIZON_LAUNCHER_HOME) { $env:HORIZON_LAUNCHER_HOME } else { Join-Path $env:APPDATA "horizon-launcher" }),
+    [string]$LauncherHome = "",
     [string]$LauncherExe,
     [string]$OutputDirectory = (Join-Path $PWD "remote-native-build")
 )
 
 $ErrorActionPreference = "Stop"
+if ([string]::IsNullOrWhiteSpace($LauncherHome)) {
+    if (-not [string]::IsNullOrWhiteSpace($env:HORIZON_LAUNCHER_HOME)) {
+        $LauncherHome = $env:HORIZON_LAUNCHER_HOME
+    }
+    else {
+        $locationFile = $env:HORIZON_LAUNCHER_LOCATION_FILE
+        if ([string]::IsNullOrWhiteSpace($locationFile)) {
+            $locationFile = Join-Path $env:APPDATA "horizon-launcher-location\location.json"
+        }
+        if (Test-Path -LiteralPath $locationFile -PathType Leaf) {
+            try {
+                $location = Get-Content -LiteralPath $locationFile -Raw | ConvertFrom-Json
+                $configured = [string]$location.roots.launcher
+                if ($location.version -eq 1 -and -not [string]::IsNullOrWhiteSpace($configured) -and
+                    (Test-Path -LiteralPath $configured -PathType Container)) {
+                    $LauncherHome = $configured
+                }
+            }
+            catch {
+                Write-Warning "Could not read the configured launcher location; using the default data folder."
+            }
+        }
+        if ([string]::IsNullOrWhiteSpace($LauncherHome)) {
+            $LauncherHome = Join-Path $env:APPDATA "horizon-launcher"
+        }
+    }
+}
+$LauncherHome = [System.IO.Path]::GetFullPath($LauncherHome)
 $repository = "ale5is/plataforma"
 $branch = "horizon-remote-builder"
 
