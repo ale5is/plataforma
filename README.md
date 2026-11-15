@@ -99,22 +99,7 @@ powershell -ExecutionPolicy Bypass -File build.ps1
 
 `build.ps1` installs Rust when it is missing, finds the Windows SDK's shader compiler `fxc.exe` on any drive, builds the launcher and installs it with shortcuts.
 
-Linux and macOS:
-
-```sh
-cd launcher
-cargo build --release
-./target/release/horizon-launcher
-```
-
-Linux needs `libxkbcommon-x11-dev libwayland-dev libx11-xcb-dev libfontconfig-dev libvulkan-dev libasound2-dev` first.
-
-GitHub Actions builds Windows, Linux and macOS (Apple Silicon and Intel):
-
-- A `launcher@1.4.0` tag: the launcher, with the Windows installer and the install scripts. It becomes the repository's latest release.
-- The game, like Horizon, ships as Nightlies: running the `game` workflow puts this fork's client into Horizon's current Nightly files and publishes them as the `nightly` pre-release, "Nightly <date> · <commit>". The previous one stays a week as `nightly-<date>`.
-
-Both are signed with the repository's key (the `RELEASE_SIGNING_KEY` secret); launchers refuse anything else.
+Linux and macOS can be compiled from source with `cargo build --release` after installing the platform dependencies required by GPUI and wgpu. This repository currently publishes its automated downloadable build for Windows only.
 
 ## How it differs from Horizon
 
@@ -156,7 +141,7 @@ The game and nearly all of the code are [Horizon](https://github.com/horizon-rus
 - **Можно выбрать свой jar.** Кнопка «Выбрать jar…» берёт файл `26.3.jar` откуда угодно: из TLauncher, папки «Загрузки» или с флешки. Без выбора лаунчер сам ищет его в папках официального лаунчера, TLauncher, Prism, MultiMC, Modrinth, AstralRinth, ATLauncher, GDLauncher и Dawn.
 - **Обновления только из этого репозитория.** Лаунчер и игра обновляются сами из его релизов, подписанных своим ключом, поэтому официальное обновление не вернёт обязательный вход.
 - **Свежие исправления Horizon.** Игра собирается из текущего Nightly Horizon с изменениями этого форка поверх.
-- **Настоящий установщик для Windows** или одна команда на любой системе. Ярлыки на рабочем столе и в меню «Пуск» создаются сами.
+- **Установщик для Windows** с ярлыком в меню «Пуск» и необязательным ярлыком на рабочем столе.
 
 Всё остальное — как в Horizon: моды, ресурс-паки, сборки, серверы, игра с друзьями по коду.
 
@@ -213,28 +198,13 @@ Windows (нужны [Visual Studio Build Tools](https://visualstudio.microsoft.c
 
 ```powershell
 git clone https://github.com/ale5is/plataforma
-cd Horizon-Offline-Launcher
+cd plataforma
 powershell -ExecutionPolicy Bypass -File build.ps1
 ```
 
 `build.ps1` сам поставит Rust, если его нет, найдёт компилятор шейдеров `fxc.exe` из Windows SDK на любом диске, соберёт лаунчер и установит его с ярлыками.
 
-Linux и macOS:
-
-```sh
-cd launcher
-cargo build --release
-./target/release/horizon-launcher
-```
-
-На Linux перед сборкой нужны пакеты `libxkbcommon-x11-dev libwayland-dev libx11-xcb-dev libfontconfig-dev libvulkan-dev libasound2-dev`.
-
-GitHub Actions собирает Windows, Linux и macOS (Apple Silicon и Intel):
-
-- Тег `launcher@1.4.0` — лаунчер, с установщиком для Windows и скриптами установки. Становится последним релизом репозитория.
-- Игра, как и у Horizon, выходит Nightly-сборками: запуск workflow `game` кладёт клиент этого форка в файлы текущего Nightly Horizon и публикует их пре-релизом `nightly`, «Nightly <дата> · <коммит>». Предыдущий хранится неделю как `nightly-<дата>`.
-
-Оба подписываются ключом репозитория (секрет `RELEASE_SIGNING_KEY`), всё остальное лаунчеры отвергают.
+Linux и macOS можно собрать из исходников командой `cargo build --release` после установки системных зависимостей GPUI и wgpu. Сейчас автоматические готовые сборки этого репозитория публикуются только для Windows.
 
 ### Чем отличается от Horizon
 
