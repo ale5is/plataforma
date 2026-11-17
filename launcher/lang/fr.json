@@ -1206,5 +1206,9 @@
   "{name} is not a supported local mod. Choose a .jar, .hmod or .hnmod file.": "{name} n’est pas un mod local pris en charge. Choisissez un fichier .jar, .hmod ou .hnmod.",
   "{name} is not a valid Horizon content mod: {error}": "{name} n’est pas un mod de contenu Horizon valide : {error}",
   "{name} is not a valid Horizon native mod: {error}": "{name} n’est pas un mod natif Horizon valide : {error}",
-  "{name} is not valid Horizon content: {error}": "{name} ne contient pas de contenu Horizon valide : {error}"
+  "{name} is not valid Horizon content: {error}": "{name} ne contient pas de contenu Horizon valide : {error}",
+  "Minecraft {version} (Java Edition). Play downloads it from Mojang for your account the first time, with the Java it needs.": "Minecraft {version} (édition Java). Play le télécharge depuis Mojang pour votre compte la première fois, avec la version de Java nécessaire.",
+  "None needed: Horizon downloads Minecraft from Mojang for your account.": "Aucun élément nécessaire : Horizon télécharge Minecraft depuis Mojang pour votre compte.",
+  "Not prepared. Horizon can download Minecraft {version} from Mojang for your account, or use your own install.": "Pas préparé. Horizon peut télécharger Minecraft {version} depuis Mojang pour votre compte ou utiliser votre propre installation.",
+  "Not prepared. Play downloads Minecraft {version} from Mojang for your account and prepares it.": "Pas préparé. Play télécharge Minecraft {version} depuis Mojang pour votre compte et le prépare."
 }
