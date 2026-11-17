@@ -169,7 +169,6 @@ impl Launcher {
             .flex_col()
             .flex_1()
             .min_w_0()
-            .w_full()
             .p(px(8.))
             .child(search)
             .child(extras)
