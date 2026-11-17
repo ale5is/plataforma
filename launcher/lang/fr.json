@@ -1206,5 +1206,5 @@
   "{name} is not a supported local mod. Choose a .jar, .hmod or .hnmod file.": "{name} n’est pas un mod local pris en charge. Choisissez un fichier .jar, .hmod ou .hnmod.",
   "{name} is not a valid Horizon content mod: {error}": "{name} n’est pas un mod de contenu Horizon valide : {error}",
   "{name} is not a valid Horizon native mod: {error}": "{name} n’est pas un mod natif Horizon valide : {error}",
-  "{name} is not valid Horizon content: {error}": "{name} ne contient pas de contenu Horizon valide : {error}",
+  "{name} is not valid Horizon content: {error}": "{name} ne contient pas de contenu Horizon valide : {error}"
 }
