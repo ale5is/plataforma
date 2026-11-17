@@ -134,7 +134,6 @@
   "← All servers": "← Wszystkie serwery",
   "{version} available": "Dostępna wersja {version}",
   "Restarting": "Ponowne uruchamianie",
-  "Not prepared. Horizon can download Minecraft {version} from Mojang for your account, or use your own install.": "Nieprzygotowane. Horizon może pobrać Minecrafta {version} z Mojang dla twojego konta lub użyć twojej instalacji.",
   "Always on": "Always on",
   "{instance} is building: one build at a time.": "{instance} jest kompilowana: tylko jedna kompilacja naraz.",
   "These mods were made for different Horizon versions": "Te mody zrobiono dla różnych wersji Horizon",
