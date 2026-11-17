@@ -411,6 +411,13 @@ pub fn install_local_mod(
                     }
                 }
             }
+            let mut installed_list = installed::Installed::load(home);
+            if installed_list.entries.iter().any(|entry| entry.project == info.mod_id) {
+                return Err(crate::i18n::trf(
+                    "Java mod {id} is already listed as installed. Remove it before replacing it.",
+                    &[("id", &info.mod_id)],
+                ));
+            }
             let jar_name = format!(
                 "{}.jar",
                 file.file_stem().unwrap_or_default().to_string_lossy()
@@ -431,9 +438,35 @@ pub fn install_local_mod(
                     &[("name", &name), ("error", &e.to_string())],
                 )
             })?;
+            let filename = target.file_name().unwrap_or_default().to_string_lossy().into_owned();
+            let title = if info.name.is_empty() {
+                filename.clone()
+            } else {
+                info.name.clone()
+            };
+            installed_list.entries.push(installed::Entry {
+                source: SourceId::Horizon,
+                project: info.mod_id.clone(),
+                slug: info.mod_id.clone(),
+                title,
+                kind: BrowserKind::Mod,
+                version: info.version.clone(),
+                number: info.version.clone(),
+                file: format!("mods/{filename}"),
+                checksum: "LOCAL".into(),
+                page: String::new(),
+                dependency: false,
+                verdict: Some("Local".into()),
+                skipped: Vec::new(),
+                namespaces: Vec::new(),
+            });
+            if let Err(error) = installed_list.save(home) {
+                let _ = fs::remove_file(&target);
+                return Err(error);
+            }
             Ok(crate::i18n::trf(
                 "Installed {file} into the Java instance's mods folder.",
-                &[("file", &target.file_name().unwrap_or_default().to_string_lossy())],
+                &[("file", &filename)],
             ))
         }
         Some("hmod") => {
