@@ -288,7 +288,7 @@ fn installs_a_local_native_hmod_with_its_content_together() {
         r#"{{"schema":1,"id":"local_hybrid","version":"1.0.0","game":"26.3","horizon":"{horizon_revision}","mixins":"{mixins_revision}"}}"#
     );
     let mixin = format!(
-        "[mod]\\nid = \\"local_hybrid\\"\\nversion = \\"1.0.0\\"\\n[compatibility]\\nhorizon_revision = \\"{horizon_revision}\\"\\n"
+        "[mod]\nid = \"local_hybrid\"\nversion = \"1.0.0\"\n[compatibility]\nhorizon_revision = \"{horizon_revision}\"\n"
     );
     let content_manifest = br#"id = "local_hybrid"
 name = "Local Hybrid"
