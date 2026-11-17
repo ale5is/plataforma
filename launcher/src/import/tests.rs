@@ -243,8 +243,14 @@ fn installs_a_local_jar_in_a_loader_instance_and_rejects_duplicate_ids() {
     );
     install_local_mod(&home, &jar, true, true).unwrap();
     assert!(home.join("mods/local-test.jar").is_file());
+    let entry = installed::Installed::load(&home).entries.remove(0);
+    assert_eq!(entry.project, "local_test");
+    assert_eq!(entry.checksum, "LOCAL");
     let duplicate = install_local_mod(&home, &jar, true, true).unwrap_err();
     assert!(duplicate.contains("already installed"), "{duplicate}");
+    crate::browser::java_instance::remove(&home, "local_test").unwrap();
+    assert!(!home.join("mods/local-test.jar").exists());
+    assert!(installed::Installed::load(&home).entries.is_empty());
     fs::remove_dir_all(&dir).unwrap();
 }
 
