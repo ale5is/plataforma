@@ -425,12 +425,13 @@ pub fn install_local_mod(
             let target = unique_file(&dir, std::ffi::OsStr::new(&jar_name));
             let part = target.with_extension("jar.part");
             let _ = fs::remove_file(&part);
-            fs::copy(file, &part).map_err(|e| {
-                crate::i18n::trf(
+            if let Err(error) = fs::copy(file, &part) {
+                let _ = fs::remove_file(&part);
+                return Err(crate::i18n::trf(
                     "Could not copy {name}: {error}",
-                    &[("name", &name), ("error", &e.to_string())],
-                )
-            })?;
+                    &[("name", &name), ("error", &error.to_string())],
+                ));
+            }
             fs::rename(&part, &target).map_err(|e| {
                 let _ = fs::remove_file(&part);
                 crate::i18n::trf(
@@ -680,6 +681,7 @@ fn install_native_hmod(home: &Path, file: &Path, name: &str) -> Result<String, S
         let content_part = content_target.with_extension("hmod.part");
         let _ = fs::remove_file(&content_part);
         if let Err(e) = fs::copy(file, &content_part) {
+            let _ = fs::remove_file(&content_part);
             let _ = fs::remove_file(&native_target);
             return Err(crate::i18n::trf(
                 "Could not copy {name}: {error}",
@@ -836,12 +838,13 @@ fn install_content_hmod(
     fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     let part = target.with_extension("hmod.part");
     let _ = fs::remove_file(&part);
-    fs::copy(file, &part).map_err(|e| {
-        crate::i18n::trf(
+    if let Err(error) = fs::copy(file, &part) {
+        let _ = fs::remove_file(&part);
+        return Err(crate::i18n::trf(
             "Could not copy {name}: {error}",
-            &[("name", name), ("error", &e.to_string())],
-        )
-    })?;
+            &[("name", name), ("error", &error.to_string())],
+        ));
+    }
     if let Err(e) = fs::rename(&part, &target) {
         let _ = fs::remove_file(&part);
         return Err(crate::i18n::trf(
