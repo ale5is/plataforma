@@ -168,7 +168,8 @@ impl Launcher {
             .flex()
             .flex_col()
             .flex_1()
-            .min_w(px(340.))
+            .min_w_0()
+            .w_full()
             .p(px(8.))
             .child(search)
             .child(extras)
@@ -177,7 +178,8 @@ impl Launcher {
         let detail = self.glass_mod_detail(&instance, cx).map(|d| {
             let down = self.mods_sticky.offset(&self.content_scroll.handle);
             d.flex_none()
-                .w(px(DETAIL))
+                .w_full()
+                .min_w_0()
                 .max_w(px(DETAIL))
                 .top(px(down))
                 .child(self.mods_sticky.panel())
