@@ -278,6 +278,25 @@ capabilities = ["registries"]
 }
 
 #[test]
+fn native_code_detection_covers_hybrid_hmod_bundles() {
+    let dir = scratch("local-native-detection");
+    let content = dir.join("content.hmod");
+    let hybrid = dir.join("hybrid.hmod");
+    let native = dir.join("native.hnmod");
+    zip_file(&content, &[("horizon-mod.toml", b"id = \\\"content\\\"\\n")]);
+    zip_file(
+        &hybrid,
+        &[("horizon-native.json", br#"{\\"schema\\":1}"#)],
+    );
+    put(&native, b"native bundle");
+
+    assert!(!local_mod_has_native_code(&content).unwrap());
+    assert!(local_mod_has_native_code(&hybrid).unwrap());
+    assert!(local_mod_has_native_code(&native).unwrap());
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn installs_a_local_native_hmod_with_its_content_together() {
     let dir = scratch("local-hybrid-hmod-install");
     let home = dir.join("game");
