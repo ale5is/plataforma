@@ -255,6 +255,32 @@ fn installs_a_local_jar_in_a_loader_instance_and_rejects_duplicate_ids() {
 }
 
 #[test]
+fn removes_a_disabled_local_java_jar_without_leaving_an_orphan() {
+    let dir = scratch("local-jar-disabled-remove");
+    let home = dir.join("game");
+    let jar = dir.join("local-test.jar");
+    zip_file(
+        &jar,
+        &[(
+            "fabric.mod.json",
+            br#"{ "schemaVersion": 1, "id": "local_test", "version": "1.0.0", "name": "Local Test" }"#,
+        )],
+    );
+    install_local_mod(&home, &jar, true, true).unwrap();
+    let entry = installed::Installed::load(&home).entries.remove(0);
+    crate::browser::java_instance::set_on(&home, &entry, false).unwrap();
+    assert!(!home.join("mods/local-test.jar").exists());
+    assert!(home.join("mods/local-test.jar.disabled").is_file());
+
+    installed::remove(&home, "local_test").unwrap();
+
+    assert!(!home.join("mods/local-test.jar").exists());
+    assert!(!home.join("mods/local-test.jar.disabled").exists());
+    assert!(installed::Installed::load(&home).entries.is_empty());
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn installs_a_local_data_only_hmod() {
     let dir = scratch("local-hmod-install");
     let home = dir.join("game");
