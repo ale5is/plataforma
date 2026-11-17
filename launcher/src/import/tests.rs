@@ -334,6 +334,12 @@ capabilities = ["registries"]
     );
     let duplicate = install_local_mod(&home, &hmod, false, false).unwrap_err();
     assert!(duplicate.contains("already installed"), "{duplicate}");
+
+    let removed = installed::remove(&home, "local_hybrid").unwrap();
+    assert!(removed.file.ends_with("local_hybrid.hnmod"));
+    assert!(!home.join("horizon-native-mods/local_hybrid.hnmod").exists());
+    assert!(!home.join("horizon-mods/local_hybrid.hmod").exists());
+    assert!(installed::Installed::load(&home).entries.is_empty());
     fs::remove_dir_all(&dir).unwrap();
 }
 
