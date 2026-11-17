@@ -128,6 +128,21 @@ fn says_what_a_dropped_file_is() {
             (p, Ok(Dropped::Pack(packs::Kind::Shader)))
         },
         {
+            let p = dir.join("locally-downloaded.jar");
+            put(&p, b"not inspected until install");
+            (p, Ok(Dropped::ModFile))
+        },
+        {
+            let p = dir.join("locally-downloaded.hnmod");
+            put(&p, b"not inspected until install");
+            (p, Ok(Dropped::ModFile))
+        },
+        {
+            let p = dir.join("locally-downloaded.hmod");
+            put(&p, b"not inspected until install");
+            (p, Ok(Dropped::ModFile))
+        },
+        {
             let p = dir.join("folder.zip");
             zip_file(
                 &p,
@@ -191,6 +206,74 @@ fn says_what_a_dropped_file_is() {
     for (file, want) in cases {
         assert_eq!(what(&file).map_err(|_| ()), want, "{}", file.display());
     }
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn local_mod_files_require_the_matching_instance_kind() {
+    let dir = scratch("local-mod-kind");
+    let jar = dir.join("example.jar");
+    let hmod = dir.join("example.hmod");
+    let hnmod = dir.join("example.hnmod");
+    put(&jar, b"not a jar");
+    put(&hmod, b"not a content bundle");
+    put(&hnmod, b"not a native bundle");
+    let jar_error = install_local_mod(&dir, &jar, false, false).unwrap_err();
+    let vanilla_error = install_local_mod(&dir, &jar, true, false).unwrap_err();
+    let content_error = install_local_mod(&dir, &hmod, true, false).unwrap_err();
+    let native_error = install_local_mod(&dir, &hnmod, true, false).unwrap_err();
+    assert!(jar_error.contains("Java instance"), "{jar_error}");
+    assert!(vanilla_error.contains("Java instance"), "{vanilla_error}");
+    assert!(content_error.contains("Horizon content mod"), "{content_error}");
+    assert!(native_error.contains("Horizon native mod"), "{native_error}");
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn installs_a_local_jar_in_a_loader_instance_and_rejects_duplicate_ids() {
+    let dir = scratch("local-jar-install");
+    let home = dir.join("game");
+    let jar = dir.join("local-test.jar");
+    zip_file(
+        &jar,
+        &[(
+            "fabric.mod.json",
+            br#"{"schemaVersion":1,"id":"local_test","version":"1.0.0","name":"Local Test"}"#,
+        )],
+    );
+    install_local_mod(&home, &jar, true, true).unwrap();
+    assert!(home.join("mods/local-test.jar").is_file());
+    let duplicate = install_local_mod(&home, &jar, true, true).unwrap_err();
+    assert!(duplicate.contains("already installed"), "{duplicate}");
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn installs_a_local_data_only_hmod() {
+    let dir = scratch("local-hmod-install");
+    let home = dir.join("game");
+    let hmod = dir.join("local-test.hmod");
+    let manifest = br#"id = "local_test"
+name = "Local Test"
+version = "1.0.0"
+api = "0.2"
+side = "both"
+capabilities = ["registries"]
+"#;
+    zip_file(
+        &hmod,
+        &[
+            ("horizon-mod.toml", manifest),
+            ("assets/local_test/test.txt", b"content"),
+        ],
+    );
+    install_local_mod(&home, &hmod, false, false).unwrap();
+    assert!(home.join("horizon-mods/local_test.hmod").is_file());
+    assert!(crate::browser::java::is_enabled(&home, "local_test"));
+    assert_eq!(
+        installed::Installed::load(&home).entries[0].project,
+        "local_test"
+    );
     fs::remove_dir_all(&dir).unwrap();
 }
 
