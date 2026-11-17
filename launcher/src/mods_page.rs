@@ -895,8 +895,8 @@ impl Launcher {
     pub(super) fn mods_install_local_file(&mut self, file: PathBuf, cx: &mut Context<Self>) {
         if self.mods.kind != PackKind::Mod {
             self.mods_set_kind(PackKind::Mod);
-            self.go(Page::Mods);
         }
+        self.go(Page::Mods);
         self.mods_load();
         if self.mods.busy.is_some() {
             self.mods.message = Some(Err(
