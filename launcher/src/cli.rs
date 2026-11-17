@@ -3292,6 +3292,32 @@ fn instance(action: InstanceCmd, as_json: bool) -> Result<(), String> {
                         file.display()
                     ))
                 }
+                Dropped::ModFile => {
+                    let i = match instance {
+                        Some(name) => instances::find(&name)?,
+                        None => instances::selected(),
+                    };
+                    let java_instance = i.java.is_some();
+                    let java_has_loader = i
+                        .java
+                        .as_ref()
+                        .is_some_and(|java| java.loader.is_some());
+                    let message = import::install_local_mod(
+                        &i.home,
+                        &file,
+                        java_instance,
+                        java_has_loader,
+                    )?;
+                    if as_json {
+                        json(serde_json::json!({
+                            "instance": i.name,
+                            "file": file,
+                            "message": message
+                        }));
+                    } else {
+                        println!("{message}");
+                    }
+                }
             }
         }
         InstanceCmd::Export {
