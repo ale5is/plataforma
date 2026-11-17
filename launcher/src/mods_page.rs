@@ -651,7 +651,7 @@ impl Launcher {
         std::thread::spawn(move || {
             let mut found = HashMap::new();
             for e in entries {
-                // Locally imported .hmod bundles aren't registry releases, even when their id
+                // Locally imported mods aren't registry releases, even when their id
                 // happens to match a project published in Horizon's registry.
                 if e.checksum == "LOCAL" {
                     continue;
