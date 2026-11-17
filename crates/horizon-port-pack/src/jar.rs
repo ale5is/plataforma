@@ -251,6 +251,8 @@ pub fn quilt(text: &str) -> Result<JarInfo, String> {
         .as_array()
         .into_iter()
         .flatten()
+        // Quilt marks optional dependencies explicitly; don't report them as required.
+        .filter(|dependency| dependency["optional"].as_bool() != Some(true))
         .filter_map(|dependency| dependency["id"].as_str())
         .filter(|id| !NOT_MODS.contains(id))
         .map(str::to_owned)
@@ -446,7 +448,8 @@ mandatory = true
                         "depends": [
                             {"id": "quilt_loader", "versions": ">=0.20.0"},
                             {"id": "minecraft", "versions": "1.21.1"},
-                            {"id": "qsl", "versions": "*"}
+                            {"id": "qsl", "versions": "*"},
+                            {"id": "optional_lib", "versions": "*", "optional": true}
                         ]
                     }
                 }"#,
