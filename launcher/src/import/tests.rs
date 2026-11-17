@@ -316,6 +316,8 @@ capabilities = ["registries"]
         installed::Installed::load(&home).entries[0].project,
         "local_hybrid"
     );
+    let duplicate = install_local_mod(&home, &hmod, false, false).unwrap_err();
+    assert!(duplicate.contains("already installed"), "{duplicate}");
     fs::remove_dir_all(&dir).unwrap();
 }
 
