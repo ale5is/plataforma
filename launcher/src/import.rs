@@ -415,7 +415,24 @@ pub fn install_local_mod(
                 &[("file", &target.file_name().unwrap_or_default().to_string_lossy())],
             ))
         }
-        Some("hmod") => install_content_hmod(home, file, java_instance, &name),
+        Some("hmod") => {
+            if java_instance {
+                return Err(crate::i18n::tr(
+                    "A .hmod is a Horizon content mod; select a Horizon instance to install it.",
+                )
+                .to_owned());
+            }
+            let mut archive = open(file)?;
+            let has_native = archive
+                .index_for_name(horizon_mods::index::native::MANIFEST)
+                .is_some();
+            drop(archive);
+            if has_native {
+                install_native_hmod(home, file, &name)
+            } else {
+                install_content_hmod(home, file, java_instance, &name)
+            }
+        },
         Some("hnmod") => {
             if java_instance {
                 return Err(crate::i18n::tr(
@@ -501,8 +518,167 @@ pub fn install_local_mod(
     }
 }
 
-/// Installs a data-only Horizon content mod. Code-bearing .hmod files are refused: native
-/// bundles use .hnmod and WebAssembly mods are no longer run by Horizon.
+/// Installs a native .hmod bundle. A bundle may also carry content: in that case both
+/// parts are installed under the same mod id and enabled together.
+fn install_native_hmod(home: &Path, file: &Path, name: &str) -> Result<String, String> {
+    let bundle = horizon_mods::index::native::Bundle::read(file).map_err(|e| {
+        crate::i18n::trf(
+            "{name} is not a valid Horizon native mod: {error}",
+            &[("name", name), ("error", &e)],
+        )
+    })?;
+    let mut archive = open(file)?;
+    let content_manifest = if archive
+        .index_for_name(horizon_mods::manifest::MANIFEST)
+        .is_some()
+    {
+        let mut text = String::new();
+        archive
+            .by_name(horizon_mods::manifest::MANIFEST)
+            .map_err(|e| e.to_string())?
+            .take(1 << 20)
+            .read_to_string(&mut text)
+            .map_err(|e| e.to_string())?;
+        let manifest = horizon_mods::manifest::Manifest::parse(&text).map_err(|e| {
+            crate::i18n::trf(
+                "{name} has an invalid Horizon content manifest: {error}",
+                &[("name", name), ("error", &e)],
+            )
+        })?;
+        if manifest.id != bundle.manifest.id
+            || manifest.api != "0.2"
+            || !manifest.capabilities.contains(&horizon_mods::Capability::Registries)
+            || manifest
+                .capabilities
+                .iter()
+                .any(|c| *c != horizon_mods::Capability::Registries)
+        {
+            return Err(crate::i18n::tr(
+                "A native .hmod bundle may only combine matching API 0.2 data-only content.",
+            )
+            .to_owned());
+        }
+        Some(manifest)
+    } else {
+        None
+    };
+    drop(archive);
+    if let Some(manifest) = &content_manifest {
+        horizon_mods::Content::read(file, manifest).map_err(|e| {
+            crate::i18n::trf(
+                "{name} is not valid Horizon content: {error}",
+                &[("name", name), ("error", &e)],
+            )
+        })?;
+    }
+
+    let id = &bundle.manifest.id;
+    let native_dir = home.join(crate::native_mods::INSTALLED);
+    let native_target = native_dir.join(format!("{id}.hnmod"));
+    let content_relative = format!("{}/{}.hmod", crate::browser::java::MODS_DIR, id);
+    let content_target = home.join(&content_relative);
+    let installed_list = installed::Installed::load(home);
+    let native_conflict = native_dir.is_dir()
+        && fs::read_dir(&native_dir)
+            .map_err(|e| format!("{}: {e}", native_dir.display()))?
+            .filter_map(Result::ok)
+            .filter(|entry| entry.path().extension().is_some_and(|e| e == "hnmod"))
+            .any(|entry| {
+                horizon_mods::index::native::Bundle::read(&entry.path())
+                    .is_ok_and(|existing| existing.manifest.id == *id)
+            });
+    if native_target.exists()
+        || native_conflict
+        || content_target.exists()
+        || installed_list.entries.iter().any(|entry| entry.project == *id)
+    {
+        return Err(crate::i18n::trf(
+            "Horizon mod {id} is already installed. Remove it before replacing it.",
+            &[("id", id)],
+        ));
+    }
+
+    fs::create_dir_all(&native_dir).map_err(|e| format!("{}: {e}", native_dir.display()))?;
+    let native_part = native_dir.join(format!(".{id}.part"));
+    let _ = fs::remove_file(&native_part);
+    fs::copy(file, &native_part).map_err(|e| {
+        crate::i18n::trf(
+            "Could not copy {name}: {error}",
+            &[("name", name), ("error", &e.to_string())],
+        )
+    })?;
+    if let Err(e) = fs::rename(&native_part, &native_target) {
+        let _ = fs::remove_file(&native_part);
+        return Err(crate::i18n::trf(
+            "Could not install {name}: {error}",
+            &[("name", name), ("error", &e.to_string())],
+        ));
+    }
+
+    if content_manifest.is_some() {
+        let content_dir = content_target.parent().expect("content path has a parent");
+        if let Err(e) = fs::create_dir_all(content_dir) {
+            let _ = fs::remove_file(&native_target);
+            return Err(format!("{}: {e}", content_dir.display()));
+        }
+        let content_part = content_target.with_extension("hmod.part");
+        let _ = fs::remove_file(&content_part);
+        if let Err(e) = fs::copy(file, &content_part) {
+            let _ = fs::remove_file(&native_target);
+            return Err(crate::i18n::trf(
+                "Could not copy {name}: {error}",
+                &[("name", name), ("error", &e.to_string())],
+            ));
+        }
+        if let Err(e) = fs::rename(&content_part, &content_target) {
+            let _ = fs::remove_file(&content_part);
+            let _ = fs::remove_file(&native_target);
+            return Err(crate::i18n::trf(
+                "Could not install {name}: {error}",
+                &[("name", name), ("error", &e.to_string())],
+            ));
+        }
+    }
+
+    if let Err(e) = crate::browser::java::set_enabled(home, id, true) {
+        let _ = fs::remove_file(&native_target);
+        if content_manifest.is_some() {
+            let _ = fs::remove_file(&content_target);
+        }
+        return Err(e);
+    }
+    if let Some(manifest) = content_manifest {
+        let mut list = installed_list;
+        list.entries.push(installed::Entry {
+            source: SourceId::Horizon,
+            project: id.clone(),
+            slug: id.clone(),
+            title: manifest.name.clone(),
+            kind: BrowserKind::Mod,
+            version: manifest.version.clone(),
+            number: manifest.version.clone(),
+            file: content_relative,
+            checksum: "LOCAL".into(),
+            page: String::new(),
+            dependency: false,
+            verdict: Some("Local".into()),
+            skipped: Vec::new(),
+            namespaces: manifest.namespaces.clone(),
+        });
+        if let Err(e) = list.save(home) {
+            let _ = fs::remove_file(&native_target);
+            let _ = fs::remove_file(&content_target);
+            let _ = crate::browser::java::set_enabled(home, id, false);
+            return Err(e);
+        }
+    }
+    Ok(crate::i18n::trf(
+        "Installed native Horizon mod {id} {version}. Build the game before playing with it.",
+        &[("id", id), ("version", &bundle.manifest.version)],
+    ))
+}
+
+/// Installs a data-only Horizon content mod. WebAssembly mods are no longer run by Horizon.
 fn install_content_hmod(
     home: &Path,
     file: &Path,
