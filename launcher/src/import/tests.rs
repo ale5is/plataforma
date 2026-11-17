@@ -283,11 +283,8 @@ fn native_code_detection_covers_hybrid_hmod_bundles() {
     let content = dir.join("content.hmod");
     let hybrid = dir.join("hybrid.hmod");
     let native = dir.join("native.hnmod");
-    zip_file(&content, &[("horizon-mod.toml", b"id = \\\"content\\\"\\n")]);
-    zip_file(
-        &hybrid,
-        &[("horizon-native.json", br#"{\\"schema\\":1}"#)],
-    );
+    zip_file(&content, &[("horizon-mod.toml", b"id = \"content\"\n")]);
+    zip_file(&hybrid, &[("horizon-native.json", br#"{"schema":1}"#)]);
     put(&native, b"native bundle");
 
     assert!(!local_mod_has_native_code(&content).unwrap());
