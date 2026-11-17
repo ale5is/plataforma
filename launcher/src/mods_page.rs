@@ -904,10 +904,14 @@ impl Launcher {
             ));
             return;
         }
-        let native = file
-            .extension()
-            .and_then(|e| e.to_str())
-            .is_some_and(|e| e.eq_ignore_ascii_case("hnmod"));
+        let native = match import::local_mod_has_native_code(&file) {
+            Ok(native) => native,
+            Err(error) => {
+                self.mods.message = Some(Err(error));
+                cx.notify();
+                return;
+            }
+        };
         if native && !self.settings.native_mods_noticed {
             self.mods.local_native_notice = Some(file);
             self.content_scroll
