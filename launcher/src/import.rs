@@ -595,6 +595,7 @@ fn install_native_hmod(home: &Path, file: &Path, name: &str) -> Result<String, S
     let id = &bundle.manifest.id;
     let native_dir = home.join(crate::native_mods::INSTALLED);
     let native_target = native_dir.join(format!("{id}.hnmod"));
+    let native_relative = format!("{}/{}.hnmod", crate::native_mods::INSTALLED, id);
     let content_relative = format!("{}/{}.hmod", crate::browser::java::MODS_DIR, id);
     let content_target = home.join(&content_relative);
     let installed_list = installed::Installed::load(home);
@@ -678,7 +679,8 @@ fn install_native_hmod(home: &Path, file: &Path, name: &str) -> Result<String, S
             kind: BrowserKind::Mod,
             version: manifest.version.clone(),
             number: manifest.version.clone(),
-            file: content_relative,
+            // Track the native bundle: browser removal also removes its sibling .hmod.
+            file: native_relative,
             checksum: "LOCAL".into(),
             page: String::new(),
             dependency: false,
