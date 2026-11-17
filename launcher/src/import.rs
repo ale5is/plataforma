@@ -601,12 +601,13 @@ fn install_native_hmod(home: &Path, file: &Path, name: &str) -> Result<String, S
     fs::create_dir_all(&native_dir).map_err(|e| format!("{}: {e}", native_dir.display()))?;
     let native_part = native_dir.join(format!(".{id}.part"));
     let _ = fs::remove_file(&native_part);
-    fs::copy(file, &native_part).map_err(|e| {
-        crate::i18n::trf(
+    if let Err(e) = fs::copy(file, &native_part) {
+        let _ = fs::remove_file(&native_part);
+        return Err(crate::i18n::trf(
             "Could not copy {name}: {error}",
             &[("name", name), ("error", &e.to_string())],
-        )
-    })?;
+        ));
+    }
     if let Err(e) = fs::rename(&native_part, &native_target) {
         let _ = fs::remove_file(&native_part);
         return Err(crate::i18n::trf(
