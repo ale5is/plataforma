@@ -32,7 +32,14 @@ pub struct Census {
     pub mixin_configs: usize,
 }
 
-const NOT_MODS: [&str; 6] = ["minecraft", "neoforge", "forge", "fabricloader", "quilt_loader", "java"];
+const NOT_MODS: [&str; 6] = [
+    "minecraft",
+    "neoforge",
+    "forge",
+    "fabricloader",
+    "quilt_loader",
+    "java",
+];
 
 pub fn read(path: &Path) -> Result<JarInfo, String> {
     let file = fs::File::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
