@@ -382,7 +382,7 @@ pub fn install_local_mod(
             .any(|entry| archive.index_for_name(entry).is_some());
             if !has_metadata {
                 return Err(crate::i18n::trf(
-                    "{name} has no Fabric or Forge mod metadata.",
+                    "{name} has no supported Java mod metadata.",
                     &[("name", &name)],
                 ));
             }
