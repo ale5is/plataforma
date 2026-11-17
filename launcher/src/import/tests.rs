@@ -278,6 +278,48 @@ capabilities = ["registries"]
 }
 
 #[test]
+fn installs_a_local_native_hmod_with_its_content_together() {
+    let dir = scratch("local-hybrid-hmod-install");
+    let home = dir.join("game");
+    let hmod = dir.join("local-hybrid.hmod");
+    let horizon_revision = "a".repeat(40);
+    let mixins_revision = "b".repeat(40);
+    let native_manifest = format!(
+        r#"{{"schema":1,"id":"local_hybrid","version":"1.0.0","game":"26.3","horizon":"{horizon_revision}","mixins":"{mixins_revision}"}}"#
+    );
+    let mixin = format!(
+        "[mod]\\nid = \\"local_hybrid\\"\\nversion = \\"1.0.0\\"\\n[compatibility]\\nhorizon_revision = \\"{horizon_revision}\\"\\n"
+    );
+    let content_manifest = br#"id = "local_hybrid"
+name = "Local Hybrid"
+version = "1.0.0"
+api = "0.2"
+side = "both"
+capabilities = ["registries"]
+"#;
+    zip_file(
+        &hmod,
+        &[
+            ("horizon-native.json", native_manifest.as_bytes()),
+            ("mixins/local_hybrid/horizon-mixin.toml", mixin.as_bytes()),
+            ("mixins/local_hybrid/hook.rs", b"fn hook() {}"),
+            ("horizon-mod.toml", content_manifest),
+        ],
+    );
+
+    install_local_mod(&home, &hmod, false, false).unwrap();
+
+    assert!(home.join("horizon-native-mods/local_hybrid.hnmod").is_file());
+    assert!(home.join("horizon-mods/local_hybrid.hmod").is_file());
+    assert!(crate::browser::java::is_enabled(&home, "local_hybrid"));
+    assert_eq!(
+        installed::Installed::load(&home).entries[0].project,
+        "local_hybrid"
+    );
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn an_export_comes_back_as_an_instance_and_nothing_escapes_its_folder() {
     let dir = scratch("roundtrip");
     let home = dir.join("from");
