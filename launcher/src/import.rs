@@ -322,6 +322,26 @@ fn fill(
 }
 
 
+/// Whether a local bundle contains native code and therefore needs the trust notice.
+/// A native `.hnmod` is native by definition; a hybrid `.hmod` is detected from its manifest.
+pub fn local_mod_has_native_code(file: &Path) -> Result<bool, String> {
+    match file
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(str::to_ascii_lowercase)
+        .as_deref()
+    {
+        Some("hnmod") => Ok(true),
+        Some("hmod") => {
+            let archive = open(file)?;
+            Ok(archive
+                .index_for_name(horizon_mods::index::native::MANIFEST)
+                .is_some())
+        }
+        _ => Ok(false),
+    }
+}
+
 /// Installs a downloaded mod file into the selected instance. Java jars belong to a Java
 /// instance's loader folder; native Horizon bundles are validated before they are copied.
 pub fn install_local_mod(
