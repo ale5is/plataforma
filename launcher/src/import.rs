@@ -576,6 +576,7 @@ fn install_content_hmod(
     let target = home.join(&relative);
     let mut list = installed::Installed::load(home);
     let native_dir = home.join(crate::native_mods::INSTALLED);
+    let native_target = native_dir.join(format!("{}.hnmod", manifest.id));
     let native_conflict = native_dir.is_dir()
         && fs::read_dir(&native_dir)
             .map_err(|e| format!("{}: {e}", native_dir.display()))?
@@ -586,6 +587,7 @@ fn install_content_hmod(
                     .is_ok_and(|bundle| bundle.manifest.id == manifest.id)
             });
     if target.exists()
+        || native_target.exists()
         || native_conflict
         || list
             .entries
