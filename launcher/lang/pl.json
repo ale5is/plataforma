@@ -289,7 +289,6 @@
   "Add a server folder…": "Dodaj folder serwera…",
   "Open the web panel": "Otwórz panel WWW",
   "Nothing in Horizon's registry matches yet.": "Nic w rejestrze Horizon jeszcze nie pasuje.",
-  "None needed: Horizon downloads Minecraft from Mojang for your account.": "Nie jest potrzebny: Horizon pobiera Minecrafta z Mojang dla twojego konta.",
   "{version} from Horizon's registry, its own profile: {mods}": "{version} from Horizon's registry, its own profile: {mods}",
   "{loader} mods": "Mody {loader}",
   "Horizon crashed": "Horizon uległ awarii",
