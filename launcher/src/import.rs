@@ -373,6 +373,7 @@ pub fn install_local_mod(
             let mut archive = open(file)?;
             let has_metadata = [
                 "fabric.mod.json",
+                "quilt.mod.json",
                 "META-INF/neoforge.mods.toml",
                 "META-INF/mods.toml",
                 "mcmod.info",
