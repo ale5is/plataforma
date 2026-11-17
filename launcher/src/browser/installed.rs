@@ -312,13 +312,13 @@ pub fn remove(home: &Path, name: &str) -> Result<Entry, String> {
         && entry.checksum == "LOCAL"
         && entry.file.starts_with("mods/")
         && entry.file.ends_with(".jar");
-    if entry.kind == Kind::Mod
-        && (entry.source != SourceId::Horizon || local_java_jar)
-    {
+    if local_java_jar {
         super::java_instance::remove(home, name)?;
         // java_instance::remove updates mod-browser.json and removes both the enabled and
         // disabled filename. Keep the in-memory list in sync before the common save below.
         installed.entries.retain(|e| !(e.source == entry.source && e.project == entry.project));
+    } else if entry.kind == Kind::Mod && entry.source != SourceId::Horizon {
+        super::java::remove(home, &entry)?;
     } else {
         match entry.path(home).map_or(Ok(()), fs::remove_file) {
             Ok(()) => {}
