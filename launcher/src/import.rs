@@ -714,7 +714,7 @@ fn install_native_hmod(home: &Path, file: &Path, name: &str) -> Result<String, S
         if content_manifest.is_some() {
             let _ = fs::remove_file(&content_target);
         }
-        return Err(e);
+        return Err(local_install_error(name.as_ref(), e));
     }
     if let Some(manifest) = content_manifest {
         let mut list = installed_list;
