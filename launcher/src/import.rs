@@ -398,8 +398,8 @@ pub fn install_local_mod(
             for entry in fs::read_dir(&dir).map_err(|e| format!("{}: {e}", dir.display()))? {
                 let path = entry.map_err(|e| e.to_string())?.path();
                 let filename = path.file_name().unwrap_or_default().to_string_lossy();
-                let is_jar = path.extension().is_some_and(|e| e == "jar")
-                    || filename.ends_with(".jar.disabled");
+                let is_jar = path.extension().is_some_and(|e| e.to_string_lossy().eq_ignore_ascii_case("jar"))
+                    || filename.to_ascii_lowercase().ends_with(".jar.disabled");
                 if path.is_file() && is_jar {
                     if let Ok(existing) = horizon_port_pack::jar::read(&path) {
                         if !info.mod_id.is_empty() && existing.mod_id == info.mod_id {
@@ -505,7 +505,7 @@ pub fn install_local_mod(
             fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
             for entry in fs::read_dir(&dir).map_err(|e| format!("{}: {e}", dir.display()))? {
                 let entry = entry.map_err(|e| e.to_string())?;
-                if entry.path().extension().is_some_and(|e| e == "hnmod") {
+                if entry.path().extension().is_some_and(|e| e.to_string_lossy().eq_ignore_ascii_case("hnmod")) {
                     if let Ok(existing) =
                         horizon_mods::index::native::Bundle::read(&entry.path())
                     {
@@ -638,7 +638,7 @@ fn install_native_hmod(home: &Path, file: &Path, name: &str) -> Result<String, S
         && fs::read_dir(&native_dir)
             .map_err(|e| format!("{}: {e}", native_dir.display()))?
             .filter_map(Result::ok)
-            .filter(|entry| entry.path().extension().is_some_and(|e| e == "hnmod"))
+            .filter(|entry| entry.path().extension().is_some_and(|e| e.to_string_lossy().eq_ignore_ascii_case("hnmod")))
             .any(|entry| {
                 horizon_mods::index::native::Bundle::read(&entry.path())
                     .is_ok_and(|existing| existing.manifest.id == *id)
