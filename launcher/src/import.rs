@@ -816,7 +816,7 @@ fn install_content_hmod(
         && fs::read_dir(&native_dir)
             .map_err(|e| format!("{}: {e}", native_dir.display()))?
             .filter_map(Result::ok)
-            .filter(|entry| entry.path().extension().is_some_and(|e| e == "hnmod"))
+            .filter(|entry| entry.path().extension().is_some_and(|e| e.to_string_lossy().eq_ignore_ascii_case("hnmod")))
             .any(|entry| {
                 horizon_mods::index::native::Bundle::read(&entry.path())
                     .is_ok_and(|bundle| bundle.manifest.id == manifest.id)
