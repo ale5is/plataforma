@@ -17,7 +17,7 @@ use horizon_launcher::modpacks;
 use horizon_launcher::native_status;
 use horizon_port_pack::check::Check;
 use java_instance::Target;
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
 
 /// The kinds, as the Mods page's tabs: name and icon.
@@ -115,6 +115,8 @@ pub(super) struct Mods {
     native_notice: Option<(SourceId, String, Option<Project>)>,
     /// A downloaded native bundle waiting for the same one-time trust notice.
     local_native_notice: Option<PathBuf>,
+    /// Local files waiting for the current install or native trust notice.
+    local_mod_queue: VecDeque<PathBuf>,
     /// The selected instance's native build state, and the `native_status::fingerprint` it was
     /// read for: read again only when that changes.
     /// With it, the mods turned on that pin the commit an older build compiled
@@ -201,6 +203,7 @@ impl Mods {
             message: None,
             native_notice: None,
             local_native_notice: None,
+            local_mod_queue: VecDeque::new(),
             native_state: Default::default(),
             native_files: Default::default(),
             updates: HashMap::new(),
@@ -903,10 +906,13 @@ impl Launcher {
         }
         self.go(Page::Mods);
         self.mods_load();
-        if self.mods.busy.is_some() {
-            self.mods.message = Some(Err(
-                tr("Wait for the current mod operation to finish.").to_owned(),
-            ));
+        if self.mods.busy.is_some() || self.mods.local_native_notice.is_some() {
+            self.mods.local_mod_queue.push_back(file);
+            self.mods.message = Some(Ok(trf(
+                "Queued {count} local mod(s) for installation.",
+                &[("count", &self.mods.local_mod_queue.len().to_string())],
+            )));
+            cx.notify();
             return;
         }
         let native = match import::local_mod_has_native_code(&file) {
@@ -926,6 +932,7 @@ impl Launcher {
         }
         self.mods.message = None;
         let home = self.mods.home();
+        let home_for_refresh = home.clone();
         let java_instance = self.mods.java.is_some();
         let java_has_loader = self
             .mods
@@ -951,11 +958,16 @@ impl Launcher {
                 this.mods.message = Some(result.clone());
                 if let Ok(message) = result {
                     crate::glass_toast::say(message);
-                    this.instance_mods_changed();
-                    this.mods.native_state.borrow_mut().take();
-                    this.mods.native_files.borrow_mut().take();
-                    this.mods.installed = installed::Installed::load(&this.mods.home()).entries;
-                    this.mods.installed_list.reset();
+                    if this.mods.home() == home_for_refresh {
+                        this.instance_mods_changed();
+                        this.mods.native_state.borrow_mut().take();
+                        this.mods.native_files.borrow_mut().take();
+                        this.mods.installed = installed::Installed::load(&home_for_refresh).entries;
+                        this.mods.installed_list.reset();
+                    }
+                }
+                if let Some(next) = this.mods.local_mod_queue.pop_front() {
+                    this.mods_install_local_file(next, cx);
                 }
                 cx.notify();
             });
