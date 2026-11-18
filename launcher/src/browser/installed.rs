@@ -311,7 +311,7 @@ pub fn remove(home: &Path, name: &str) -> Result<Entry, String> {
     let local_java_jar = entry.source == SourceId::Horizon
         && entry.checksum == "LOCAL"
         && entry.file.starts_with("mods/")
-        && entry.file.ends_with(".jar");
+        && entry.file.to_ascii_lowercase().ends_with(".jar");
     if local_java_jar {
         super::java_instance::remove(home, name)?;
         // java_instance::remove updates mod-browser.json and removes both the enabled and
