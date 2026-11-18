@@ -1189,7 +1189,7 @@
   "Java mod {id} is already installed. Remove it before replacing it.": "El mod de Java {id} ja està instal·lat. Elimina'l abans de substituir-lo.",
   "Java mod {id} is already listed as installed. Remove it before replacing it.": "El mod de Java {id} ja consta com a instal·lat. Elimina'l abans de substituir-lo.",
   "Minecraft {version} (Java Edition). The launcher downloads it from Mojang the first time, then prepares it with the required Java runtime.": "Minecraft {version} (Java Edition). El llançador descarrega el joc de Mojang la primera vegada i després el prepara amb l'entorn Java necessari.",
-  "Native mod {id} is already installed. Remove it before replacing it.": "No s'ha pogut instal·lar el mod natiu {id} perquè ja està instal·lat. Elimina'l abans de substituir-lo.",
+  "Native mod {id} is already installed. Remove it before replacing it.": "El mod natiu {id} ja està instal·lat. Elimina'l abans de substituir-lo.",
   "No install selected. You can download Minecraft directly from Mojang or choose an existing game folder.": "No s'ha seleccionat cap ubicació d'instal·lació. Pots descarregar Minecraft directament de Mojang o triar una carpeta de joc existent.",
   "Not prepared. Horizon can download Minecraft {version} directly from Mojang and prepare it, without Microsoft sign-in.": "No està preparat. Horizon pot descarregar Minecraft {version} directament de Mojang i preparar-lo sense iniciar sessió amb Microsoft.",
   "Only data-only Horizon content mods using API 0.2 can be installed from a local .hmod file.": "Només es poden instal·lar des d'un fitxer .hmod local els mods de contingut de Horizon que continguin només dades i utilitzin l'API 0.2.",

@@ -1196,7 +1196,7 @@
   "This .hmod contains native code. Install its .hnmod bundle instead.": "इस .hmod में नेटिव कोड है। इसके बजाय इसका .hnmod पैकेज इंस्टॉल करें।",
   "WebAssembly .hmod mods are not supported. Choose a data-only content mod.": "WebAssembly .hmod मॉड समर्थित नहीं हैं। केवल डेटा वाला कंटेंट मॉड चुनें।",
   "a .jar, a .hmod, a .hnmod, a .mrpack, a .zip, a .hshader or a Horizon game build": "एक .jar, .hmod, .hnmod, .mrpack, .zip, .hshader या Horizon गेम बिल्ड",
-  "{name} can't be imported: drop {kinds}.": "{name} इंपोर्ट नहीं किया जा सकता: {kinds} छोड़ें।",
+  "{name} can't be imported: drop {kinds}.": "{name} इंपोर्ट नहीं किया जा सकता: {kinds} फ़ाइलों को खींचकर यहाँ छोड़ें।",
   "{name} has an invalid Horizon content manifest: {error}": "{name} का Horizon कंटेंट मैनिफ़ेस्ट अमान्य है: {error}",
   "{name} has no Horizon content manifest.": "{name} में Horizon कंटेंट मैनिफ़ेस्ट नहीं है।",
   "{name} has no supported Java mod metadata.": "{name} में समर्थित Java मॉड मेटाडेटा नहीं है।",
