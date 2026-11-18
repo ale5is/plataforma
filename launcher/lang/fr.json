@@ -1194,7 +1194,6 @@
   "Not prepared. Horizon can download Minecraft {version} directly from Mojang and prepare it, without Microsoft sign-in.": "Non préparé. Horizon peut télécharger Minecraft {version} directement depuis Mojang et le préparer sans connexion Microsoft.",
   "Only data-only Horizon content mods using API 0.2 can be installed from a local .hmod file.": "Seuls les mods de contenu Horizon sans code utilisant l’API 0.2 peuvent être installés depuis un fichier .hmod local.",
   "This .hmod contains native code. Install its .hnmod bundle instead.": "Ce fichier .hmod contient du code natif. Installez plutôt son paquet .hnmod.",
-  "Wait for the current mod operation to finish.": "Attendez la fin de l’opération de mod en cours.",
   "WebAssembly .hmod mods are not supported. Choose a data-only content mod.": "Les mods .hmod WebAssembly ne sont pas pris en charge. Choisissez un mod de contenu sans code.",
   "a .jar, a .hmod, a .hnmod, a .mrpack, a .zip, a .hshader or a Horizon game build": "un fichier .jar, .hmod, .hnmod, .mrpack, .zip, .hshader ou une version du jeu Horizon",
   "{name} can't be imported: drop {kinds}.": "Impossible d’importer {name} : déposez {kinds}.",
