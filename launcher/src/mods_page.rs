@@ -908,10 +908,7 @@ impl Launcher {
         self.mods_load();
         if self.mods.busy.is_some() || self.mods.local_native_notice.is_some() {
             self.mods.local_mod_queue.push_back(file);
-            self.mods.message = Some(Ok(trf(
-                "Queued {count} local mod(s) for installation.",
-                &[("count", &self.mods.local_mod_queue.len().to_string())],
-            )));
+            self.mods.message = Some(Ok(tr("Importing…").to_owned()));
             cx.notify();
             return;
         }
