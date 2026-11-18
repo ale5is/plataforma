@@ -919,6 +919,9 @@ impl Launcher {
             Ok(native) => native,
             Err(error) => {
                 self.mods.message = Some(Err(error));
+                if let Some(next) = self.mods.local_mod_queue.pop_front() {
+                    self.mods_install_local_file(next, cx);
+                }
                 cx.notify();
                 return;
             }
@@ -1366,6 +1369,9 @@ impl Launcher {
                                 cx.listener(|this, _: &ClickEvent, _, cx| {
                                     this.mods.native_notice = None;
                                     this.mods.local_native_notice = None;
+                                    if let Some(next) = this.mods.local_mod_queue.pop_front() {
+                                        this.mods_install_local_file(next, cx);
+                                    }
                                     cx.notify();
                                 }),
                             ),
