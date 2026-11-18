@@ -19,6 +19,8 @@ on:
       - "packaging/windows/**"
       - "crates/horizon-prepare/**"
       - "crates/horizon-core/**"
+      - "crates/horizon-port-pack/**"
+      - "crates/horizon-mods/**"
       - ".github/workflows/build-windows.yml"
 
 permissions:
