@@ -473,7 +473,7 @@ pub fn install_local_mod(
             });
             if let Err(error) = installed_list.save(home) {
                 let _ = fs::remove_file(&target);
-                return Err(error);
+                return Err(local_install_error(name.as_ref(), error));
             }
             Ok(crate::i18n::trf(
                 "Installed {file} into the Java instance's mods folder.",
@@ -549,12 +549,13 @@ pub fn install_local_mod(
             }
             let part = dir.join(format!(".{}.part", bundle.manifest.id));
             let _ = fs::remove_file(&part);
-            fs::copy(file, &part).map_err(|e| {
-                crate::i18n::trf(
+            if let Err(error) = fs::copy(file, &part) {
+                let _ = fs::remove_file(&part);
+                return Err(crate::i18n::trf(
                     "Could not copy {name}: {error}",
-                    &[("name", &name), ("error", &e.to_string())],
-                )
-            })?;
+                    &[("name", &name), ("error", &error.to_string())],
+                ));
+            }
             if let Err(e) = fs::rename(&part, &target) {
                 let _ = fs::remove_file(&part);
                 return Err(crate::i18n::trf(
@@ -566,7 +567,7 @@ pub fn install_local_mod(
                 crate::browser::java::set_enabled(home, &bundle.manifest.id, true)
             {
                 let _ = fs::remove_file(&target);
-                return Err(e);
+                return Err(local_install_error(name.as_ref(), e));
             }
             Ok(crate::i18n::trf(
                 "Installed native mod {id} {version}. Build the game before playing with it.",
@@ -738,7 +739,7 @@ fn install_native_hmod(home: &Path, file: &Path, name: &str) -> Result<String, S
             let _ = fs::remove_file(&native_target);
             let _ = fs::remove_file(&content_target);
             let _ = crate::browser::java::set_enabled(home, id, false);
-            return Err(e);
+            return Err(local_install_error(name.as_ref(), e));
         }
     }
     Ok(crate::i18n::trf(
@@ -864,7 +865,7 @@ fn install_content_hmod(
     }
     if let Err(e) = crate::browser::java::set_enabled(home, &manifest.id, true) {
         let _ = fs::remove_file(&target);
-        return Err(e);
+        return Err(local_install_error(name.as_ref(), e));
     }
     list.entries.push(installed::Entry {
         source: SourceId::Horizon,
@@ -885,7 +886,7 @@ fn install_content_hmod(
     if let Err(e) = list.save(home) {
         let _ = fs::remove_file(&target);
         let _ = crate::browser::java::set_enabled(home, &manifest.id, false);
-        return Err(e);
+        return Err(local_install_error(name.as_ref(), e));
     }
     Ok(crate::i18n::trf(
         "Installed Horizon content mod {name} {version}.",
