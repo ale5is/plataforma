@@ -322,9 +322,19 @@ fn fill(
 }
 
 
+/// Formats local-import failures with a key available in every launcher language.
+fn local_install_error(name: &str, error: impl std::fmt::Display) -> String {
+    let error = error.to_string();
+    crate::i18n::trf(
+        "Could not install {name}: {error}",
+        &[("name", name), ("error", &error)],
+    )
+}
+
 /// Whether a local bundle contains native code and therefore needs the trust notice.
 /// A native `.hnmod` is native by definition; a hybrid `.hmod` is detected from its manifest.
 pub fn local_mod_has_native_code(file: &Path) -> Result<bool, String> {
+    let name = name_of(file);
     match file
         .extension()
         .and_then(|e| e.to_str())
@@ -333,7 +343,7 @@ pub fn local_mod_has_native_code(file: &Path) -> Result<bool, String> {
     {
         Some("hnmod") => Ok(true),
         Some("hmod") => {
-            let archive = open(file)?;
+            let archive = open(file).map_err(|e| local_install_error(name.as_ref(), e))?;
             Ok(archive
                 .index_for_name(horizon_mods::index::native::MANIFEST)
                 .is_some())
@@ -370,7 +380,7 @@ pub fn install_local_mod(
                 )
                 .to_owned());
             }
-            let mut archive = open(file)?;
+            let mut archive = open(file).map_err(|e| local_install_error(name.as_ref(), e))?;
             let has_metadata = [
                 "fabric.mod.json",
                 "quilt.mod.json",
@@ -394,9 +404,9 @@ pub fn install_local_mod(
                 )
             })?;
             let dir = home.join("mods");
-            fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-            for entry in fs::read_dir(&dir).map_err(|e| format!("{}: {e}", dir.display()))? {
-                let path = entry.map_err(|e| e.to_string())?.path();
+            fs::create_dir_all(&dir).map_err(|e| local_install_error(name.as_ref(), e))?;
+            for entry in fs::read_dir(&dir).map_err(|e| local_install_error(name.as_ref(), e))? {
+                let path = entry.map_err(|e| local_install_error(name.as_ref(), e))?.path();
                 let filename = path.file_name().unwrap_or_default().to_string_lossy();
                 let is_jar = path.extension().is_some_and(|e| e.to_string_lossy().eq_ignore_ascii_case("jar"))
                     || filename.to_ascii_lowercase().ends_with(".jar.disabled");
@@ -477,7 +487,7 @@ pub fn install_local_mod(
                 )
                 .to_owned());
             }
-            let mut archive = open(file)?;
+            let mut archive = open(file).map_err(|e| local_install_error(name.as_ref(), e))?;
             let has_native = archive
                 .index_for_name(horizon_mods::index::native::MANIFEST)
                 .is_some();
@@ -502,9 +512,9 @@ pub fn install_local_mod(
                 )
             })?;
             let dir = home.join(crate::native_mods::INSTALLED);
-            fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-            for entry in fs::read_dir(&dir).map_err(|e| format!("{}: {e}", dir.display()))? {
-                let entry = entry.map_err(|e| e.to_string())?;
+            fs::create_dir_all(&dir).map_err(|e| local_install_error(name.as_ref(), e))?;
+            for entry in fs::read_dir(&dir).map_err(|e| local_install_error(name.as_ref(), e))? {
+                let entry = entry.map_err(|e| local_install_error(name.as_ref(), e))?;
                 if entry.path().extension().is_some_and(|e| e.to_string_lossy().eq_ignore_ascii_case("hnmod")) {
                     if let Ok(existing) =
                         horizon_mods::index::native::Bundle::read(&entry.path())
@@ -582,7 +592,7 @@ fn install_native_hmod(home: &Path, file: &Path, name: &str) -> Result<String, S
             &[("name", name), ("error", &e)],
         )
     })?;
-    let mut archive = open(file)?;
+    let mut archive = open(file).map_err(|e| local_install_error(name.as_ref(), e))?;
     let content_manifest = if archive
         .index_for_name(horizon_mods::manifest::MANIFEST)
         .is_some()
@@ -590,10 +600,10 @@ fn install_native_hmod(home: &Path, file: &Path, name: &str) -> Result<String, S
         let mut text = String::new();
         archive
             .by_name(horizon_mods::manifest::MANIFEST)
-            .map_err(|e| e.to_string())?
+            .map_err(|e| local_install_error(name.as_ref(), e))?
             .take(1 << 20)
             .read_to_string(&mut text)
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| local_install_error(name.as_ref(), e))?;
         let manifest = horizon_mods::manifest::Manifest::parse(&text).map_err(|e| {
             crate::i18n::trf(
                 "{name} has an invalid Horizon content manifest: {error}",
@@ -636,7 +646,7 @@ fn install_native_hmod(home: &Path, file: &Path, name: &str) -> Result<String, S
     let installed_list = installed::Installed::load(home);
     let native_conflict = native_dir.is_dir()
         && fs::read_dir(&native_dir)
-            .map_err(|e| format!("{}: {e}", native_dir.display()))?
+            .map_err(|e| local_install_error(name.as_ref(), e))?
             .filter_map(Result::ok)
             .filter(|entry| entry.path().extension().is_some_and(|e| e.to_string_lossy().eq_ignore_ascii_case("hnmod")))
             .any(|entry| {
@@ -654,7 +664,7 @@ fn install_native_hmod(home: &Path, file: &Path, name: &str) -> Result<String, S
         ));
     }
 
-    fs::create_dir_all(&native_dir).map_err(|e| format!("{}: {e}", native_dir.display()))?;
+    fs::create_dir_all(&native_dir).map_err(|e| local_install_error(name.as_ref(), e))?;
     let native_part = native_dir.join(format!(".{id}.part"));
     let _ = fs::remove_file(&native_part);
     if let Err(e) = fs::copy(file, &native_part) {
@@ -676,7 +686,7 @@ fn install_native_hmod(home: &Path, file: &Path, name: &str) -> Result<String, S
         let content_dir = content_target.parent().expect("content path has a parent");
         if let Err(e) = fs::create_dir_all(content_dir) {
             let _ = fs::remove_file(&native_target);
-            return Err(format!("{}: {e}", content_dir.display()));
+            return Err(local_install_error(name.as_ref(), e));
         }
         let content_part = content_target.with_extension("hmod.part");
         let _ = fs::remove_file(&content_part);
@@ -750,7 +760,7 @@ fn install_content_hmod(
         )
         .to_owned());
     }
-    let mut zip = open(file)?;
+    let mut zip = open(file).map_err(|e| local_install_error(name.as_ref(), e))?;
     if zip
         .index_for_name(horizon_mods::index::native::MANIFEST)
         .is_some()
@@ -770,7 +780,7 @@ fn install_content_hmod(
         })?
         .take(1 << 20)
         .read_to_string(&mut text)
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| local_install_error(name.as_ref(), e))?;
     if zip
         .index_for_name(horizon_mods::manifest::WASM)
         .is_some()
@@ -814,7 +824,7 @@ fn install_content_hmod(
     let native_target = native_dir.join(format!("{}.hnmod", manifest.id));
     let native_conflict = native_dir.is_dir()
         && fs::read_dir(&native_dir)
-            .map_err(|e| format!("{}: {e}", native_dir.display()))?
+            .map_err(|e| local_install_error(name.as_ref(), e))?
             .filter_map(Result::ok)
             .filter(|entry| entry.path().extension().is_some_and(|e| e.to_string_lossy().eq_ignore_ascii_case("hnmod")))
             .any(|entry| {
@@ -835,7 +845,7 @@ fn install_content_hmod(
         ));
     }
     let dir = target.parent().expect("Horizon mod path has a parent");
-    fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    fs::create_dir_all(dir).map_err(|e| local_install_error(name.as_ref(), e))?;
     let part = target.with_extension("hmod.part");
     let _ = fs::remove_file(&part);
     if let Err(error) = fs::copy(file, &part) {
