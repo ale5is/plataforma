@@ -867,6 +867,9 @@ pub fn mod_id(entry: &installed::Entry) -> Option<&str> {
 pub fn turn_off_revoked(index: &Index, home: &Path) -> Vec<String> {
     let mut out = Vec::new();
     for e in installed::Installed::load(home).entries {
+        if e.checksum == "LOCAL" {
+            continue;
+        }
         let hash = e.checksum.strip_prefix("SHA-256:").unwrap_or_default();
         let Some(r) = (e.source == SourceId::Horizon)
             .then(|| index.revoked(&e.project, hash))
@@ -898,7 +901,7 @@ pub fn before_play(home: &Path) {
     let from_registry = installed::Installed::load(home)
         .entries
         .iter()
-        .any(|e| e.source == SourceId::Horizon);
+        .any(|e| e.source == SourceId::Horizon && e.checksum != "LOCAL");
     if !from_registry {
         return;
     }

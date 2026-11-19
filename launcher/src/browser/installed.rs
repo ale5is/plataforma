@@ -308,7 +308,16 @@ pub fn remove(home: &Path, name: &str) -> Result<Entry, String> {
         .lookup(name)
         .cloned()
         .ok_or_else(|| format!("{name} wasn't installed by the browser."))?;
-    if entry.kind == Kind::Mod && entry.source != SourceId::Horizon {
+    let local_java_jar = entry.source == SourceId::Horizon
+        && entry.checksum == "LOCAL"
+        && entry.file.starts_with("mods/")
+        && entry.file.to_ascii_lowercase().ends_with(".jar");
+    if local_java_jar {
+        super::java_instance::remove(home, name)?;
+        // java_instance::remove updates mod-browser.json and removes both the enabled and
+        // disabled filename. Keep the in-memory list in sync before the common save below.
+        installed.entries.retain(|e| !(e.source == entry.source && e.project == entry.project));
+    } else if entry.kind == Kind::Mod && entry.source != SourceId::Horizon {
         super::java::remove(home, &entry)?;
     } else {
         match entry.path(home).map_or(Ok(()), fs::remove_file) {
@@ -317,12 +326,14 @@ pub fn remove(home: &Path, name: &str) -> Result<Entry, String> {
             Err(e) => return Err(format!("{}: {e}", entry.file)),
         }
     }
-    if let Some(id) = super::horizon::mod_id(&entry).filter(|_| entry.source == SourceId::Horizon) {
+    if !local_java_jar {
+        if let Some(id) = super::horizon::mod_id(&entry).filter(|_| entry.source == SourceId::Horizon) {
         // The `.hmod` a mod that turned native left behind (horizon::install_version).
         if entry.file.ends_with(".hnmod") {
             let _ = fs::remove_file(home.join(super::java::MODS_DIR).join(format!("{id}.hmod")));
         }
         super::java::set_enabled(home, id, false)?;
+        }
     }
     installed
         .entries

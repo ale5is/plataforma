@@ -8,6 +8,7 @@
 //! are listed on its Modpacks tab.
 use super::line_edit::{self, Key, LineEdit};
 use super::*;
+use horizon_launcher::import;
 use horizon_launcher::browser::{
     self, horizon, installed, java, java_instance, Kind as PackKind, Project, Query, SourceId,
     Support,
@@ -16,7 +17,7 @@ use horizon_launcher::modpacks;
 use horizon_launcher::native_status;
 use horizon_port_pack::check::Check;
 use java_instance::Target;
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
 
 /// The kinds, as the Mods page's tabs: name and icon.
@@ -112,6 +113,10 @@ pub(super) struct Mods {
     pub(super) shown: Option<Project>,
     /// A native mod's Install waiting for the one-time trust notice (`native_status::NOTICE`).
     native_notice: Option<(SourceId, String, Option<Project>)>,
+    /// A downloaded native bundle waiting for the same one-time trust notice.
+    local_native_notice: Option<PathBuf>,
+    /// Local files waiting for the current install or native trust notice.
+    local_mod_queue: VecDeque<PathBuf>,
     /// The selected instance's native build state, and the `native_status::fingerprint` it was
     /// read for: read again only when that changes.
     /// With it, the mods turned on that pin the commit an older build compiled
@@ -197,6 +202,8 @@ impl Mods {
             busy: None,
             message: None,
             native_notice: None,
+            local_native_notice: None,
+            local_mod_queue: VecDeque::new(),
             native_state: Default::default(),
             native_files: Default::default(),
             updates: HashMap::new(),
@@ -505,7 +512,7 @@ impl Launcher {
             .mods
             .installed
             .iter()
-            .any(|e| e.source == SourceId::Horizon)
+            .any(|e| e.source == SourceId::Horizon && e.checksum != "LOCAL")
         {
             return;
         }
@@ -647,6 +654,11 @@ impl Launcher {
         std::thread::spawn(move || {
             let mut found = HashMap::new();
             for e in entries {
+                // Locally imported mods aren't registry releases, even when their id
+                // happens to match a project published in Horizon's registry.
+                if e.checksum == "LOCAL" {
+                    continue;
+                }
                 let Some(source) = browser::source(e.source) else {
                     continue;
                 };
@@ -887,6 +899,82 @@ impl Launcher {
         });
     }
 
+    /// Installs a downloaded mod file after validating it on a background thread.
+    pub(super) fn mods_install_local_file(&mut self, file: PathBuf, cx: &mut Context<Self>) {
+        if self.mods.kind != PackKind::Mod {
+            self.mods_set_kind(PackKind::Mod);
+        }
+        self.go(Page::Mods);
+        self.mods_load();
+        if self.mods.busy.is_some() || self.mods.local_native_notice.is_some() {
+            self.mods.local_mod_queue.push_back(file);
+            self.mods.message = Some(Ok(tr("Importing…").to_owned()));
+            cx.notify();
+            return;
+        }
+        let native = match import::local_mod_has_native_code(&file) {
+            Ok(native) => native,
+            Err(error) => {
+                self.mods.message = Some(Err(error));
+                if let Some(next) = self.mods.local_mod_queue.pop_front() {
+                    self.mods_install_local_file(next, cx);
+                }
+                cx.notify();
+                return;
+            }
+        };
+        if native && !self.settings.native_mods_noticed {
+            self.mods.local_native_notice = Some(file);
+            self.content_scroll
+                .handle
+                .set_offset(gpui::point(px(0.), px(0.)));
+            return;
+        }
+        self.mods.message = None;
+        let home = self.mods.home();
+        let home_for_refresh = home.clone();
+        let java_instance = self.mods.java.is_some();
+        let java_has_loader = self
+            .mods
+            .java
+            .as_ref()
+            .is_some_and(|target| target.loader.is_some());
+        let name = file
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        self.mods.busy = Some((
+            name,
+            tr("Installing local mod…").to_owned(),
+            0.,
+        ));
+        let task = cx.background_executor().spawn(async move {
+            import::install_local_mod(&home, &file, java_instance, java_has_loader)
+        });
+        cx.spawn(async move |this, cx| {
+            let result = task.await;
+            let _ = this.update(cx, |this, cx| {
+                this.mods.busy = None;
+                this.mods.message = Some(result.clone());
+                if let Ok(message) = result {
+                    crate::glass_toast::say(message);
+                    if this.mods.home() == home_for_refresh {
+                        this.instance_mods_changed();
+                        this.mods.native_state.borrow_mut().take();
+                        this.mods.native_files.borrow_mut().take();
+                        this.mods.installed = installed::Installed::load(&home_for_refresh).entries;
+                        this.mods.installed_list.reset();
+                    }
+                }
+                if let Some(next) = this.mods.local_mod_queue.pop_front() {
+                    this.mods_install_local_file(next, cx);
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
     pub(super) fn mods_field(&mut self, cx: &mut Context<Self>) -> Stateful<Div> {
         let t = self.theme;
         let m = &self.mods;
@@ -902,7 +990,8 @@ impl Launcher {
             .flex()
             .items_center()
             .gap(px(10.))
-            .w(px(320.))
+            .w_full()
+            .min_w_0()
             .h(px(theme::FIELD + 4.))
             .px(px(12.))
             .overflow_hidden()
@@ -1081,7 +1170,9 @@ impl Launcher {
                     cx.notify();
                 });
             }
-        });
+        })
+        .flex_wrap()
+        .min_w_0();
         let everything = self.mods.everything;
         let toggle = div()
             .id("mods-everything")
@@ -1127,7 +1218,17 @@ impl Launcher {
             )
             .children(source_note)
             .child(filters)
-            .children(self.mods_target_line(cx));
+            .children(self.mods_target_line(cx))
+            .when(self.mods.kind == PackKind::Mod, |d| {
+                d.child(
+                    div().flex().flex_wrap().child(
+                        button("mods-install-local", "Install from file", Kind::Secondary, &t)
+                            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                                this.choose_local_mod_file(cx);
+                            })),
+                    ),
+                )
+            });
         // The kinds are inventory tabs on the panel that holds the open one.
         let body = blocks::panel(&t).flex().flex_col().gap(px(24.)).p(px(20.));
         let page = |body: Div| {
@@ -1227,7 +1328,9 @@ impl Launcher {
     /// The one-time notice before the first native mod is installed: native mods aren't
     /// sandboxed, and what the build takes. Its button installs the mod.
     fn native_notice(&self, cx: &mut Context<Self>) -> Option<Div> {
-        self.mods.native_notice.as_ref()?;
+        if self.mods.native_notice.is_none() && self.mods.local_native_notice.is_none() {
+            return None;
+        }
         let t = self.theme;
         Some(
             plate(&t)
@@ -1247,7 +1350,9 @@ impl Launcher {
                                 cx.listener(|this, _: &ClickEvent, _, cx| {
                                     this.settings.native_mods_noticed = true;
                                     this.save_settings();
-                                    if let Some((source, id, known)) =
+                                    if let Some(file) = this.mods.local_native_notice.take() {
+                                        this.mods_install_local_file(file, cx);
+                                    } else if let Some((source, id, known)) =
                                         this.mods.native_notice.take()
                                     {
                                         this.mods_install(source, id, known);
@@ -1260,6 +1365,10 @@ impl Launcher {
                             button("native-notice-cancel", "Cancel", Kind::Secondary, &t).on_click(
                                 cx.listener(|this, _: &ClickEvent, _, cx| {
                                     this.mods.native_notice = None;
+                                    this.mods.local_native_notice = None;
+                                    if let Some(next) = this.mods.local_mod_queue.pop_front() {
+                                        this.mods_install_local_file(next, cx);
+                                    }
                                     cx.notify();
                                 }),
                             ),

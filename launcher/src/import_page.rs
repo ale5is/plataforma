@@ -1,7 +1,8 @@
 //! Files dropped anywhere on the window (`horizon_launcher::import`): a shared instance becomes
 //! a new instance, a Java modpack goes to the Modpacks import, a resource or shader pack into
-//! the selected instance, a game build (a `horizon-client` program, or an archive or an Actions
-//! artifact holding one) installed as its own version. The Packs section and the world rows take
+//! the selected instance, local `.jar`, `.hmod` and `.hnmod` mods, or a game build (a
+//! `horizon-client` program or an archive or an Actions artifact holding one). The Packs section
+//! and the world rows take
 //! their own drops first.
 use super::*;
 use gpui::ExternalPaths;
@@ -23,6 +24,29 @@ impl Importing {
 }
 
 impl Launcher {
+    /// Opens a file picker for a downloaded Java jar or Horizon native mod bundle.
+    pub(super) fn choose_local_mod_file(&mut self, cx: &mut Context<Self>) {
+        let paths = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some(tr("Install mod").into()),
+        });
+        cx.spawn(async move |this, cx| {
+            let Ok(Ok(Some(mut paths))) = paths.await else {
+                return;
+            };
+            let Some(path) = paths.pop() else {
+                return;
+            };
+            let _ = this.update(cx, |this, cx| {
+                this.mods_install_local_file(path, cx);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
     pub(super) fn import_dropped(&mut self, files: Vec<PathBuf>, cx: &mut Context<Self>) {
         for file in files {
             let name = file
@@ -32,6 +56,7 @@ impl Launcher {
             match import::what(&file) {
                 Err(e) => self.importing.note = Some(Err(e)),
                 Ok(Dropped::Instance) => self.import_instance(file, cx),
+                Ok(Dropped::ModFile) => self.mods_install_local_file(file, cx),
                 // The same import the Versions page's Import button starts. It
                 // reports through `Msg::Imported`, which the Versions page
                 // already shows, so the note here only says it began -- and
@@ -133,8 +158,9 @@ impl Launcher {
             div()
                 .absolute()
                 .bottom(px(24.))
+                .left(px(24.))
                 .right(px(24.))
-                .w(px(440.))
+                .max_w(px(440.))
                 .child(
                     plate(&t)
                         .w_full()

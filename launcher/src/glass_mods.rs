@@ -64,7 +64,7 @@ impl Launcher {
         .pt_0()
         .mb_0();
         let open = self.mods.kind;
-        let mut tabs = div().flex().flex_none().items_center().gap(px(4.));
+        let mut tabs = div().flex().flex_wrap().justify_end().min_w_0().items_center().gap(px(4.));
         for (kind, label, _) in KINDS {
             tabs = tabs.child(
                 small_tab(
@@ -81,12 +81,13 @@ impl Launcher {
         }
         let header = div()
             .flex()
-            .items_end()
+            .flex_wrap()
+            .items_start()
             .justify_between()
             .gap(px(20.))
             .pt(px(40. - crate::glass::CONTENT_INSET))
             .mb(px(28.))
-            .child(head.min_w_0())
+            .child(head.min_w_0().flex_1())
             .child(tabs);
 
         // Installation can pause for consent in either view. Keep the notice before
@@ -143,7 +144,17 @@ impl Launcher {
                 d.child(self.glass_source_switch(cx))
             })
             .child(self.mods_filters(cx))
-            .children(self.mods_target_line(cx));
+            .children(self.mods_target_line(cx))
+            .when(self.mods.kind == PackKind::Mod, |d| {
+                d.child(
+                    div().flex().flex_wrap().child(
+                        button("mods-install-local", "Install from file", Kind::Secondary, &t)
+                            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                                this.choose_local_mod_file(cx);
+                            })),
+                    ),
+                )
+            });
         // The search, and the sort on its right.
         let search = div()
             .m(px(4.))
@@ -166,13 +177,16 @@ impl Launcher {
         let detail = self.glass_mod_detail(&instance, cx).map(|d| {
             let down = self.mods_sticky.offset(&self.content_scroll.handle);
             d.flex_none()
-                .w(px(DETAIL))
+                .w_full()
+                .min_w_0()
+                .max_w(px(DETAIL))
                 .top(px(down))
                 .child(self.mods_sticky.panel())
         });
         let cards = div()
             .relative()
             .flex()
+            .flex_wrap()
             .items_start()
             .gap(px(10.))
             .child(self.mods_sticky.row(&self.content_scroll.handle))

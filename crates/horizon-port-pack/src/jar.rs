@@ -1,5 +1,5 @@
 //! What a mod jar holds, read without decompiling: its metadata
-//! (`neoforge.mods.toml`, `mods.toml`, `fabric.mod.json`, `mcmod.info`) and a
+//! (`neoforge.mods.toml`, `mods.toml`, `fabric.mod.json`, `quilt.mod.json`, `mcmod.info`) and a
 //! census of its data, assets and classes. Legacy metadata contributes identity
 //! only; license and dependency fields are not interpreted.
 use serde::{Deserialize, Serialize};
@@ -32,7 +32,14 @@ pub struct Census {
     pub mixin_configs: usize,
 }
 
-const NOT_MODS: [&str; 5] = ["minecraft", "neoforge", "forge", "fabricloader", "java"];
+const NOT_MODS: [&str; 6] = [
+    "minecraft",
+    "neoforge",
+    "forge",
+    "fabricloader",
+    "quilt_loader",
+    "java",
+];
 
 pub fn read(path: &Path) -> Result<JarInfo, String> {
     let file = fs::File::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
@@ -50,6 +57,8 @@ pub fn read(path: &Path) -> Result<JarInfo, String> {
         metadata(&tomls)?
     } else if let Some(t) = text(&mut zip, "fabric.mod.json") {
         fabric(&t)?
+    } else if let Some(t) = text(&mut zip, "quilt.mod.json") {
+        quilt(&t)?
     } else if let Some(t) = text(&mut zip, "mcmod.info") {
         mcmod_info(&t)?
     } else {
@@ -224,6 +233,40 @@ pub fn fabric(text: &str) -> Result<JarInfo, String> {
     })
 }
 
+/// Read Quilt Loader metadata, including the mod id and required mod dependencies.
+pub fn quilt(text: &str) -> Result<JarInfo, String> {
+    let value: serde_json::Value =
+        serde_json::from_str(text).map_err(|e| format!("quilt.mod.json: {e}"))?;
+    let loader = &value["quilt_loader"];
+    let string = |value: &serde_json::Value| value.as_str().unwrap_or("").to_owned();
+    let license = match &loader["metadata"]["license"] {
+        serde_json::Value::Array(items) => items
+            .iter()
+            .filter_map(serde_json::Value::as_str)
+            .collect::<Vec<_>>()
+            .join(" OR "),
+        value => string(value),
+    };
+    let depends = loader["depends"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        // Quilt marks optional dependencies explicitly; don't report them as required.
+        .filter(|dependency| dependency["optional"].as_bool() != Some(true))
+        .filter_map(|dependency| dependency["id"].as_str())
+        .filter(|id| !NOT_MODS.contains(id))
+        .map(str::to_owned)
+        .collect();
+    Ok(JarInfo {
+        mod_id: string(&loader["id"]),
+        name: string(&loader["metadata"]["name"]),
+        version: string(&loader["version"]),
+        license,
+        depends,
+        census: Census::default(),
+    })
+}
+
 /// Read the first mod's identity from legacy Forge metadata.
 /// License and dependency fields remain unknown.
 fn mcmod_info(text: &str) -> Result<JarInfo, String> {
@@ -388,6 +431,39 @@ mandatory = true
             ("ruby", "Ruby", "MIT")
         );
         assert!(metadata(&[template.to_owned()]).is_err());
+    }
+
+    #[test]
+    fn reads_quilt_metadata() {
+        let jar = synthetic_jar(
+            "quilt-example",
+            &[(
+                "quilt.mod.json",
+                r#"{
+                    "schema_version": 1,
+                    "quilt_loader": {
+                        "id": "quilt_example",
+                        "version": "1.2.3",
+                        "metadata": {"name": "Quilt Example", "license": ["MIT", "Apache-2.0"]},
+                        "depends": [
+                            {"id": "quilt_loader", "versions": ">=0.20.0"},
+                            {"id": "minecraft", "versions": "1.21.1"},
+                            {"id": "qsl", "versions": "*"},
+                            {"id": "optional_lib", "versions": "*", "optional": true}
+                        ]
+                    }
+                }"#,
+            )],
+        );
+
+        let info = read(&jar.0).unwrap();
+
+        assert_eq!(
+            (info.mod_id.as_str(), info.name.as_str(), info.version.as_str()),
+            ("quilt_example", "Quilt Example", "1.2.3")
+        );
+        assert_eq!(info.license, "MIT OR Apache-2.0");
+        assert_eq!(info.depends, ["qsl"]);
     }
 
     #[test]
