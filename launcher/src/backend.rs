@@ -776,12 +776,31 @@ fn game_releases_with(
             }
         }
     }
-    for r in &mut out {
-        if horizon_release_sign::is_nightly(&r.tag) {
-            let version = crate::nightly::version_of(r);
-            let tag = std::mem::replace(&mut r.tag, version);
-            r.prerelease = tag != horizon_release_sign::NIGHTLY;
-            r.nightly = Some(tag);
+    // A Nightly is installable only when its own-version signature is published.
+    // Older Nightlies without SHA256SUMS.v2.sig cannot pass nightly_digest and must not
+    // be offered as installable versions.
+    let unsigned: Vec<&str> = list
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|release| {
+            !release["assets"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .any(|asset| {
+                    asset["name"].as_str() == Some(horizon_release_sign::SIGNATURE_V2)
+                })
+        })
+        .filter_map(|release| release["tag_name"].as_str())
+        .collect();
+    for release in &mut out {
+        if horizon_release_sign::is_nightly(&release.tag) {
+            let version = crate::nightly::version_of(release);
+            let tag = std::mem::replace(&mut release.tag, version);
+            release.prerelease = tag != horizon_release_sign::NIGHTLY
+                || unsigned.contains(&tag.as_str());
+            release.nightly = Some(tag);
         }
     }
     // Two Nightlies of one day: the current one first (the dated one is the day's earlier build).
