@@ -43,3 +43,24 @@ La workflow ahora es manual y bloquea por defecto la creación del paquete mixto
 2. Comparar los cambios upstream desde esa base hasta `nightly-2026-11-22`, priorizando workspace, cliente, renderizador, hooks/mod runtime y recursos.
 3. Portar los cambios compatibles por grupos pequeños, preservando los cambios PavoHorizon.
 4. Ejecutar pruebas y compilación Windows x64; después validar el arranque y la carga de un mundo.
+
+
+## Primer port selectivo de rendimiento: D3D12 (Windows)
+
+Se portó de forma aislada el arreglo upstream de Horizon commit `f3710195` (22/11, `bug(rendering): DX12 texture uploads stop leaking intermediate buffers`), sin sustituir el cliente ni actualizar el workspace completo.
+
+Cambios aplicados:
+
+- `third_party/wgpu-hal/src/dx12/command.rs`: al reiniciar el encoder, se recuperan las asignaciones de los buffers intermedios de copias de textura mediante `DeviceAllocationContext::free_resource`, en lugar de descartar solo los recursos.
+- `crates/horizon-client-render/src/gfx/upload.rs`: la reserva del offset de staging para copias buffer-a-textura usa alineación de colocación de 512 bytes, manteniendo el padding de filas de wgpu por separado.
+- `Cargo.toml` y `THIRD_PARTY_NOTICES.md`: se documenta el arreglo en el wgpu-hal vendorizado.
+
+**Por qué se eligió primero:** es una corrección localizada en la ruta DX12 y en el código de subida de texturas, no requiere incorporar los nuevos crates de gameplay/mod runtime de la Nightly. Es pertinente para Windows y puede evitar crecimiento de memoria por asignaciones intermedias que no se liberaban correctamente.
+
+**Límites de verificación:** el cambio está portado en el código, pero todavía no se ha ejecutado `cargo check`, la compilación Windows x64, pruebas gráficas ni una sesión de juego en el equipo Ryzen 5 5600G. No se atribuye una mejora de FPS ni una reducción medida de RAM a PavoHorizon hasta realizar benchmarks antes/después. El commit upstream describe la corrección; no es una medición de esta rama.
+
+## Siguiente orden de integración
+
+1. Compilar el workspace y verificar que el cambio DX12 integra con la versión local de wgpu-hal.
+2. Añadir pruebas de regresión o validar el comportamiento de liberación de recursos en D3D12.
+3. Portar después mejoras de HUD y renderizado por separado, midiendo cada grupo y sin mezclar todavía la reestructuración completa de gameplay/mod runtime.
