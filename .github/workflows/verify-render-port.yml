@@ -1,0 +1,42 @@
+name: Verify PavoHorizon render port (Windows)
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - port/horizon-nightly-2026-11-22
+    paths:
+      - "crates/horizon-client-render/**"
+      - "crates/horizon-client/**"
+      - "third_party/wgpu-hal/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - ".github/workflows/verify-render-port.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pavohorizon-render-port-windows
+  cancel-in-progress: true
+
+jobs:
+  check-windows-dx12:
+    runs-on: windows-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install stable Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: pavohorizon-render-port-windows
+
+      - name: Check Windows x64 game client and DX12 renderer
+        run: cargo check --locked -p horizon-client --bin horizon-client
+
+      - name: Run renderer library tests
+        run: cargo test --locked -p horizon-client-render --lib
