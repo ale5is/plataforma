@@ -59,6 +59,15 @@ Cambios aplicados:
 
 **Límites de verificación:** el cambio está portado en el código, pero todavía no se ha ejecutado `cargo check`, la compilación Windows x64, pruebas gráficas ni una sesión de juego en el equipo Ryzen 5 5600G. No se atribuye una mejora de FPS ni una reducción medida de RAM a PavoHorizon hasta realizar benchmarks antes/después. El commit upstream describe la corrección; no es una medición de esta rama.
 
+
+## Optimización selectiva de consultas de oclusión
+
+Se portó de forma acotada una parte del commit upstream `cb213235` (`perf(render): contiguous ColumnSlab and zero-alloc scratch in cave occlusion graph`): `Graph::contains` consulta ahora el bitset compacto `bits` mediante `is_reached`, en vez de leer el byte correspondiente en `directions`. El bitset ya se mantiene sincronizado por `set_reached`; no se cambió el algoritmo de recorrido ni el almacenamiento de columnas.
+
+Se dejó fuera deliberadamente la reestructuración completa de `Columns`/ `ColumnSlab`, la cuadrícula toroidal y los buffers de búsqueda reutilizables. Esa parte modifica muchas rutas de inserción, eliminación, colisiones y búsqueda, y requiere portar sus pruebas diferenciales e invariantes como un bloque independiente.
+
+**Verificación pendiente:** el cambio está guardado en esta rama, pero aún requiere `cargo test --locked -p horizon-client-render --lib` y `cargo check --locked -p horizon-client --bin horizon-client` en Windows antes de considerarse validado. No se atribuye una mejora medida de FPS a PavoHorizon.
+
 ## Siguiente orden de integración
 
 1. Ejecutar **Actions → Verify PavoHorizon render port (Windows)**. La workflow nueva comprueba el cliente Windows x64 con `cargo check` y ejecuta los tests de `horizon-client-render`.
