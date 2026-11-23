@@ -33,6 +33,11 @@ jobs:
       short: ${{ steps.info.outputs.short }}
       upstream_name: ${{ steps.info.outputs.upstream_name }}
     steps:
+      - name: Require explicit acknowledgement of the unverified mixed package
+        if: ${{ inputs.allow_unverified_mixed_client != true }}
+        shell: pwsh
+        run: |
+          throw "Blocked: this fork's client source has not been ported to the selected upstream release. Set allow_unverified_mixed_client=true only for diagnostic experiments."
       - id: info
         env:
           GH_TOKEN: ${{ github.token }}
@@ -43,8 +48,14 @@ jobs:
           mkdir upstream
           gh release download "$UPSTREAM" -R horizon-rust/horizon -D upstream -p horizon-windows-x64.zip
           {
-            echo "date=$(date -u +%F)"
-            echo "short=${GITHUB_SHA:0:7}"
+            date_part="${UPSTREAM#nightly-}"
+            if [[ ! "$date_part" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]; then
+              echo "Unsupported Nightly tag format: $UPSTREAM" >&2
+              exit 1
+            fi
+            upstream_sha=$(gh api "repos/horizon-rust/horizon/commits/$UPSTREAM" --jq .sha)
+            echo "date=$date_part"
+            echo "short=${upstream_sha:0:7}"
             echo "upstream_name=$name"
           } >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
@@ -62,11 +73,6 @@ jobs:
       HORIZON_NIGHTLY: ${{ needs.upstream.outputs.date }} ${{ needs.upstream.outputs.short }}
       RUSTFLAGS: -C target-feature=+crt-static
     steps:
-      - name: Require explicit acknowledgement of the unverified mixed package
-        if: ${{ inputs.allow_unverified_mixed_client != true }}
-        shell: pwsh
-        run: |
-          throw "Blocked: this fork's client source has not been ported to the selected upstream release. Set allow_unverified_mixed_client=true only for diagnostic experiments."
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
