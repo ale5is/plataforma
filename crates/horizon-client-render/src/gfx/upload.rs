@@ -8,6 +8,10 @@ use std::num::NonZeroU64;
 /// Large enough for a tick of animated sprites at 16x16 with every mip level.
 const CHUNK: u64 = 1 << 20;
 
+/// D3D12 needs 512-byte placement alignment for buffer-to-texture copies.
+/// Keep the row pitch at wgpu's separate 256-byte copy-row alignment.
+const TEXTURE_COPY_OFFSET_ALIGNMENT: u64 = 512;
+
 pub struct Uploads {
     belt: wgpu::util::StagingBelt,
     chunk: u64,
@@ -56,7 +60,7 @@ impl Uploads {
         let Some(size) = NonZeroU64::new((padded * height as usize) as u64) else {
             return;
         };
-        let alignment = NonZeroU64::new(u64::from(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT))
+        let alignment = NonZeroU64::new(TEXTURE_COPY_OFFSET_ALIGNMENT)
             .expect("non-zero alignment");
         let slice = self.allocate(size, alignment);
         {
