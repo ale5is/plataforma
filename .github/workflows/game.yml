@@ -39,6 +39,7 @@ on:
       - "Cargo.toml"
       - "Cargo.lock"
       - "tools/ci/sign_release.sh"
+      - "crates/horizon-release-sign/release-keys.txt"
 
 permissions:
   contents: read
