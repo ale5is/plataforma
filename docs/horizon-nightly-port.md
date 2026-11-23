@@ -65,3 +65,8 @@ Cambios aplicados:
 2. Revisar cualquier fallo de compilación antes de portar otro bloque.
 3. Validar el comportamiento de liberación de recursos en D3D12 y comparar memoria/FPS antes y después en el mismo escenario.
 4. Portar después mejoras de HUD y renderizado por separado, midiendo cada grupo y sin mezclar todavía la reestructuración completa de gameplay/mod runtime.
+
+
+## Estado de CI observado
+
+La workflow `Verify PavoHorizon render port (Windows)` se activó en el commit `9e7e4f2`, pero el job terminó en `failure` aproximadamente cuatro segundos después de iniciarse y GitHub no expuso pasos ejecutados ni logs descargables desde la conexión disponible. Por eso el resultado **no permite concluir que el código haya fallado al compilar**; tampoco permite considerar la compilación aprobada. Hay que revisar la anotación del check en GitHub Actions para conocer la causa del fallo de ejecución y, cuando el runner esté disponible, repetir la validación.
