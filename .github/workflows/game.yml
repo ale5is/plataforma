@@ -35,9 +35,10 @@ jobs:
     steps:
       - name: Require explicit acknowledgement of the unverified mixed package
         if: ${{ inputs.allow_unverified_mixed_client != true }}
-        shell: pwsh
+        shell: bash
         run: |
-          throw "Blocked: this fork's client source has not been ported to the selected upstream release. Set allow_unverified_mixed_client=true only for diagnostic experiments."
+          echo "::error::Blocked: this fork's client source has not been ported to the selected upstream release. Set allow_unverified_mixed_client=true only for diagnostic experiments."
+          exit 1
       - id: info
         env:
           GH_TOKEN: ${{ github.token }}
