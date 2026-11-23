@@ -107,21 +107,31 @@ jobs:
           Expand-Archive -LiteralPath "upstream/horizon-windows-x64.zip" -DestinationPath $extract -Force
           $client = Get-ChildItem -LiteralPath $extract -Recurse -File -Filter "horizon-client.exe" | Select-Object -First 1
           if (-not $client) { throw "The upstream Windows archive does not contain horizon-client.exe" }
-          Copy-Item -LiteralPath "target/release/horizon-client.exe" -Destination $client.FullName -Force
+          $builtClient = (Resolve-Path "target/release/horizon-client.exe").Path
+          $bytes = [System.IO.File]::ReadAllBytes($builtClient)
+          $peOffset = [BitConverter]::ToInt32($bytes, 0x3c)
+          $machine = [BitConverter]::ToUInt16($bytes, $peOffset + 4)
+          if ($machine -ne 0x8664) { throw ("Expected Windows x64 client (PE 0x8664), got 0x{0:x4}" -f $machine) }
+          Copy-Item -LiteralPath $builtClient -Destination $client.FullName -Force
           $dist = Join-Path $env:GITHUB_WORKSPACE "dist"
           New-Item -ItemType Directory -Force $dist | Out-Null
           Push-Location $extract
           try {
-            & 7z a -tzip (Join-Path $dist "horizon-windows-x64.zip") ".\*"
+            & 7z a -tzip (Join-Path $dist "horizon-windows-x64.zip") ".\\*"
             if ($LASTEXITCODE -ne 0) { throw "7z failed with exit code $LASTEXITCODE" }
           } finally {
             Pop-Location
           }
-          Get-Item (Join-Path $dist "horizon-windows-x64.zip") | Format-List Name,Length
+          @(
+            "PavoHorizon client commit: $env:GITHUB_SHA"
+            "Horizon upstream release: $env:UPSTREAM"
+            "Target: Windows x64 (PE machine 0x8664)"
+          ) | Set-Content -LiteralPath (Join-Path $dist "PavoHorizon-BUILD.txt") -Encoding utf8
+          Get-ChildItem $dist | Select-Object Name,Length | Format-Table -AutoSize
       - uses: actions/upload-artifact@v4
         with:
           name: PavoHorizon-Windows-x64
-          path: dist/horizon-windows-x64.zip
+          path: dist/*
           if-no-files-found: error
           retention-days: 7
 
