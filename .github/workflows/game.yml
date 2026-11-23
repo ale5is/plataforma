@@ -1,0 +1,172 @@
+name: Build PavoHorizon from a Horizon Nightly
+
+on:
+  workflow_dispatch:
+    inputs:
+      upstream:
+        description: Horizon upstream release whose Windows files will be used
+        default: nightly-2026-11-22
+        required: true
+        type: string
+  push:
+    branches:
+      - port/horizon-nightly-2026-11-22
+    paths:
+      - ".github/workflows/game.yml"
+      - "crates/horizon-client/**"
+      - "crates/horizon-client-lib/**"
+      - "crates/horizon-client-core/**"
+      - "crates/horizon-client-input/**"
+      - "crates/horizon-client-render/**"
+      - "crates/horizon-protocol/**"
+      - "crates/horizon-core/**"
+      - "crates/horizon-assets/**"
+      - "crates/horizon-world/**"
+      - "crates/horizon-items/**"
+      - "crates/horizon-cosmetics/**"
+      - "crates/horizon-theme/**"
+      - "crates/horizon-shaders/**"
+      - "crates/horizon-shader-api/**"
+      - "crates/horizon-optifine/**"
+      - "crates/horizon-server-files/**"
+      - "crates/horizon-anticheat/**"
+      - "crates/horizon-chat-filter/**"
+      - "crates/horizon-friends/**"
+      - "crates/horizon-narrator/**"
+      - "crates/horizon-threads/**"
+      - "crates/horizon-hdr/**"
+      - "crates/horizon-mods/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "tools/ci/sign_release.sh"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pavohorizon-game-nightly
+  cancel-in-progress: false
+
+env:
+  UPSTREAM: ${{ inputs.upstream || 'nightly-2026-11-22' }}
+  HORIZON_TELEMETRY_URL: "off"
+
+jobs:
+  upstream:
+    runs-on: ubuntu-latest
+    outputs:
+      date: ${{ steps.info.outputs.date }}
+      short: ${{ steps.info.outputs.short }}
+      upstream_name: ${{ steps.info.outputs.upstream_name }}
+    steps:
+      - id: info
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          name=$(gh api "repos/horizon-rust/horizon/releases/tags/$UPSTREAM" --jq .name)
+          echo "Horizon source: $name"
+          mkdir upstream
+          gh release download "$UPSTREAM" -R horizon-rust/horizon -D upstream -p horizon-windows-x64.zip
+          {
+            echo "date=$(date -u +%F)"
+            echo "short=${GITHUB_SHA:0:7}"
+            echo "upstream_name=$name"
+          } >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: upstream-windows
+          path: upstream/horizon-windows-x64.zip
+          retention-days: 3
+
+  build-windows:
+    needs: upstream
+    runs-on: windows-latest
+    timeout-minutes: 180
+    env:
+      HORIZON_VERSION: nightly-${{ needs.upstream.outputs.date }}
+      HORIZON_NIGHTLY: ${{ needs.upstream.outputs.date }} ${{ needs.upstream.outputs.short }}
+      RUSTFLAGS: -C target-feature=+crt-static
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: pavohorizon-game-windows-x64
+      - name: Build PavoHorizon game client
+        shell: pwsh
+        run: cargo build --release --locked -p horizon-client --bin horizon-client
+      - uses: actions/download-artifact@v4
+        with:
+          name: upstream-windows
+          path: upstream
+      - name: Replace Horizon's Windows client with this fork's client
+        shell: pwsh
+        run: |
+          $extract = Join-Path $env:RUNNER_TEMP "horizon-upstream"
+          New-Item -ItemType Directory -Force $extract | Out-Null
+          Expand-Archive -LiteralPath "upstream/horizon-windows-x64.zip" -DestinationPath $extract -Force
+          $client = Get-ChildItem -LiteralPath $extract -Recurse -File -Filter "horizon-client.exe" | Select-Object -First 1
+          if (-not $client) { throw "The upstream Windows archive does not contain horizon-client.exe" }
+          Copy-Item -LiteralPath "target/release/horizon-client.exe" -Destination $client.FullName -Force
+          $dist = Join-Path $env:GITHUB_WORKSPACE "dist"
+          New-Item -ItemType Directory -Force $dist | Out-Null
+          Push-Location $extract
+          try {
+            & 7z a -tzip (Join-Path $dist "horizon-windows-x64.zip") ".\*"
+            if ($LASTEXITCODE -ne 0) { throw "7z failed with exit code $LASTEXITCODE" }
+          } finally {
+            Pop-Location
+          }
+          Get-Item (Join-Path $dist "horizon-windows-x64.zip") | Format-List Name,Length
+      - uses: actions/upload-artifact@v4
+        with:
+          name: game-windows-x64
+          path: dist/horizon-windows-x64.zip
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: [upstream, build-windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/download-artifact@v4
+        with:
+          name: game-windows-x64
+          path: dist
+      - name: Sign the Windows build for the Nightly channel and its exact version
+        env:
+          RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+          ALSO_FOR: nightly-${{ needs.upstream.outputs.date }}-${{ needs.upstream.outputs.short }}
+        run: |
+          set -euo pipefail
+          [[ -n "$RELEASE_SIGNING_KEY" ]] || {
+            echo "::error::Set the repository secret RELEASE_SIGNING_KEY before publishing."
+            exit 1
+          }
+          bash tools/ci/sign_release.sh nightly dist/horizon-windows-x64.zip
+      - name: Verify signatures as the launcher does
+        env:
+          DATE: ${{ needs.upstream.outputs.date }}
+          SHORT: ${{ needs.upstream.outputs.short }}
+        run: |
+          cargo run --locked --quiet -p horizon-release-sign -- verify --tag nightly dist
+          cargo run --locked --quiet -p horizon-release-sign -- verify --tag "nightly-${DATE}-${SHORT}" --signature SHA256SUMS.v2.sig dist
+      - name: Publish PavoHorizon's compatible Nightly
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DATE: ${{ needs.upstream.outputs.date }}
+          SHORT: ${{ needs.upstream.outputs.short }}
+          UPSTREAM_NAME: ${{ needs.upstream.outputs.upstream_name }}
+        run: |
+          set -euo pipefail
+          printf 'PavoHorizon game client (commit %s), built against %s.\nThis is the Windows x64 client for the PavoHorizon launcher.\n' "$SHORT" "$UPSTREAM_NAME" > notes.md
+          python3 tools/ci/nightly.py rotate
+          gh release create nightly --repo "$GITHUB_REPOSITORY" --prerelease --latest=false \
+            --target "$GITHUB_SHA" --title "Nightly $DATE · $SHORT" --notes-file notes.md \
+            "dist/horizon-windows-x64.zip#Windows x64 game build" \
+            dist/SHA256SUMS dist/SHA256SUMS.sig dist/SHA256SUMS.v2.sig
