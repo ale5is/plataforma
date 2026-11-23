@@ -8,36 +8,11 @@ on:
         default: nightly-2026-11-22
         required: true
         type: string
-  push:
-    branches:
-      - port/horizon-nightly-2026-11-22
-    paths:
-      - ".github/workflows/game.yml"
-      - "crates/horizon-client/**"
-      - "crates/horizon-client-lib/**"
-      - "crates/horizon-client-core/**"
-      - "crates/horizon-client-input/**"
-      - "crates/horizon-client-render/**"
-      - "crates/horizon-protocol/**"
-      - "crates/horizon-core/**"
-      - "crates/horizon-assets/**"
-      - "crates/horizon-world/**"
-      - "crates/horizon-items/**"
-      - "crates/horizon-cosmetics/**"
-      - "crates/horizon-theme/**"
-      - "crates/horizon-shaders/**"
-      - "crates/horizon-shader-api/**"
-      - "crates/horizon-optifine/**"
-      - "crates/horizon-server-files/**"
-      - "crates/horizon-anticheat/**"
-      - "crates/horizon-chat-filter/**"
-      - "crates/horizon-friends/**"
-      - "crates/horizon-narrator/**"
-      - "crates/horizon-threads/**"
-      - "crates/horizon-hdr/**"
-      - "crates/horizon-mods/**"
-      - "Cargo.toml"
-      - "Cargo.lock"
+      allow_unverified_mixed_client:
+        description: Allow an experimental package combining this fork's client with upstream assets
+        default: false
+        required: true
+        type: boolean
 
 permissions:
   contents: read
@@ -87,6 +62,11 @@ jobs:
       HORIZON_NIGHTLY: ${{ needs.upstream.outputs.date }} ${{ needs.upstream.outputs.short }}
       RUSTFLAGS: -C target-feature=+crt-static
     steps:
+      - name: Require explicit acknowledgement of the unverified mixed package
+        if: ${{ inputs.allow_unverified_mixed_client != true }}
+        shell: pwsh
+        run: |
+          throw "Blocked: this fork's client source has not been ported to the selected upstream release. Set allow_unverified_mixed_client=true only for diagnostic experiments."
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
