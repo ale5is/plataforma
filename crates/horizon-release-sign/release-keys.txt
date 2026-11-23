@@ -1,5 +1,4 @@
-# Public Ed25519 keys trusted for PavoHorizon game releases (docs/release-signing-pavo.md).
-# Legacy key below belongs to gerdaroot/Horizon-Offline-Launcher and is retained for old builds.
-# Append PavoHorizon's own public key here after generating it; keep its private key only in
-# this repository's Actions secret RELEASE_SIGNING_KEY.
+# The public keys Horizon Offline Launcher's releases are signed with (docs/security.md, "Signed updates"): one
+# base64 Ed25519 key per line. The launcher and horizon-server build these in and refuse a download no key here
+# signed. The private key exists only as the RELEASE_SIGNING_KEY secret of gerdaroot/Horizon-Offline-Launcher.
 uzGcg2Sc1fAl26IpR2jEnhbmRhXTaiTyO9eWc2cpK1E=
