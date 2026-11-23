@@ -23,3 +23,7 @@ En GitHub:
 5. Descargar el artefacto `PavoHorizon-Windows-x64`, que contiene `horizon-windows-x64.zip`.
 
 La compilación del cliente y el paquete resultante deben validarse en Windows antes de reemplazar una versión instalada. Esta workflow no publica una release ni cambia automáticamente la versión que el launcher ofrece.
+
+## Alcance de esta primera adaptación
+
+La compilación usa el código de cliente que ya existe en esta rama y lo coloca dentro del paquete de archivos upstream del 22/11. **No hace un merge automático de todos los cambios de código fuente de Horizon entre la base de este fork y el 22/11.** Si la API interna del cliente cambió en ese intervalo, la compilación o el arranque pueden fallar; por eso el artefacto debe pasar CI y una prueba real de inicio antes de considerarse compatible.
