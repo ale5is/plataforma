@@ -61,6 +61,7 @@ Cambios aplicados:
 
 ## Siguiente orden de integración
 
-1. Compilar el workspace y verificar que el cambio DX12 integra con la versión local de wgpu-hal.
-2. Añadir pruebas de regresión o validar el comportamiento de liberación de recursos en D3D12.
-3. Portar después mejoras de HUD y renderizado por separado, midiendo cada grupo y sin mezclar todavía la reestructuración completa de gameplay/mod runtime.
+1. Ejecutar **Actions → Verify PavoHorizon render port (Windows)**. La workflow nueva comprueba el cliente Windows x64 con `cargo check` y ejecuta los tests de `horizon-client-render`.
+2. Revisar cualquier fallo de compilación antes de portar otro bloque.
+3. Validar el comportamiento de liberación de recursos en D3D12 y comparar memoria/FPS antes y después en el mismo escenario.
+4. Portar después mejoras de HUD y renderizado por separado, midiendo cada grupo y sin mezclar todavía la reestructuración completa de gameplay/mod runtime.
