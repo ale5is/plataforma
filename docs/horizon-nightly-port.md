@@ -19,11 +19,27 @@ En GitHub:
 1. Abrir **Actions → Build PavoHorizon from a Horizon Nightly**.
 2. Elegir **Run workflow**.
 3. Dejar `upstream = nightly-2026-11-22`.
-4. Esperar a que terminen los jobs.
-5. Descargar el artefacto `PavoHorizon-Windows-x64`, que contiene `horizon-windows-x64.zip`.
+4. Mantener `allow_unverified_mixed_client = false` para el flujo normal.
 
-La compilación del cliente y el paquete resultante deben validarse en Windows antes de reemplazar una versión instalada. Esta workflow no publica una release ni cambia automáticamente la versión que el launcher ofrece.
+La workflow se detiene deliberadamente antes de descargar y compilar si no se confirma el modo experimental. Si se activa `allow_unverified_mixed_client = true`, se permite construir un paquete de diagnóstico no verificado; no debe instalarse como actualización normal.
 
-## Alcance de esta primera adaptación
+La workflow no publica una release ni cambia automáticamente la versión que el launcher ofrece.
 
-La compilación usa el código de cliente que ya existe en esta rama y lo coloca dentro del paquete de archivos upstream del 22/11. **No hace un merge automático de todos los cambios de código fuente de Horizon entre la base de este fork y el 22/11.** Si la API interna del cliente cambió en ese intervalo, la compilación o el arranque pueden fallar; por eso el artefacto debe pasar CI y una prueba real de inicio antes de considerarse compatible.
+## Auditoría de compatibilidad del 22/11
+
+Se compararon los manifiestos del workspace y del paquete `horizon-client` de esta rama con los de `horizon-rust/horizon` en `nightly-2026-11-22`. No son la misma base de código:
+
+- El workspace upstream declara Rust `1.95`; esta rama declara `1.85` en el workspace y `1.90` en `horizon-client`.
+- El cliente upstream depende de crates que no están en el workspace de esta rama, entre ellos `horizon-game-discovery`, `horizon-hooks`, `horizon-mod-runtime`, `horizon-mod-vocab`, `horizon-gameplay`, `horizon-client-gameplay`, `horizon-engine-slots` y `horizon-java-properties`.
+- Esta rama conserva una arquitectura anterior con `horizon-mods` y otras dependencias propias.
+
+Por lo tanto, **reemplazar solamente `horizon-client.exe` no equivale a portar la Nightly 22/11**. El binario de esta rama podría no compartir los contratos internos, recursos o expectativas del paquete upstream. El resultado no se considera compatible hasta integrar los cambios necesarios del cliente y sus crates, compilar en Windows x64 y probar el inicio real.
+
+La workflow ahora es manual y bloquea por defecto la creación del paquete mixto. También registra la fecha y el SHA corto de la release upstream seleccionada, en vez de confundirlos con la fecha y el commit de esta rama.
+
+## Próxima fase del port
+
+1. Identificar el commit base exacto de esta rama respecto de Horizon.
+2. Comparar los cambios upstream desde esa base hasta `nightly-2026-11-22`, priorizando workspace, cliente, renderizador, hooks/mod runtime y recursos.
+3. Portar los cambios compatibles por grupos pequeños, preservando los cambios PavoHorizon.
+4. Ejecutar pruebas y compilación Windows x64; después validar el arranque y la carga de un mundo.
