@@ -5906,7 +5906,12 @@ mod tests {
     #[test]
     fn every_launcher_updates_to_the_current_nightly() {
         let asset = ASSET.unwrap_or("horizon-linux-x86_64.tar.gz");
-        let build = |url: &str| serde_json::json!([{"name": asset, "browser_download_url": url, "size": 1}]);
+        let build = |url: &str| {
+            serde_json::json!([
+                {"name": asset, "browser_download_url": url, "size": 1},
+                {"name": horizon_release_sign::SIGNATURE_V2, "browser_download_url": "s", "size": 1},
+            ])
+        };
         let list = serde_json::json!([
             {"tag_name": "nightly", "name": "Nightly 2026-10-28 · 9b772b2", "prerelease": true,
              "published_at": "2026-10-28T09:58:01Z", "assets": build("n")},
@@ -5953,6 +5958,30 @@ mod tests {
         assert!(compare_versions("nightly-2026-10-27-7954902", "v0.2.95").is_gt());
         assert!(
             compare_versions("nightly-2026-10-28-9b772b2", "nightly-2026-10-27-7954902").is_gt()
+        );
+    }
+
+    /// A Nightly without the signature for its own version remains visible but is not installable
+    /// as an automatic update.
+    #[test]
+    fn a_nightly_without_its_own_signature_is_never_offered() {
+        let asset = ASSET.unwrap_or("horizon-linux-x86_64.tar.gz");
+        let list = serde_json::json!([
+            {"tag_name": "nightly", "name": "Nightly 2026-11-01 · 6f3d7b2", "prerelease": true,
+             "published_at": "2026-11-01T23:24:04Z",
+             "assets": [{"name": asset, "browser_download_url": "n", "size": 1},
+                        {"name": "SHA256SUMS.sig", "browser_download_url": "s", "size": 1}]},
+            {"tag_name": "v0.2.97.1", "published_at": "2026-10-31T12:07:16Z",
+             "assets": [{"name": asset, "browser_download_url": "r", "size": 1}]},
+        ]);
+        let releases = game_releases(&list);
+        let nightly = &releases[0];
+        assert_eq!(nightly.nightly.as_deref(), Some("nightly"));
+        assert!(nightly.prerelease, "listed, never an update");
+        let installed = ["v0.2.97.1".to_string()];
+        assert_eq!(
+            horizon_update(&installable_updates(&releases), &installed).map(|r| r.tag),
+            None
         );
     }
 
