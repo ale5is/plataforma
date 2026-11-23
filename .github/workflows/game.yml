@@ -38,8 +38,6 @@ on:
       - "crates/horizon-mods/**"
       - "Cargo.toml"
       - "Cargo.lock"
-      - "tools/ci/sign_release.sh"
-      - "crates/horizon-release-sign/release-keys.txt"
 
 permissions:
   contents: read
@@ -122,52 +120,8 @@ jobs:
           Get-Item (Join-Path $dist "horizon-windows-x64.zip") | Format-List Name,Length
       - uses: actions/upload-artifact@v4
         with:
-          name: game-windows-x64
+          name: PavoHorizon-Windows-x64
           path: dist/horizon-windows-x64.zip
           if-no-files-found: error
           retention-days: 7
 
-  publish:
-    needs: [upstream, build-windows]
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: actions/download-artifact@v4
-        with:
-          name: game-windows-x64
-          path: dist
-      - name: Sign the Windows build for the Nightly channel and its exact version
-        env:
-          RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
-          ALSO_FOR: nightly-${{ needs.upstream.outputs.date }}-${{ needs.upstream.outputs.short }}
-        run: |
-          set -euo pipefail
-          [[ -n "$RELEASE_SIGNING_KEY" ]] || {
-            echo "::error::Set the repository secret RELEASE_SIGNING_KEY before publishing."
-            exit 1
-          }
-          bash tools/ci/sign_release.sh nightly dist/horizon-windows-x64.zip
-      - name: Verify signatures as the launcher does
-        env:
-          DATE: ${{ needs.upstream.outputs.date }}
-          SHORT: ${{ needs.upstream.outputs.short }}
-        run: |
-          cargo run --locked --quiet -p horizon-release-sign -- verify --tag nightly dist
-          cargo run --locked --quiet -p horizon-release-sign -- verify --tag "nightly-${DATE}-${SHORT}" --signature SHA256SUMS.v2.sig dist
-      - name: Publish PavoHorizon's compatible Nightly
-        env:
-          GH_TOKEN: ${{ github.token }}
-          DATE: ${{ needs.upstream.outputs.date }}
-          SHORT: ${{ needs.upstream.outputs.short }}
-          UPSTREAM_NAME: ${{ needs.upstream.outputs.upstream_name }}
-        run: |
-          set -euo pipefail
-          printf 'PavoHorizon game client (commit %s), built against %s.\nThis is the Windows x64 client for the PavoHorizon launcher.\n' "$SHORT" "$UPSTREAM_NAME" > notes.md
-          python3 tools/ci/nightly.py rotate
-          gh release create nightly --repo "$GITHUB_REPOSITORY" --prerelease --latest=false \
-            --target "$GITHUB_SHA" --title "Nightly $DATE · $SHORT" --notes-file notes.md \
-            "dist/horizon-windows-x64.zip#Windows x64 game build" \
-            dist/SHA256SUMS dist/SHA256SUMS.sig dist/SHA256SUMS.v2.sig
