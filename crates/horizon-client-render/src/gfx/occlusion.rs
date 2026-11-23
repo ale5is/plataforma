@@ -167,9 +167,17 @@ impl Graph {
             self.from.2 + column / side - self.radius,
         )
     }
+    /// Reads the reached state from the compact bitset kept in lockstep
+    /// with `directions` by `set_reached`. This is denser and more cache-friendly
+    /// for visibility queries than loading one byte per cell.
+    #[inline(always)]
+    fn is_reached(&self, i: usize) -> bool {
+        (self.bits[i >> 5] >> (i & 31)) & 1 != 0
+    }
+
     fn contains(&self, key: SectionKey) -> bool {
         if let Some(i) = self.index(key) {
-            self.directions[i] & REACHED != 0
+            self.is_reached(i)
         } else if (0..=self.sections).contains(&key.1)
             && key.1 >= self.y0 + self.height
             && (key.0 - self.from.0).abs() <= self.radius
