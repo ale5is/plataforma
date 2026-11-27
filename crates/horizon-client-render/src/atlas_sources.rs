@@ -240,7 +240,14 @@ pub fn texture_path(root: &Path, texture: &str, directory: &str) -> PathBuf {
     }
     let (namespace, path) = texture.split_once(':').unwrap_or(("minecraft", texture));
     let rel = format!("assets/{namespace}/{directory}/{path}.png");
-    root.join(if horizon_optifine::paths::valid(&rel) {
+    let valid_id = !namespace.is_empty()
+        && !path.is_empty()
+        && !path.starts_with('/')
+        && !path.ends_with('/')
+        && path
+            .split('/')
+            .all(|part| !part.is_empty() && part != "." && part != "..");
+    root.join(if valid_id && horizon_optifine::paths::valid(&rel) {
         &rel
     } else {
         NOWHERE
@@ -446,6 +453,23 @@ mod tests {
         t.sort();
         t
     }
+    #[test]
+    fn empty_texture_paths_never_resolve_to_a_directory() {
+        let root = Path::new("resource-pack");
+        for id in ["minecraft:block/", "minecraft:", "minecraft:/stone", "minecraft:block/../item"] {
+            let path = texture_path(root, id, "textures");
+            assert!(
+                path.to_string_lossy().contains('\0'),
+                "{id} unexpectedly resolved to {}",
+                path.display()
+            );
+        }
+        assert_eq!(
+            texture_path(root, "minecraft:block/stone", "textures"),
+            root.join("assets/minecraft/textures/block/stone.png")
+        );
+    }
+
     #[test]
     fn texture_listing_skips_png_files_without_a_resource_name() {
         let root = std::env::temp_dir().join(format!(
