@@ -186,6 +186,7 @@ pub fn list_textures(root: &Path) -> Vec<String> {
                 files
                     .iter()
                     .filter_map(|file| file.strip_suffix(".png"))
+                    .filter(|rel| !rel.is_empty() && !rel.starts_with('/') && !rel.ends_with('/'))
                     .map(|rel| format!("{namespace}:{rel}")),
             );
             continue;
@@ -210,7 +211,13 @@ pub fn list_textures(root: &Path) -> Vec<String> {
                     && let Ok(rel) = p.strip_prefix(&base)
                 {
                     let rel = rel.with_extension("").to_string_lossy().replace('\\', "/");
-                    out.push(format!("{namespace}:{rel}"));
+                    if !rel.is_empty()
+                        && !rel.starts_with('/')
+                        && !rel.ends_with('/')
+                        && rel.split('/').all(|part| !part.is_empty() && part != "." && part != "..")
+                    {
+                        out.push(format!("{namespace}:{rel}"));
+                    }
                 }
             }
         }
@@ -439,6 +446,23 @@ mod tests {
         t.sort();
         t
     }
+    #[test]
+    fn texture_listing_skips_png_files_without_a_resource_name() {
+        let root = std::env::temp_dir().join(format!(
+            "horizon-empty-texture-name-{}",
+            std::process::id()
+        ));
+        let directory = root.join("assets/minecraft/textures/block");
+        fs::create_dir_all(&directory).unwrap();
+        fs::write(directory.join(".png"), b"not decoded by the listing").unwrap();
+        fs::write(directory.join("stone.png"), b"not decoded by the listing").unwrap();
+
+        let listed = list_textures(&root);
+        fs::remove_dir_all(&root).unwrap();
+
+        assert_eq!(listed, ["minecraft:block/stone"]);
+    }
+
     #[test]
     fn sources_run_in_order() {
         let sources = decode(
