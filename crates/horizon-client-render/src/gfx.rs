@@ -2422,6 +2422,25 @@ impl Renderer {
     }
 }
 impl Renderer {
+    /// Wait for submitted work and release the large resource-pack texture arrays
+    /// before a replacement renderer uploads the next pack on this device.
+    pub fn release_sprite_arrays_for_replacement(&self) -> Result<()> {
+        self.device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .map_err(|error| format!("waiting for the GPU before replacing resource-pack textures: {error}"))?;
+        for texture in &self.sprite_textures {
+            texture.destroy();
+        }
+        if let Some(maps) = &self.pbr_maps {
+            for pair in maps {
+                for texture in pair {
+                    texture.destroy();
+                }
+            }
+        }
+        Ok(())
+    }
+
     pub async fn new(
         window: Arc<Window>,
         offscreen: bool,
