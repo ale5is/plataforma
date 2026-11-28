@@ -6,6 +6,7 @@ on:
     paths:
       - "crates/horizon-client-render/**"
       - "crates/horizon-client/**"
+      - "third_party/wgpu-hal/src/dx12/**"
       - ".github/workflows/check-resource-pack-textures.yml"
       - "Cargo.toml"
       - "Cargo.lock"
@@ -20,7 +21,10 @@ concurrency:
 jobs:
   check:
     runs-on: windows-latest
-    timeout-minutes: 90
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
 
@@ -31,13 +35,43 @@ jobs:
         run: cargo check --locked -p horizon-client-render -p horizon-client
 
       - name: Build Windows game executable
-        run: cargo build --locked -p horizon-client --bin horizon-client
+        env:
+          RUSTFLAGS: -C target-feature=+crt-static
+        run: cargo build --release --locked -p horizon-client --bin horizon-client
 
-      - name: Upload Windows test build
+      - name: Download and verify the reference Horizon gamefiles
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p reference
+          gh release download nightly -R gerdaroot/Horizon-Offline-Launcher -D reference \
+            -p horizon-windows-x64.zip -p SHA256SUMS
+          cd reference
+          grep 'horizon-windows-x64.zip' SHA256SUMS | sha256sum --check -
+
+      - name: Insert the fixed client into the reference gamefiles
+        run: |
+          set -euo pipefail
+          mkdir -p reference/extracted dist
+          7z x reference/horizon-windows-x64.zip -oreference/extracted >/dev/null
+          found=$(find reference/extracted -type f -name horizon-client.exe | head -1)
+          [[ -n "$found" ]] || { echo "::error::The reference gamefiles do not contain horizon-client.exe"; exit 1; }
+          cp target/release/horizon-client.exe "$found"
+          top=$(find reference/extracted -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | head -1)
+          [[ -n "$top" ]] || { echo "::error::The reference archive has no top-level game directory"; exit 1; }
+          cd reference/extracted
+          7z a -tzip ../../dist/horizon-windows-x64-resource-pack-fix.zip "$top" >/dev/null
+          cd ../..
+          cp target/release/horizon-client.exe dist/
+
+      - name: Upload complete Windows test package
         uses: actions/upload-artifact@v4
         with:
-          name: horizon-client-windows-resource-pack-fix
-          path: target/debug/horizon-client.exe
+          name: horizon-windows-x64-resource-pack-fix
+          path: |
+            dist/horizon-windows-x64-resource-pack-fix.zip
+            dist/horizon-client.exe
           if-no-files-found: error
           retention-days: 7
 
