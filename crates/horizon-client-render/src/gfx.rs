@@ -2427,7 +2427,11 @@ impl Renderer {
     pub fn release_sprite_arrays_for_replacement(&self) -> Result<()> {
         self.device
             .poll(wgpu::PollType::wait_indefinitely())
-            .map_err(|error| format!("waiting for the GPU before replacing resource-pack textures: {error}"))?;
+            .map_err(|error| {
+                std::io::Error::other(format!(
+                    "waiting for the GPU before replacing resource-pack textures: {error}"
+                ))
+            })?;
         for texture in &self.sprite_textures {
             texture.destroy();
         }
