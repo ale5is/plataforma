@@ -30,5 +30,16 @@ jobs:
       - name: Check renderer and game client
         run: cargo check --locked -p horizon-client-render -p horizon-client
 
+      - name: Build Windows game executable
+        run: cargo build --locked -p horizon-client --bin horizon-client
+
+      - name: Upload Windows test build
+        uses: actions/upload-artifact@v4
+        with:
+          name: horizon-client-windows-resource-pack-fix
+          path: target/debug/horizon-client.exe
+          if-no-files-found: error
+          retention-days: 7
+
       - name: Test invalid texture resource paths
         run: cargo test --locked -p horizon-client-render texture_
