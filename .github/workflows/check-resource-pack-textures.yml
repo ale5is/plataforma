@@ -31,4 +31,4 @@ jobs:
         run: cargo check --locked -p horizon-client-render -p horizon-client
 
       - name: Test invalid texture resource paths
-        run: cargo test --locked -p horizon-client-render empty_texture
+        run: cargo test --locked -p horizon-client-render texture_
