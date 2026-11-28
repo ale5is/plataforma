@@ -364,12 +364,38 @@ impl Game<'_> {
         {
             Ok(renderer) => renderer,
             Err(error) => {
-                if let Some(renderer) = &mut self.renderer {
-                    renderer.recreate_surface().map_err(|restore| {
+                // The replacement build destroys the previous pack's sprite arrays
+                // before allocating new ones. Restoring only the surface would leave
+                // the previous renderer unusable, so rebuild its textures on the same
+                // device before reporting the failed reload.
+                if let (Some(window), Some(previous)) =
+                    (self.window.clone(), self.renderer.as_ref())
+                {
+                    let previous_size = (previous.config.width, previous.config.height);
+                    let restored = build_renderer(
+                        window,
+                        self.options.offscreen,
+                        &self.pack,
+                        &self.gui,
+                        Some(previous),
+                        None,
+                        self.settings.horizon.api,
+                        self.settings.horizon.translucent_batching,
+                        self.settings.horizon.wide_frame(),
+                        super::shader_packs::picked_pack_draws_flat(&self.settings),
+                        (
+                            self.settings.file.int("textureFiltering"),
+                            self.settings.file.int("maxAnisotropyBit"),
+                        ),
+                    )
+                    .map_err(|restore| {
                         format!(
-                            "{error}; could not restore the previous rendering surface: {restore}"
+                            "{error}; could not rebuild the previous resource-pack renderer: {restore}"
                         )
                     })?;
+                    let mut restored = restored;
+                    restored.resize(previous_size.0, previous_size.1);
+                    self.renderer = Some(restored);
                 }
                 return Err(error);
             }
