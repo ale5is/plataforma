@@ -1,0 +1,34 @@
+name: Check resource-pack texture fix
+
+on:
+  push:
+    branches: [fix/resource-pack-textures]
+    paths:
+      - "crates/horizon-client-render/**"
+      - "crates/horizon-client/**"
+      - ".github/workflows/check-resource-pack-textures.yml"
+      - "Cargo.toml"
+      - "Cargo.lock"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: resource-pack-texture-check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install stable Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Check renderer and game client
+        run: cargo check --locked -p horizon-client-render -p horizon-client
+
+      - name: Test invalid texture resource paths
+        run: cargo test --locked -p horizon-client-render empty_texture
