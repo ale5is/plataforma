@@ -372,8 +372,8 @@ impl Game<'_> {
                     (self.window.clone(), self.renderer.as_ref())
                 {
                     let previous_size = (previous.config.width, previous.config.height);
-                    let restored = build_renderer(
-                        window,
+                    match build_renderer(
+                        window.clone(),
                         self.options.offscreen,
                         &self.pack,
                         &self.gui,
@@ -387,15 +387,41 @@ impl Game<'_> {
                             self.settings.file.int("textureFiltering"),
                             self.settings.file.int("maxAnisotropyBit"),
                         ),
-                    )
-                    .map_err(|restore| {
-                        format!(
-                            "{error}; could not rebuild the previous resource-pack renderer: {restore}"
-                        )
-                    })?;
-                    let mut restored = restored;
-                    restored.resize(previous_size.0, previous_size.1);
-                    self.renderer = Some(restored);
+                    ) {
+                        Ok(mut restored) => {
+                            restored.resize(previous_size.0, previous_size.1);
+                            self.renderer = Some(restored);
+                        }
+                        Err(same_device_error) => {
+                            // If the old device cannot rebuild even its previous pack,
+                            // discard the invalid renderer and try a fresh device. Never
+                            // leave a renderer with destroyed sprite arrays active.
+                            self.renderer = None;
+                            let mut restored = build_renderer(
+                                window,
+                                self.options.offscreen,
+                                &self.pack,
+                                &self.gui,
+                                None,
+                                None,
+                                self.settings.horizon.api,
+                                self.settings.horizon.translucent_batching,
+                                self.settings.horizon.wide_frame(),
+                                super::shader_packs::picked_pack_draws_flat(&self.settings),
+                                (
+                                    self.settings.file.int("textureFiltering"),
+                                    self.settings.file.int("maxAnisotropyBit"),
+                                ),
+                            )
+                            .map_err(|fresh_device_error| {
+                                format!(
+                                    "{error}; rebuilding the previous pack on the old device failed: {same_device_error}; rebuilding it on a fresh device failed: {fresh_device_error}"
+                                )
+                            })?;
+                            restored.resize(previous_size.0, previous_size.1);
+                            self.renderer = Some(restored);
+                        }
+                    }
                 }
                 return Err(error);
             }
