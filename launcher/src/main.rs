@@ -216,6 +216,16 @@ enum Load<T> {
 
 const LOG_LINES: usize = 2000;
 
+/// Fit the initial window to the usable display area, keeping the design's
+/// preferred size on large screens and avoiding a fixed minimum that clips
+/// the launcher on laptops or high-DPI displays.
+fn responsive_window_dimensions(screen: [f32; 2]) -> [f32; 2] {
+    [
+        (screen[0] - 32.0).clamp(320.0, 1180.0),
+        (screen[1] - 48.0).clamp(280.0, 720.0),
+    ]
+}
+
 struct Launcher {
     theme: Theme,
     page: Page,
@@ -5800,11 +5810,19 @@ fn main() {
                 setup_page::open(mode, cx);
                 return;
             }
-            let bounds = Bounds::centered(None, size(px(1180.), px(760.)), cx);
+            let visible = cx
+                .primary_display()
+                .map(|display| display.visible_bounds().size)
+                .unwrap_or(size(px(1212.), px(808.)));
+            let [width, height] = responsive_window_dimensions([
+                f32::from(visible.width),
+                f32::from(visible.height),
+            ]);
+            let bounds = Bounds::centered(None, size(px(width), px(height)), cx);
             cx.open_window(
                 WindowOptions {
                     window_bounds: Some(WindowBounds::Windowed(bounds)),
-                    window_min_size: Some(size(px(960.), px(600.))),
+                    window_min_size: Some(size(px(width.min(820.)), px(height.min(520.)))),
                     titlebar: Some(titlebar::options()),
                     #[cfg(target_os = "linux")]
                     window_decorations: Some(gpui::WindowDecorations::Client),
@@ -6054,4 +6072,12 @@ mod tests {
             .collect();
         assert_eq!(shown, ["0", "7", "999", "1,000", "12,300", "1,234,500"]);
     }
+    #[test]
+    fn launcher_window_fits_small_and_high_dpi_displays() {
+        assert_eq!(responsive_window_dimensions([1366.0, 728.0]), [1180.0, 680.0]);
+        assert_eq!(responsive_window_dimensions([910.0, 480.0]), [878.0, 432.0]);
+        assert_eq!(responsive_window_dimensions([640.0, 400.0]), [608.0, 352.0]);
+        assert_eq!(responsive_window_dimensions([1920.0, 1080.0]), [1180.0, 720.0]);
+    }
+
 }
