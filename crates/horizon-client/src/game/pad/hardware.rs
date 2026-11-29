@@ -62,6 +62,35 @@ fn is_dualsense(pad: &gilrs::Gamepad) -> bool {
         (Some(vendor), Some(product)) if horizon_dualsense::is_dualsense(vendor, product))
 }
 
+/// XOutput/ViGEmBus exposes its translated device as Microsoft's Xbox 360 pad.
+fn is_xbox360_identity(vendor: Option<u16>, product: Option<u16>) -> bool {
+    vendor == Some(0x045e) && product == Some(0x028e)
+}
+
+fn is_xbox360(pad: &gilrs::Gamepad) -> bool {
+    is_xbox360_identity(pad.vendor_id(), pad.product_id())
+}
+
+/// When an Xbox 360 compatibility device appears beside the source HID pad,
+/// prefer the translated device. Otherwise every physical and virtual event
+/// can compete to become active and a binding may capture the wrong input.
+fn prefers_xbox360_bridge(gilrs: &gilrs::Gilrs) -> bool {
+    let mut xbox360 = false;
+    let mut other = false;
+    for (_, pad) in gilrs.gamepads() {
+        if is_xbox360(&pad) {
+            xbox360 = true;
+        } else {
+            other = true;
+        }
+    }
+    xbox360 && other
+}
+
+fn accepts_gamepad(gilrs: &gilrs::Gilrs, id: gilrs::GamepadId) -> bool {
+    !prefers_xbox360_bridge(gilrs) || is_xbox360(&gilrs.gamepad(id))
+}
+
 /// SDL rows gilrs' bundled DB is missing (or only ships for Windows). Newer
 /// than the crate's copy; `GilrsBuilder::add_mappings` prefers these. The
 /// Ultimate 2's Linux/BT rows put the right stick on a2/a3 — without them
@@ -129,11 +158,13 @@ impl Pads {
                 E::Connected => {
                     log::info!("Controller connected: {}", gilrs.gamepad(id).name());
                     // Some backends report the controllers already there as they open.
-                    if !self.devices.known.contains(&id) {
+                    if accepts_gamepad(gilrs, id) && !self.devices.known.contains(&id) {
                         self.devices.known.push(id);
                         let vendor = gilrs.gamepad(id).vendor_id();
                         self.connections
                             .push(Connection::Connected(GlyphStyle::of_vendor(vendor)));
+                    } else if !self.devices.known.contains(&id) {
+                        self.devices.known.push(id);
                     }
                     if let Some(output) = &self.devices.output {
                         output.scan();
@@ -141,10 +172,13 @@ impl Pads {
                 }
                 E::Disconnected => {
                     log::info!("Controller disconnected: {}", gilrs.gamepad(id).name());
+                    let accepted = accepts_gamepad(gilrs, id);
                     self.devices.known.retain(|known| *known != id);
-                    self.connections.push(Connection::Disconnected {
-                        active: self.devices.active == Some(id),
-                    });
+                    if accepted {
+                        self.connections.push(Connection::Disconnected {
+                            active: self.devices.active == Some(id),
+                        });
+                    }
                     if self.devices.active == Some(id) {
                         self.devices.active = None;
                     }
@@ -152,14 +186,26 @@ impl Pads {
                         output.scan();
                     }
                 }
-                E::ButtonPressed(..) => self.devices.active = Some(id),
+                E::ButtonPressed(..) if accepts_gamepad(gilrs, id) => {
+                    self.devices.active = Some(id)
+                }
                 E::AxisChanged(_, value, _) | E::ButtonChanged(_, value, _)
-                    if value.abs() > 0.5 =>
+                    if value.abs() > 0.5 && accepts_gamepad(gilrs, id) =>
                 {
                     self.devices.active = Some(id)
                 }
                 _ => {}
             }
+        }
+        // If XOutput's virtual Xbox 360 pad is present beside its source HID pad,
+        // keep the translated device active even before its first button press.
+        if prefers_xbox360_bridge(gilrs)
+            && self.devices.active.is_none_or(|id| !is_xbox360(&gilrs.gamepad(id)))
+        {
+            self.devices.active = gilrs
+                .gamepads()
+                .find(|(_, pad)| is_xbox360(pad))
+                .map(|(id, _)| id);
         }
         // Another pad, or none: its A going away isn't a release.
         if self.devices.active != active {
@@ -168,11 +214,20 @@ impl Pads {
         let Some(pad) = self
             .devices
             .active
+            .filter(|id| accepts_gamepad(gilrs, *id))
             .and_then(|id| gilrs.connected_gamepad(id))
         else {
-            // Before any pad is touched (the virtual pad playing), a DualSense still shows it.
-            self.devices.dualsense = gilrs.gamepads().any(|(_, pad)| is_dualsense(&pad));
-            self.device = gilrs.gamepads().next().map(|(_, pad)| device_of(&pad));
+            // Show the first eligible connected pad even before it has been touched.
+            let prefer_xbox360 = prefers_xbox360_bridge(gilrs);
+            let first = gilrs
+                .gamepads()
+                .find(|(_, pad)| !prefer_xbox360 || is_xbox360(pad))
+                .map(|(_, pad)| pad);
+            self.devices.dualsense = first.as_ref().is_some_and(is_dualsense);
+            self.device = first.as_ref().map(device_of);
+            self.style = first
+                .as_ref()
+                .map_or(GlyphStyle::Auto, |pad| GlyphStyle::of_vendor(pad.vendor_id()));
             return PadState::default();
         };
         self.device = Some(device_of(&pad));
@@ -279,8 +334,9 @@ impl PadRouter {
         };
         let mut events = Vec::new();
         while let Some(gilrs::Event { id, event, .. }) = gilrs.next_event() {
+            let accepted = accepts_gamepad(gilrs, id);
             match event {
-                gilrs::EventType::ButtonPressed(pressed, _) => {
+                gilrs::EventType::ButtonPressed(pressed, _) if accepted => {
                     let crossed = face_buttons::crossed(&gilrs.gamepad(id));
                     if let Some(button) = Button::ALL
                         .into_iter()
@@ -289,11 +345,11 @@ impl PadRouter {
                         events.push(PadEvent::Press(id, button));
                     }
                 }
-                gilrs::EventType::Disconnected => {
+                gilrs::EventType::Disconnected if accepted => {
                     log::info!("Controller disconnected: {}", gilrs.gamepad(id).name());
                     events.push(PadEvent::Gone(id));
                 }
-                gilrs::EventType::Connected => events.push(PadEvent::Back(id)),
+                gilrs::EventType::Connected if accepted => events.push(PadEvent::Back(id)),
                 _ => {}
             }
         }
@@ -301,9 +357,9 @@ impl PadRouter {
     }
 
     pub(in crate::game) fn connected(&self, id: PadId) -> bool {
-        self.gilrs
-            .as_ref()
-            .is_some_and(|g| g.connected_gamepad(id).is_some())
+        self.gilrs.as_ref().is_some_and(|g| {
+            accepts_gamepad(g, id) && g.connected_gamepad(id).is_some()
+        })
     }
 
     /// The kind of controller (its maker, model and bus; two of one model share it), to know it
@@ -318,6 +374,7 @@ impl PadRouter {
     pub(in crate::game) fn state(&self, id: PadId) -> PadState {
         self.gilrs
             .as_ref()
+            .filter(|g| accepts_gamepad(g, id))
             .and_then(|g| g.connected_gamepad(id))
             .map_or_else(PadState::default, |pad| state_of(&pad))
     }
@@ -326,15 +383,15 @@ impl PadRouter {
     pub(in crate::game) fn style(&self, id: PadId) -> GlyphStyle {
         self.gilrs
             .as_ref()
+            .filter(|g| accepts_gamepad(g, id))
             .and_then(|g| g.connected_gamepad(id))
-            .map_or(GlyphStyle::Auto, |pad| {
-                GlyphStyle::of_vendor(pad.vendor_id())
-            })
+            .map_or(GlyphStyle::Auto, |pad| GlyphStyle::of_vendor(pad.vendor_id()))
     }
 
     pub(in crate::game) fn device(&self, id: PadId) -> Option<Device> {
         self.gilrs
             .as_ref()
+            .filter(|g| accepts_gamepad(g, id))
             .and_then(|g| g.connected_gamepad(id))
             .map(|pad| device_of(&pad))
     }
@@ -342,6 +399,7 @@ impl PadRouter {
     pub(in crate::game) fn name(&self, id: PadId) -> String {
         self.gilrs
             .as_ref()
+            .filter(|g| accepts_gamepad(g, id))
             .and_then(|g| g.connected_gamepad(id))
             .map_or_else(|| "A controller".into(), |pad| pad.name().to_owned())
     }
@@ -600,5 +658,18 @@ impl Game<'_> {
             "dualsense_output": devices.output.as_ref().and_then(|o| o.open()).map(|t| format!("{t:?}")),
             "trigger_effects": devices.shown.map(|s| s.triggers),
         })
+    }
+}
+
+#[cfg(test)]
+mod xoutput_tests {
+    use super::is_xbox360_identity;
+
+    #[test]
+    fn recognizes_the_vigem_xbox_360_identity() {
+        assert!(is_xbox360_identity(Some(0x045e), Some(0x028e)));
+        assert!(!is_xbox360_identity(Some(0x045e), Some(0x02ff)));
+        assert!(!is_xbox360_identity(Some(0x1234), Some(0x028e)));
+        assert!(!is_xbox360_identity(None, None));
     }
 }
