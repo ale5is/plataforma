@@ -229,8 +229,8 @@ pub fn list_textures(root: &Path) -> Vec<String> {
 /// resource path, wherever the folder: `directory` is not used for it. An id whose path would
 /// leave the root (a pack's model may write any) names a file that is never there.
 pub fn texture_path(root: &Path, texture: &str, directory: &str) -> PathBuf {
-    // No file can have a NUL in its name, so this one is never there.
-    const NOWHERE: &str = "assets/minecraft/textures/horizon/\0refused.png";
+    // Use a safe, deliberately absent path. Passing a NUL through Windows file APIs panics.
+    const NOWHERE: &str = "assets/minecraft/textures/horizon/__horizon_invalid_resource_path__.png";
     if texture.starts_with("horizon_cit:") {
         return root.join(
             crate::cit_assets::resource(texture, "png")
@@ -459,8 +459,8 @@ mod tests {
         for id in ["minecraft:block/", "minecraft:", "minecraft:/stone", "minecraft:block/../item"] {
             let path = texture_path(root, id, "textures");
             assert!(
-                path.to_string_lossy().contains('\0'),
-                "{id} unexpectedly resolved to {}",
+                !path.to_string_lossy().contains('\0'),
+                "{id} produced a path that Windows APIs cannot accept: {}",
                 path.display()
             );
         }
