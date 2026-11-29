@@ -3276,12 +3276,49 @@ impl Renderer {
         });
         let (atlas_pixels, atlas_width, atlas_height) = hud_atlas;
         let limit = device.limits().max_texture_dimension_2d;
+        let expected_atlas_bytes = usize::try_from(atlas_width)
+            .ok()
+            .and_then(|width| {
+                usize::try_from(atlas_height)
+                    .ok()
+                    .and_then(|height| width.checked_mul(height))
+            })
+            .and_then(|pixels| pixels.checked_mul(4));
+        let Some(expected_atlas_bytes) = expected_atlas_bytes else {
+            let _ = oom_scope.pop().await;
+            return Err(format!(
+                "the shared atlas dimensions overflow: {atlas_width}x{atlas_height}"
+            )
+            .into());
+        };
+        if atlas_width == 0 || atlas_height == 0 {
+            let _ = oom_scope.pop().await;
+            return Err(format!(
+                "the shared atlas has invalid dimensions: {atlas_width}x{atlas_height}"
+            )
+            .into());
+        }
         if atlas_width.max(atlas_height) > limit {
+            let _ = oom_scope.pop().await;
             return Err(format!(
                 "the shared atlas is {atlas_width}x{atlas_height}; this GPU allows {limit}x{limit}"
             )
             .into());
         }
+        if atlas_pixels.len() != expected_atlas_bytes {
+            let _ = oom_scope.pop().await;
+            return Err(format!(
+                "the shared atlas pixel buffer is inconsistent: {atlas_width}x{atlas_height} RGBA8 requires {expected_atlas_bytes} bytes, received {}",
+                atlas_pixels.len()
+            )
+            .into());
+        }
+        log::info!(
+            "Horizon: shared atlas upload: {atlas_width}x{atlas_height}, {} bytes ({:.2} MiB)",
+            atlas_pixels.len(),
+            atlas_pixels.len() as f64 / (1024.0 * 1024.0)
+        );
+        let atlas_validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
         let atlas = device.create_texture_with_data(
             &queue,
             &wgpu::TextureDescriptor {
@@ -3304,6 +3341,14 @@ impl Renderer {
             wgpu::util::TextureDataOrder::LayerMajor,
             atlas_pixels,
         );
+        if let Some(error) = atlas_validation.pop().await {
+            let _ = oom_scope.pop().await;
+            return Err(format!(
+                "uploading the shared atlas ({atlas_width}x{atlas_height}, {} bytes) failed validation: {error}",
+                atlas_pixels.len()
+            )
+            .into());
+        }
         let atlas_view = atlas.create_view(&Default::default());
         // vanilla's `GlintSampler`: enchanted_glint_item as its own texture,
         // repeated per pixel (`clamp: false`), linear without mipmaps
