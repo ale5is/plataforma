@@ -408,7 +408,7 @@ impl Game<'_> {
                         }
                         Err(restore_error) => {
                             log::error!(
-                                "Horizon: resource-pack reload failed ({error});                                  rebuilding the previous pack on a fresh device also failed                                  ({restore_error})"
+                                "Horizon: resource-pack reload failed ({error}); rebuilding the previous pack on a fresh device also failed ({restore_error})"
                             );
                             return Err(format!(
                                 "{error}; restoring the previous resource pack failed: {restore_error}"
