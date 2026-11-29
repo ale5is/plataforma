@@ -340,7 +340,9 @@ impl Game<'_> {
         // textures. On memory-constrained GPUs that peak can exceed the budget
         // even after the sprite arrays have been destroyed. Drain and drop the
         // complete old renderer before opening the replacement device.
-        let previous_size = self.renderer.as_ref()
+        let previous_size = self
+            .renderer
+            .as_ref()
             .map(|renderer| (renderer.config.width, renderer.config.height));
         if let Some(mut previous) = self.renderer.take() {
             previous.release_surface();
@@ -373,8 +375,7 @@ impl Game<'_> {
             .transpose()
         {
             Ok(mut renderer) => {
-                if let (Some(renderer), Some((width, height))) =
-                    (renderer.as_mut(), previous_size)
+                if let (Some(renderer), Some((width, height))) = (renderer.as_mut(), previous_size)
                 {
                     renderer.resize(width, height);
                 }
