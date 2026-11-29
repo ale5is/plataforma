@@ -1394,4 +1394,37 @@ mod tests {
         });
         assert_eq!(missed, Vec::<String>::new());
     }
+
+    #[test]
+    fn controller_settings_and_button_explanations_are_translated_to_spanish() {
+        let (_, missed) = lang::scoped(lang::Language::load(&[], "es_es"), || {
+            for (page, groups) in rows() {
+                lang::get(page.name());
+                lang::get(page.about());
+                for (group, rows) in groups {
+                    lang::get(group);
+                    for row in rows {
+                        lang::get(row.text);
+                    }
+                }
+            }
+            for text in [
+                "Controller",
+                "Player profile",
+                "Vendor and product",
+                "Detected glyphs",
+                "Glyphs in use",
+                "Unknown",
+                "No controller",
+                "Editing: %s",
+                "Press the button for this. %s cancels.",
+                "This button also does: %s",
+                "Hotbar: Previous Slot",
+                "Hotbar: Next Slot",
+            ] {
+                lang::get(text);
+            }
+        });
+        assert_eq!(missed, Vec::<String>::new());
+    }
 }
