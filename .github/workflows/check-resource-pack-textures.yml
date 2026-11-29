@@ -2,7 +2,7 @@ name: Check resource-pack texture fix
 
 on:
   push:
-    branches: [fix/resource-pack-textures]
+    branches: [main, fix/resource-pack-textures]
     paths:
       - "crates/horizon-client-render/**"
       - "crates/horizon-client/**"
