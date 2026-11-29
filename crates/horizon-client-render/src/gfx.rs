@@ -2506,6 +2506,9 @@ impl Renderer {
                 open_device(&window, offscreen, api, layers).await?
             }
         };
+        // Catch allocation failures while constructing a replacement renderer. Without
+        // this scope, wgpu's default uncaptured-error handler panics and aborts pack reload.
+        let oom_scope = device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
         // Computed once: the sprite arrays, the shaders' constants and the
         // shader pack atlas all cut the sprites by it.
         let split = check_layers(&adapter, layers)?;
@@ -4525,7 +4528,7 @@ impl Renderer {
             ));
         }
         let world_primitives = world_primitives::WorldPrimitives::new(&device, frame_format);
-        Ok(Self {
+        let renderer = Self {
             display: DisplayWatch::default(),
             display_fresh: false,
             instance,
@@ -4775,7 +4778,14 @@ impl Renderer {
                 .then(capture::Copies::default),
             capture: None,
             capture_result: None,
-        })
+        };
+        if let Some(error) = oom_scope.pop().await {
+            drop(renderer);
+            return Err(std::io::Error::other(format!(
+                "GPU ran out of memory while building the renderer: {error}"
+            )).into());
+        }
+        Ok(renderer)
     }
     /// The first-person hand's quads, which follow `first` quads of the entity buffer.
     fn draw_hand(&self, pass: &mut wgpu::RenderPass<'_>, quads: u32, first: u32) {
