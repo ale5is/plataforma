@@ -221,7 +221,7 @@ const LOG_LINES: usize = 2000;
 /// the launcher on laptops or high-DPI displays.
 fn responsive_window_dimensions(screen: [f32; 2]) -> [f32; 2] {
     [
-        (screen[0] - 32.0).clamp(320.0, 1180.0),
+        (screen[0] - 32.0).clamp(320.0, 1280.0),
         (screen[1] - 48.0).clamp(280.0, 720.0),
     ]
 }
@@ -6074,10 +6074,10 @@ mod tests {
     }
     #[test]
     fn launcher_window_fits_small_and_high_dpi_displays() {
-        assert_eq!(responsive_window_dimensions([1366.0, 728.0]), [1180.0, 680.0]);
+        assert_eq!(responsive_window_dimensions([1366.0, 728.0]), [1280.0, 680.0]);
         assert_eq!(responsive_window_dimensions([910.0, 480.0]), [878.0, 432.0]);
         assert_eq!(responsive_window_dimensions([640.0, 400.0]), [608.0, 352.0]);
-        assert_eq!(responsive_window_dimensions([1920.0, 1080.0]), [1180.0, 720.0]);
+        assert_eq!(responsive_window_dimensions([1920.0, 1080.0]), [1280.0, 720.0]);
     }
 
 }
