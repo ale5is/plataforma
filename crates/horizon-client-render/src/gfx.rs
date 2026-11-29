@@ -4858,7 +4858,8 @@ impl Renderer {
             drop(renderer);
             return Err(std::io::Error::other(format!(
                 "GPU ran out of memory while building the renderer: {error}"
-            )).into());
+            ))
+                .into());
         }
         Ok(renderer)
     }
