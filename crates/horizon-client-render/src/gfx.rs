@@ -3342,12 +3342,18 @@ impl Renderer {
             atlas_pixels,
         );
         if let Some(error) = atlas_validation.pop().await {
-            let _ = oom_scope.pop().await;
-            return Err(format!(
-                "uploading the shared atlas ({atlas_width}x{atlas_height}, {} bytes) failed validation: {error}",
-                atlas_pixels.len()
-            )
-            .into());
+            let oom_error = oom_scope.pop().await;
+            let message = match oom_error {
+                Some(oom) => format!(
+                    "uploading the shared atlas ({atlas_width}x{atlas_height}, {} bytes) failed validation: {error}; GPU allocation also failed: {oom}",
+                    atlas_pixels.len()
+                ),
+                None => format!(
+                    "uploading the shared atlas ({atlas_width}x{atlas_height}, {} bytes) failed validation: {error}",
+                    atlas_pixels.len()
+                ),
+            };
+            return Err(message.into());
         }
         let atlas_view = atlas.create_view(&Default::default());
         // vanilla's `GlintSampler`: enchanted_glint_item as its own texture,
