@@ -3,12 +3,15 @@ name: Build PavoHorizon (Windows)
 on:
   workflow_dispatch:
   push:
-    branches: [main, port/horizon-nightly-2026-11-22]
+    branches: [main, port/horizon-nightly-2026-11-22, fix/resource-pack-textures]
     paths:
       - "launcher/**"
       - "packaging/windows/**"
       - "crates/horizon-prepare/**"
       - "crates/horizon-core/**"
+      - "crates/horizon-client/src/game/pad/**"
+      - "crates/horizon-client-render/src/controller_ui.rs"
+      - "crates/horizon-client/assets/horizon/lang/es_es.json"
       - ".github/workflows/build-windows.yml"
 
 permissions:
@@ -37,6 +40,9 @@ jobs:
 
       - name: Build launcher with optional Microsoft sign-in
         run: cargo build --release --locked
+
+      - name: Test responsive launcher window sizing
+        run: cargo test --locked launcher_window_fits_small_and_high_dpi_displays
 
       - name: Test the Nightly signature gate
         run: cargo test --locked a_nightly_without_its_own_signature_is_never_offered
