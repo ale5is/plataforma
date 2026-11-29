@@ -1421,6 +1421,18 @@ mod tests {
                 "This button also does: %s",
                 "Hotbar: Previous Slot",
                 "Hotbar: Next Slot",
+                "horizon.splitscreen.prompt.controller_connected",
+                "horizon.splitscreen.prompt.controller_disconnected",
+                "horizon.splitscreen.prompt.controller_disconnected.hint",
+                "horizon.pad.notice.connected.press",
+                "horizon.splitscreen.prompt.join.one",
+                "horizon.splitscreen.prompt.join.many",
+                "horizon.splitscreen.prompt.join.yes",
+                "horizon.splitscreen.prompt.join.as_p1",
+                "horizon.splitscreen.prompt.join.no",
+                "horizon.splitscreen.prompt.lost",
+                "horizon.splitscreen.prompt.lost.use_another",
+                "horizon.splitscreen.prompt.lost.leave",
             ] {
                 lang::get(text);
             }
