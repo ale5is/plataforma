@@ -2506,9 +2506,6 @@ impl Renderer {
                 open_device(&window, offscreen, api, layers).await?
             }
         };
-        // Catch allocation failures while constructing a replacement renderer. Without
-        // this scope, wgpu's default uncaptured-error handler panics and aborts pack reload.
-        let oom_scope = device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
         // Computed once: the sprite arrays, the shaders' constants and the
         // shader pack atlas all cut the sprites by it.
         let split = check_layers(&adapter, layers)?;
@@ -2593,6 +2590,9 @@ impl Renderer {
             }
             (config, Vec::new(), hdr_output)
         };
+        // Catch GPU allocation failures during renderer construction. Keep this
+        // scope below the early configuration errors so every return path pops it.
+        let oom_scope = device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
         let offscreen = surface
             .is_none()
             .then(|| Self::offscreen_target(&device, &config));
@@ -3342,13 +3342,19 @@ impl Renderer {
             glint_armor_pixels,
         );
         let glint_armor_view = glint_armor_texture.create_view(&Default::default());
-        let mut hud = HudRenderer::new(
+        let mut hud = match HudRenderer::new(
             &device,
             frame_format,
             &atlas_view,
             &glint_view,
             &glint_sampler,
-        )?;
+        ) {
+            Ok(hud) => hud,
+            Err(error) => {
+                let _ = oom_scope.pop().await;
+                return Err(error);
+            }
+        };
         hud.atlas_texture = Some(atlas.clone());
         let entity_step = crate::spans::startup::step("renderer.entity_pipelines");
         let entity_shader = kept.create_shader_module(wgpu::ShaderModuleDescriptor {
