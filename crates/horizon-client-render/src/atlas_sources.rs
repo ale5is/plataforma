@@ -214,7 +214,9 @@ pub fn list_textures(root: &Path) -> Vec<String> {
                     if !rel.is_empty()
                         && !rel.starts_with('/')
                         && !rel.ends_with('/')
-                        && rel.split('/').all(|part| !part.is_empty() && part != "." && part != "..")
+                        && rel
+                            .split('/')
+                            .all(|part| !part.is_empty() && part != "." && part != "..")
                     {
                         out.push(format!("{namespace}:{rel}"));
                     }
@@ -456,7 +458,12 @@ mod tests {
     #[test]
     fn empty_texture_paths_never_resolve_to_a_directory() {
         let root = Path::new("resource-pack");
-        for id in ["minecraft:block/", "minecraft:", "minecraft:/stone", "minecraft:block/../item"] {
+        for id in [
+            "minecraft:block/",
+            "minecraft:",
+            "minecraft:/stone",
+            "minecraft:block/../item",
+        ] {
             let path = texture_path(root, id, "textures");
             assert!(
                 !path.to_string_lossy().contains('\0'),
@@ -472,10 +479,8 @@ mod tests {
 
     #[test]
     fn texture_listing_skips_png_files_without_a_resource_name() {
-        let root = std::env::temp_dir().join(format!(
-            "horizon-empty-texture-name-{}",
-            std::process::id()
-        ));
+        let root =
+            std::env::temp_dir().join(format!("horizon-empty-texture-name-{}", std::process::id()));
         let directory = root.join("assets/minecraft/textures/block");
         fs::create_dir_all(&directory).unwrap();
         fs::write(directory.join(".png"), b"not decoded by the listing").unwrap();
