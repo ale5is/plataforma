@@ -13,6 +13,11 @@ const TALL: f32 = 56.;
 /// Play and the version are narrower and the invite code takes what is left of their row.
 const WIDE: f32 = 1280.;
 
+/// The instance name follows the available width instead of clipping at one fixed font size.
+fn home_title_size(window_width: f32) -> f32 {
+    (window_width * 0.05).clamp(44.0, 64.0)
+}
+
 /// Which of Home's menus is open.
 #[derive(Clone, Copy, PartialEq, Default)]
 pub(super) enum HomeMenu {
@@ -149,6 +154,7 @@ impl Launcher {
             return div();
         };
         let edit = instance.clone();
+        let title_size = home_title_size(self.window_width);
         div()
             .mt(px(20.))
             .flex()
@@ -168,12 +174,12 @@ impl Launcher {
             )
             .child(
                 div()
+                    .flex_1()
                     .min_w_0()
-                    .truncate()
                     .font_family(horizon_theme::glass::DISPLAY_FONT)
                     .font_weight(FontWeight::SEMIBOLD)
-                    .text_size(px(64.))
-                    .line_height(px(64.))
+                    .text_size(px(title_size))
+                    .line_height(px(title_size * 1.2))
                     .text_color(white(ink::FULL))
                     .child(instance.name),
             )
@@ -937,6 +943,14 @@ fn launch_command(id: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn instance_title_scales_without_clipping_on_narrow_windows() {
+        assert_eq!(super::home_title_size(878.0), 44.0);
+        assert_eq!(super::home_title_size(1180.0), 59.0);
+        assert_eq!(super::home_title_size(1280.0), 64.0);
+        assert_eq!(super::home_title_size(1920.0), 64.0);
+    }
+
     use super::*;
 
     #[test]
