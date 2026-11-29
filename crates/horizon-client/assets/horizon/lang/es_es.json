@@ -303,5 +303,17 @@
   "Press the button for this. %s cancels.": "Pulsá el botón que querés asignar. %s cancela.",
   "This button also does: %s": "Este botón también ejecuta: %s",
   "Hotbar: Previous Slot": "Ranura anterior de la barra rápida",
-  "Hotbar: Next Slot": "Ranura siguiente de la barra rápida"
+  "Hotbar: Next Slot": "Ranura siguiente de la barra rápida",
+  "horizon.splitscreen.prompt.controller_connected": "Mando conectado",
+  "horizon.splitscreen.prompt.controller_disconnected": "Mando desconectado",
+  "horizon.splitscreen.prompt.controller_disconnected.hint": "Volvé a conectarlo o pulsá un botón de otro mando",
+  "horizon.pad.notice.connected.press": "Pulsá para usarlo",
+  "horizon.splitscreen.prompt.join.one": "%s quiere unirse",
+  "horizon.splitscreen.prompt.join.many": "%s mandos quieren unirse",
+  "horizon.splitscreen.prompt.join.yes": "Unirse",
+  "horizon.splitscreen.prompt.join.as_p1": "Jugar como J1",
+  "horizon.splitscreen.prompt.join.no": "No",
+  "horizon.splitscreen.prompt.lost": "%s: mando desconectado",
+  "horizon.splitscreen.prompt.lost.use_another": "Usar otro",
+  "horizon.splitscreen.prompt.lost.leave": "Salir"
 }
