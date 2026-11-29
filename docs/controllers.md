@@ -46,6 +46,11 @@ once per loop iteration next to winit's events.
 - The pad last touched is the active one. Several pads are not merged.
 - `horizon-ctl pad ...` injects a virtual pad (buttons, sticks, triggers) into
   a running game, for tests without hardware.
+- On Windows, when XOutput/ViGEmBus exposes its virtual Xbox 360 device
+  alongside the original HID controller, Horizon prefers the Xbox 360 device
+  (USB IDs `045e:028e`) for input and binding capture. This prevents the source
+  device and its translated copy from competing as two active controllers.
+  When no such pair exists, normal multi-controller selection is unchanged.
 
 ## Default mapping
 
