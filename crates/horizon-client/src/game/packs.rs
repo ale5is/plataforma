@@ -335,9 +335,18 @@ impl Game<'_> {
             ui_metadata,
             language,
         } = staged;
-        // Keep the working GPU resources, and hand its window surface over.
-        if let Some(renderer) = &mut self.renderer {
-            renderer.release_surface();
+        // Rebuilding on the same device keeps the old renderer's render targets,
+        // buffers, views and bind groups alive while the new pack allocates its
+        // textures. On memory-constrained GPUs that peak can exceed the budget
+        // even after the sprite arrays have been destroyed. Drain and drop the
+        // complete old renderer before opening the replacement device.
+        let previous_size = self
+            . renderer
+            .as_ref()
+            .map(|renderer| (renderer.config.width, renderer.config.height));
+        if let Some(mut previous) = self.renderer.take() {
+            previous.release_surface();
+            drop(previous);
         }
         let renderer = match self
             .window
@@ -348,7 +357,7 @@ impl Game<'_> {
                     self.options.offscreen,
                     &pack,
                     &gui,
-                    self.renderer.as_ref(),
+                    None,
                     Some(textures),
                     self.settings.horizon.api,
                     self.settings.horizon.translucent_batching,
@@ -362,22 +371,25 @@ impl Game<'_> {
             })
             .transpose()
         {
-            Ok(renderer) => renderer,
-            Err(error) => {
-                // The replacement build destroys the previous pack's sprite arrays
-                // before allocating new ones. Restoring only the surface would leave
-                // the previous renderer unusable, so rebuild its textures on the same
-                // device before reporting the failed reload.
-                if let (Some(window), Some(previous)) =
-                    (self.window.clone(), self.renderer.as_ref())
+            Ok(mut renderer) => {
+                if let (Some(renderer), Some((width, height))) =
+                    (renderer.as_mut(), previous_size)
                 {
-                    let previous_size = (previous.config.width, previous.config.height);
+                    renderer.resize(width, height);
+                }
+                renderer
+            }
+            Err(error) => {
+                // The previous renderer has been dropped, so rollback must also
+                // start with a fresh device. Never keep a renderer whose pack
+                // textures were destroyed or whose device may have hit OOM.
+                if let Some(window) = self.window.clone() {
                     match build_renderer(
-                        window.clone(),
+                        window,
                         self.options.offscreen,
                         &self.pack,
                         &self.gui,
-                        Some(previous),
+                        None,
                         None,
                         self.settings.horizon.api,
                         self.settings.horizon.translucent_batching,
@@ -389,37 +401,18 @@ impl Game<'_> {
                         ),
                     ) {
                         Ok(mut restored) => {
-                            restored.resize(previous_size.0, previous_size.1);
+                            if let Some((width, height)) = previous_size {
+                                restored.resize(width, height);
+                            }
                             self.renderer = Some(restored);
                         }
-                        Err(same_device_error) => {
-                            // If the old device cannot rebuild even its previous pack,
-                            // discard the invalid renderer and try a fresh device. Never
-                            // leave a renderer with destroyed sprite arrays active.
-                            self.renderer = None;
-                            let mut restored = build_renderer(
-                                window,
-                                self.options.offscreen,
-                                &self.pack,
-                                &self.gui,
-                                None,
-                                None,
-                                self.settings.horizon.api,
-                                self.settings.horizon.translucent_batching,
-                                self.settings.horizon.wide_frame(),
-                                super::shader_packs::picked_pack_draws_flat(&self.settings),
-                                (
-                                    self.settings.file.int("textureFiltering"),
-                                    self.settings.file.int("maxAnisotropyBit"),
-                                ),
-                            )
-                            .map_err(|fresh_device_error| {
-                                format!(
-                                    "{error}; rebuilding the previous pack on the old device failed: {same_device_error}; rebuilding it on a fresh device failed: {fresh_device_error}"
-                                )
-                            })?;
-                            restored.resize(previous_size.0, previous_size.1);
-                            self.renderer = Some(restored);
+                        Err(restore_error) => {
+                            log::error!(
+                                "Horizon: resource-pack reload failed ({error});                                  rebuilding the previous pack on a fresh device also failed                                  ({restore_error})"
+                            );
+                            return Err(format!(
+                                "{error}; restoring the previous resource pack failed: {restore_error}"
+                            ).into());
                         }
                     }
                 }
