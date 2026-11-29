@@ -3059,6 +3059,24 @@ impl Renderer {
                 split,
             ),
         };
+        let sprite_bytes: u64 = prepared
+            .sprites
+            .iter()
+            .map(|(bytes, _)| bytes.len() as u64)
+            .sum();
+        let (normal_bytes, specular_bytes) = prepared
+            .pbr
+            .as_ref()
+            .map_or((0, 0), |(normals, specular, _, _, _)| {
+                (normals.len() as u64, specular.len() as u64)
+            });
+        log::info!(
+            "Horizon: renderer texture upload: block sprites {:.1} MiB, LabPBR normals {:.1} MiB, LabPBR specular {:.1} MiB, total {:.1} MiB",
+            sprite_bytes as f64 / (1 << 20) as f64,
+            normal_bytes as f64 / (1 << 20) as f64,
+            specular_bytes as f64 / (1 << 20) as f64,
+            (sprite_bytes + normal_bytes + specular_bytes) as f64 / (1 << 20) as f64,
+        );
         let mut mip_levels = 1;
         let gl = adapter.get_info().backend == wgpu::Backend::Gl;
         // Keep every colour layer's companion, split by the same device limit. Native
