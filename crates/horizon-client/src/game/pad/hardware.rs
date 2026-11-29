@@ -74,17 +74,26 @@ fn is_xbox360(pad: &gilrs::Gamepad) -> bool {
 /// When an Xbox 360 compatibility device appears beside the source HID pad,
 /// prefer the translated device. Otherwise every physical and virtual event
 /// can compete to become active and a binding may capture the wrong input.
-fn prefers_xbox360_bridge(gilrs: &gilrs::Gilrs) -> bool {
+fn prefers_xbox360_bridge_ids(
+    devices: impl IntoIterator<Item = (Option<u16>, Option<u16>)>,
+) -> bool {
     let mut xbox360 = false;
     let mut other = false;
-    for (_, pad) in gilrs.gamepads() {
-        if is_xbox360(&pad) {
+    for (vendor, product) in devices {
+        if is_xbox360_identity(vendor, product) {
             xbox360 = true;
         } else {
             other = true;
         }
     }
     xbox360 && other
+}
+
+fn prefers_xbox360_bridge(gilrs: &gilrs::Gilrs) -> bool {
+    prefers_xbox360_bridge_ids(
+        gilrs.gamepads()
+            .map(|(_, pad)| (pad.vendor_id(), pad.product_id())),
+    )
 }
 
 fn accepts_gamepad(gilrs: &gilrs::Gilrs, id: gilrs::GamepadId) -> bool {
@@ -663,7 +672,7 @@ impl Game<'_> {
 
 #[cfg(test)]
 mod xoutput_tests {
-    use super::is_xbox360_identity;
+    use super::{is_xbox360_identity, prefers_xbox360_bridge_ids};
 
     #[test]
     fn recognizes_the_vigem_xbox_360_identity() {
@@ -671,5 +680,19 @@ mod xoutput_tests {
         assert!(!is_xbox360_identity(Some(0x045e), Some(0x02ff)));
         assert!(!is_xbox360_identity(Some(0x1234), Some(0x028e)));
         assert!(!is_xbox360_identity(None, None));
+    }
+
+    #[test]
+    fn prefers_the_virtual_xbox_only_when_a_second_source_device_exists() {
+        assert!(prefers_xbox360_bridge_ids([
+            (Some(0x045e), Some(0x028e)),
+            (Some(0x1234), Some(0xabcd)),
+        ]));
+        assert!(!prefers_xbox360_bridge_ids([(Some(0x045e), Some(0x028e))]));
+        assert!(!prefers_xbox360_bridge_ids([(Some(0x1234), Some(0xabcd))]));
+        assert!(!prefers_xbox360_bridge_ids([
+            (Some(0x045e), Some(0x028e)),
+            (Some(0x045e), Some(0x028e)),
+        ]));
     }
 }
