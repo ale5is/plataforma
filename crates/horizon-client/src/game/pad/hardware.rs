@@ -91,7 +91,8 @@ fn prefers_xbox360_bridge_ids(
 
 fn prefers_xbox360_bridge(gilrs: &gilrs::Gilrs) -> bool {
     prefers_xbox360_bridge_ids(
-        gilrs.gamepads()
+        gilrs
+            .gamepads()
             .map(|(_, pad)| (pad.vendor_id(), pad.product_id())),
     )
 }
@@ -209,7 +210,10 @@ impl Pads {
         // If XOutput's virtual Xbox 360 pad is present beside its source HID pad,
         // keep the translated device active even before its first button press.
         if prefers_xbox360_bridge(gilrs)
-            && self.devices.active.is_none_or(|id| !is_xbox360(&gilrs.gamepad(id)))
+            && self
+                .devices
+                .active
+                .is_none_or(|id| !is_xbox360(&gilrs.gamepad(id)))
         {
             self.devices.active = gilrs
                 .gamepads()
@@ -234,9 +238,9 @@ impl Pads {
                 .map(|(_, pad)| pad);
             self.devices.dualsense = first.as_ref().is_some_and(is_dualsense);
             self.device = first.as_ref().map(device_of);
-            self.style = first
-                .as_ref()
-                .map_or(GlyphStyle::Auto, |pad| GlyphStyle::of_vendor(pad.vendor_id()));
+            self.style = first.as_ref().map_or(GlyphStyle::Auto, |pad| {
+                GlyphStyle::of_vendor(pad.vendor_id())
+            });
             return PadState::default();
         };
         self.device = Some(device_of(&pad));
@@ -366,9 +370,9 @@ impl PadRouter {
     }
 
     pub(in crate::game) fn connected(&self, id: PadId) -> bool {
-        self.gilrs.as_ref().is_some_and(|g| {
-            accepts_gamepad(g, id) && g.connected_gamepad(id).is_some()
-        })
+        self.gilrs
+            .as_ref()
+            .is_some_and(|g| accepts_gamepad(g, id) && g.connected_gamepad(id).is_some())
     }
 
     /// The kind of controller (its maker, model and bus; two of one model share it), to know it
@@ -394,7 +398,9 @@ impl PadRouter {
             .as_ref()
             .filter(|g| accepts_gamepad(g, id))
             .and_then(|g| g.connected_gamepad(id))
-            .map_or(GlyphStyle::Auto, |pad| GlyphStyle::of_vendor(pad.vendor_id()))
+            .map_or(GlyphStyle::Auto, |pad| {
+                GlyphStyle::of_vendor(pad.vendor_id())
+            })
     }
 
     pub(in crate::game) fn device(&self, id: PadId) -> Option<Device> {
