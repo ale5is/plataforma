@@ -345,6 +345,9 @@ impl Game<'_> {
         if let Some(mut previous) = self.renderer.take() {
             previous.release_surface();
             drop(previous);
+            log::info!(
+                "Horizon: recreating the graphics device for resource-pack reload to avoid overlapping renderer allocations"
+            );
         }
         let renderer = match self
             .window
