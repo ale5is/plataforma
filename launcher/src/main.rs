@@ -1197,7 +1197,8 @@ impl Launcher {
                     self.auth_progress.remove(&uuid);
                     match result {
                         Ok(owns) => {
-                            self.accounts = Accounts::load();                            self.auth_status.remove(&uuid);
+                            self.accounts = Accounts::load();
+                            self.auth_status.remove(&uuid);
                             self.owner = Some(owns);
                         }
                         Err(e) => self.sign_in_state = Some(SignInState::Done(Err(e))),
@@ -2410,7 +2411,8 @@ impl Launcher {
                     });
                 }
             }
-        })        .detach();
+        })
+        .detach();
     }
 }
 
@@ -3609,7 +3611,8 @@ impl Launcher {
                 .hover(move |s| s.border_color(plate::alpha(n.stroke, 3. * n.stroke_alpha)))
                 .child(
                     div()
-                        .flex()                        .flex_col()
+                        .flex()
+                        .flex_col()
                         .gap(px(2.))
                         .child(
                             shell::text(theme::night::CAPTION, t.muted)
@@ -4808,7 +4811,8 @@ impl Launcher {
                         cx.listener(move |this, _: &ClickEvent, _, cx| {
                             this.play_as(account::Player::Microsoft(uuid.clone()));
                             cx.notify();
-                        }),                    ),
+                        }),
+                    ),
                 );
             }
             let sign_in_progress = self
@@ -6007,7 +6011,8 @@ fn window_failed<T>(error: impl std::fmt::Debug) -> T {
                     .spawn()
             });
             if again.is_ok() {
-                std::process::exit(0);            }
+                std::process::exit(0);
+            }
         }
     }
     panic!("window: {error:?}")
