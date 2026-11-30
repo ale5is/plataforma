@@ -1799,6 +1799,8 @@ impl Launcher {
         };
         self.importing_build = true;
         self.import_error = None;
+        self.settings.install_new_versions = Some(false);
+        self.save_settings();
         let release = release.clone();
         let tx = self.tx.clone();
         std::thread::spawn(move || {
