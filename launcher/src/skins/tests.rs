@@ -98,7 +98,7 @@ fn a_kept_look_reaches_the_game_only_with_its_files() {
     );
     assert_eq!(
         serde_json::to_string(&Look::default()).unwrap(),
-        r#"{"model":"classic"}"#
+        r#"{"model":"slim"}"#
     );
     std::fs::remove_dir_all(&root).unwrap();
 }
