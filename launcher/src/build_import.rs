@@ -37,26 +37,32 @@ pub struct RemoteRelease {
     pub sha256: String,
 }
 
-/// Reads only the latest stable PavoHorizon release and its Windows x64 client asset.
+/// Reads the newest published PavoHorizon build (including its prerelease builds) and its
+/// Windows x64 client asset. GitHub's /releases/latest excludes prereleases, so use the release list.
 pub fn latest_remote_release() -> Result<RemoteRelease, String> {
     if !cfg!(all(target_os = "windows", target_arch = "x86_64")) {
         return Err("The published PavoHorizon client is currently for Windows x64.".into());
     }
     let response = backend::get(&format!(
-        "https://api.github.com/repos/{REMOTE_REPO}/releases/latest"
+        "https://api.github.com/repos/{REMOTE_REPO}/releases?per_page=100"
     ))?;
     let body = response.into_string().map_err(|e| e.to_string())?;
-    let release: serde_json::Value =
+    let releases: serde_json::Value =
         serde_json::from_str(&body).map_err(|e| format!("GitHub release data: {e}"))?;
-    if release["draft"].as_bool().unwrap_or(true)
-        || release["prerelease"].as_bool().unwrap_or(true)
-    {
-        return Err("The latest PavoHorizon release is not a published stable release.".into());
-    }
+    let release = releases
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|release| {
+            !release["draft"].as_bool().unwrap_or(true)
+                && release["tag_name"]
+                    .as_str()
+                    .is_some_and(|tag| tag.starts_with("build-"))
+        })
+        .ok_or("No published PavoHorizon build was found.")?;
     let tag = release["tag_name"]
         .as_str()
-        .filter(|tag| tag.starts_with("build-"))
-        .ok_or("The latest PavoHorizon release has no valid build tag.")?
+        .ok_or("The latest PavoHorizon build has no tag.")?
         .to_owned();
     let asset = release["assets"]
         .as_array()
@@ -69,6 +75,10 @@ pub fn latest_remote_release() -> Result<RemoteRelease, String> {
         .and_then(|value| value.strip_prefix("sha256:"))
         .filter(|value| value.len() == 64 && value.bytes().all(|b| b.is_ascii_hexdigit()))
         .ok_or_else(|| format!("{tag} has no valid SHA-256 digest for {REMOTE_ASSET}."))?;
+    let url = asset["browser_download_url"]
+        .as_str()
+        .filter(|url| url.starts_with("https://github.com/ale5is/plataforma/releases/download/"))
+        .ok_or("The PavoHorizon asset has an unexpected download URL.")?;
     Ok(RemoteRelease {
         tag,
         name: release["name"].as_str().unwrap_or("PavoHorizon").to_owned(),
@@ -78,10 +88,7 @@ pub fn latest_remote_release() -> Result<RemoteRelease, String> {
             .chars()
             .take(10)
             .collect(),
-        url: asset["browser_download_url"]
-            .as_str()
-            .ok_or("The PavoHorizon asset has no download URL.")?
-            .to_owned(),
+        url: url.to_owned(),
         size: asset["size"].as_u64().ok_or("The PavoHorizon asset has no size.")?,
         sha256: digest.to_owned(),
     })
