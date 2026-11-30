@@ -1197,8 +1197,7 @@ impl Launcher {
                     self.auth_progress.remove(&uuid);
                     match result {
                         Ok(owns) => {
-                            self.accounts = Accounts::load();                            self.auth_status.remove(&uuid);                            self.owner = Some(owns);                        }
-                        Err(e) => self.sign_in_state = Some(SignInState::Done(Err(e))),
+                            self.accounts = Accounts::load();                            self.auth_status.remove(&uuid);                            self.owner = Some(owns);                        }                        Err(e) => self.sign_in_state = Some(SignInState::Done(Err(e))),
                     }
                 }
                 Msg::Playing(playing) => self.playing = playing,
@@ -2064,7 +2063,7 @@ impl Launcher {
                     .flex_col()
                     .gap(px(5.))
                     .flex_1()
-                    .child(text(theme::HEADING).text_color(t.ink).child("PavoHorizon"))
+                    .child(text(theme::HEADING).text_color(t.ink).child("PavoHorizon 1.0"))
                     .child(details)
                     .children(self.import_error.clone().map(|error| notice(error, &t))),
             )
@@ -2397,8 +2396,7 @@ impl Launcher {
             directories: false,
             multiple: false,
             prompt: Some("Choose".into()),        });
-        cx.spawn(async move |this, cx| {
-            if let Ok(Ok(Some(mut paths))) = paths.await {
+        cx.spawn(async move |this, cx| {            if let Ok(Ok(Some(mut paths))) = paths.await {
                 if let Some(path) = paths.pop() {
                     let _ = this.update(cx, |this, cx| {
                         this.settings.minecraft_jar = Some(path);
@@ -3597,8 +3595,7 @@ impl Launcher {
                 .h(px(theme::night::PLAY))
                 .pl(px(14.))                .pr(px(12.))
                 .rounded(px(theme::night::RADIUS_CONTROL))
-                .bg(plate::alpha(n.card_hi, n.card_hi_alpha))
-                .border_1()
+                .bg(plate::alpha(n.card_hi, n.card_hi_alpha))                .border_1()
                 .border_color(plate::alpha(n.stroke, n.stroke_alpha))
                 .cursor_pointer()
                 .hover(move |s| s.border_color(plate::alpha(n.stroke, 3. * n.stroke_alpha)))
@@ -4797,8 +4794,7 @@ impl Launcher {
                 );            } else {
                 let uuid = uuid.clone();
                 actions = actions.child(
-                    button(format!("select-{i}"), "Play as", Kind::Secondary, &t).on_click(
-                        cx.listener(move |this, _: &ClickEvent, _, cx| {
+                    button(format!("select-{i}"), "Play as", Kind::Secondary, &t).on_click(                        cx.listener(move |this, _: &ClickEvent, _, cx| {
                             this.play_as(account::Player::Microsoft(uuid.clone()));
                             cx.notify();
                         }),                    ),
@@ -5997,8 +5993,7 @@ fn window_failed<T>(error: impl std::fmt::Debug) -> T {
                     .env(NO_COMPOSITION, "1")
                     .spawn()
             });
-            if again.is_ok() {
-                std::process::exit(0);            }
+            if again.is_ok() {                std::process::exit(0);            }
         }
     }
     panic!("window: {error:?}")
