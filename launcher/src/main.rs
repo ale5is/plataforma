@@ -578,6 +578,14 @@ impl Launcher {
         {
             settings.selected = installed.first().cloned();
         }
+        // PavoHorizon is this fork's default playable client whenever one is installed.
+        if let Some(pavo) = installed
+            .iter()
+            .filter(|tag| build_import::is_pavo(tag))
+            .max()
+        {
+            settings.selected = Some(pavo.clone());
+        }
         // Pin the window's chrome (macOS title bar) to the choice before the theme reads
         // `window.appearance()`, so both draw the same look.
         titlebar::apply_appearance(window, settings.appearance);
