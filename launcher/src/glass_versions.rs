@@ -99,53 +99,26 @@ impl Launcher {
             );
         // The space they take and Import a game build (not in the mockup): a quiet line above
         // the list.
-        let import: AnyElement = if self.importing_build {
-            div()
-                .flex()
-                .items_center()
-                .gap(px(10.))
-                .w(px(180.))
-                .child(progress_bar(None, &t))
-                .child(ui::text(13., FontWeight::NORMAL, ink::QUIET).child(tr("Importing…")))
-                .into_any_element()
-        } else {
-            ui::quiet("import-build", tr("Import a game build…"), 36., &t)
-                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.import_build(cx)))
-                .into_any_element()
-        };
-        let mut page = div().flex().flex_col().child(head).child(
-            div()
-                .flex()
-                .items_center()
-                .justify_between()
-                .gap(px(16.))
-                .mb(px(10.))
-                .child(
-                    ui::text(13., FontWeight::NORMAL, ink::QUIET).when(used > 0, |d| {
+        let mut page = div()
+            .flex()
+            .flex_col()
+            .child(head)
+            .child(self.pavo_build_panel(cx))
+            .child(
+                ui::text(13., FontWeight::NORMAL, ink::QUIET)
+                    .when(used > 0, |d| {
                         d.child(trf(
                             "Installed versions use {size}.",
                             &[("size", &megabytes(used))],
                         ))
                     }),
-                )
-                .child(import),
-        );
+            );
         page = page
             .children(self.import_error.clone().map(|e| notice(e, &t).mb(px(10.))))
             .children(self.glass_local_builds(
-                "Native mod builds",
-                native_mods::is_native,
+                "PavoHorizon",
+                build_import::is_pavo,
                 None,
-                on_disk,
-                cx,
-            ))
-            .children(self.glass_local_builds(
-                "Imported builds",
-                build_import::is_imported,
-                Some(tr(
-                    "Unsigned: you picked these programs yourself, and Horizon can't \
-                    check where they came from. Updates never replace them.",
-                )),
                 on_disk,
                 cx,
             ));
@@ -163,11 +136,15 @@ impl Launcher {
                     ),
                 )
             }
-            Load::Ready(r) if r.is_empty() => {
-                return page.child(centered(tr("No releases yet."), &t));
-            }
-            Load::Ready(r) => r,
+            Load::Ready(r) => r
+                .iter()
+                .filter(|release| horizon_launcher::nightly::date_of(&release.tag).is_none())
+                .cloned()
+                .collect::<Vec<_>>(),
         };
+        if releases.is_empty() {
+            return page;
+        }
         let keep = |i: usize| {
             let tag = &releases[i].tag;
             self.installing.as_ref().is_some_and(|(t, _)| t == tag)
