@@ -667,15 +667,14 @@ pub fn install(home: &Path, found: &Resolved, packed: &Packed) -> Result<Origin,
 pub fn read_local(path: &Path) -> Result<Packed, String> {
     if !path
         .extension()
-        .is_some_and(|extension| extension.eq_ignore_ascii_case("hnmod"))
+        .is_some_and(|extension| extension.to_string_lossy().eq_ignore_ascii_case("hnmod"))
     {
         return Err("Choose a .hnmod native mod bundle. Other file types aren't supported here.".into());
     }
-    let mut file = fs::File::open(path)
+    let file = fs::File::open(path)
         .map_err(|e| format!("{}: {e}", path.display()))?;
     let mut bytes = Vec::new();
-    file.by_ref()
-        .take(MAX_ASSET + 1)
+    file.take(MAX_ASSET + 1)
         .read_to_end(&mut bytes)
         .map_err(|e| format!("{}: {e}", path.display()))?;
     if bytes.len() as u64 > MAX_ASSET {
