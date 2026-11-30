@@ -1404,7 +1404,13 @@ impl Launcher {
                     self.installed = backend::installed();
                     match result {
                         // `build_import::import` saved the selection; this keeps the window's copy.
-                        Ok(tag) => self.settings.selected = Some(tag),
+                        Ok(tag) => {
+                            self.settings.selected = Some(tag);
+                            if build_import::is_pavo(&tag) {
+                                self.settings.install_new_versions = Some(false);
+                                self.save_settings();
+                            }
+                        },
                         Err(e) => self.import_error = Some(e),
                     }
                 }
