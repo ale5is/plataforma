@@ -370,8 +370,8 @@ impl Launcher {
                 } else {
                     self.glass_version_actions(&tag, cx).into_any_element()
                 };
-                let title = horizon_launcher::nightly::label(&tag)
-                    .or_else(|| build_import::label(&tag))
+                let title = build_import::label(&tag)
+                    .or_else(|| horizon_launcher::nightly::label(&tag))
                     .unwrap_or_else(|| tag.trim_start_matches('v').to_string());
                 d = d.child(self.glass_version_card(&tag, title, &mut line, false, on_disk, right));
             }
