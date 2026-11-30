@@ -1394,4 +1394,49 @@ mod tests {
         });
         assert_eq!(missed, Vec::<String>::new());
     }
+
+    #[test]
+    fn controller_settings_and_button_explanations_are_translated_to_spanish() {
+        let (_, missed) = lang::scoped(lang::Language::load(&[], "es_es"), || {
+            for (page, groups) in rows() {
+                lang::get(page.name());
+                lang::get(page.about());
+                for (group, rows) in groups {
+                    lang::get(group);
+                    for row in rows {
+                        lang::get(row.text);
+                    }
+                }
+            }
+            for text in [
+                "Controller",
+                "Player profile",
+                "Vendor and product",
+                "Detected glyphs",
+                "Glyphs in use",
+                "Unknown",
+                "No controller",
+                "Editing: %s",
+                "Press the button for this. %s cancels.",
+                "This button also does: %s",
+                "Hotbar: Previous Slot",
+                "Hotbar: Next Slot",
+                "horizon.splitscreen.prompt.controller_connected",
+                "horizon.splitscreen.prompt.controller_disconnected",
+                "horizon.splitscreen.prompt.controller_disconnected.hint",
+                "horizon.pad.notice.connected.press",
+                "horizon.splitscreen.prompt.join.one",
+                "horizon.splitscreen.prompt.join.many",
+                "horizon.splitscreen.prompt.join.yes",
+                "horizon.splitscreen.prompt.join.as_p1",
+                "horizon.splitscreen.prompt.join.no",
+                "horizon.splitscreen.prompt.lost",
+                "horizon.splitscreen.prompt.lost.use_another",
+                "horizon.splitscreen.prompt.lost.leave",
+            ] {
+                lang::get(text);
+            }
+        });
+        assert_eq!(missed, Vec::<String>::new());
+    }
 }

@@ -60,8 +60,7 @@ impl Uploads {
         let Some(size) = NonZeroU64::new((padded * height as usize) as u64) else {
             return;
         };
-        let alignment = NonZeroU64::new(TEXTURE_COPY_OFFSET_ALIGNMENT)
-            .expect("non-zero alignment");
+        let alignment = NonZeroU64::new(TEXTURE_COPY_OFFSET_ALIGNMENT).expect("non-zero alignment");
         let slice = self.allocate(size, alignment);
         {
             let mut view = slice

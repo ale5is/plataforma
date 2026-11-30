@@ -186,6 +186,7 @@ pub fn list_textures(root: &Path) -> Vec<String> {
                 files
                     .iter()
                     .filter_map(|file| file.strip_suffix(".png"))
+                    .filter(|rel| !rel.is_empty() && !rel.starts_with('/') && !rel.ends_with('/'))
                     .map(|rel| format!("{namespace}:{rel}")),
             );
             continue;
@@ -210,7 +211,15 @@ pub fn list_textures(root: &Path) -> Vec<String> {
                     && let Ok(rel) = p.strip_prefix(&base)
                 {
                     let rel = rel.with_extension("").to_string_lossy().replace('\\', "/");
-                    out.push(format!("{namespace}:{rel}"));
+                    if !rel.is_empty()
+                        && !rel.starts_with('/')
+                        && !rel.ends_with('/')
+                        && rel
+                            .split('/')
+                            .all(|part| !part.is_empty() && part != "." && part != "..")
+                    {
+                        out.push(format!("{namespace}:{rel}"));
+                    }
                 }
             }
         }
@@ -222,8 +231,8 @@ pub fn list_textures(root: &Path) -> Vec<String> {
 /// resource path, wherever the folder: `directory` is not used for it. An id whose path would
 /// leave the root (a pack's model may write any) names a file that is never there.
 pub fn texture_path(root: &Path, texture: &str, directory: &str) -> PathBuf {
-    // No file can have a NUL in its name, so this one is never there.
-    const NOWHERE: &str = "assets/minecraft/textures/horizon/\0refused.png";
+    // Use a safe, deliberately absent path. Passing a NUL through Windows file APIs panics.
+    const NOWHERE: &str = "assets/minecraft/textures/horizon/__horizon_invalid_resource_path__.png";
     if texture.starts_with("horizon_cit:") {
         return root.join(
             crate::cit_assets::resource(texture, "png")
@@ -233,7 +242,14 @@ pub fn texture_path(root: &Path, texture: &str, directory: &str) -> PathBuf {
     }
     let (namespace, path) = texture.split_once(':').unwrap_or(("minecraft", texture));
     let rel = format!("assets/{namespace}/{directory}/{path}.png");
-    root.join(if horizon_optifine::paths::valid(&rel) {
+    let valid_id = !namespace.is_empty()
+        && !path.is_empty()
+        && !path.starts_with('/')
+        && !path.ends_with('/')
+        && path
+            .split('/')
+            .all(|part| !part.is_empty() && part != "." && part != "..");
+    root.join(if valid_id && horizon_optifine::paths::valid(&rel) {
         &rel
     } else {
         NOWHERE
@@ -439,6 +455,43 @@ mod tests {
         t.sort();
         t
     }
+    #[test]
+    fn empty_texture_paths_never_resolve_to_a_directory() {
+        let root = Path::new("resource-pack");
+        for id in [
+            "minecraft:block/",
+            "minecraft:",
+            "minecraft:/stone",
+            "minecraft:block/../item",
+        ] {
+            let path = texture_path(root, id, "textures");
+            assert!(
+                !path.to_string_lossy().contains('\0'),
+                "{id} produced a path that Windows APIs cannot accept: {}",
+                path.display()
+            );
+        }
+        assert_eq!(
+            texture_path(root, "minecraft:block/stone", "textures"),
+            root.join("assets/minecraft/textures/block/stone.png")
+        );
+    }
+
+    #[test]
+    fn texture_listing_skips_png_files_without_a_resource_name() {
+        let root =
+            std::env::temp_dir().join(format!("horizon-empty-texture-name-{}", std::process::id()));
+        let directory = root.join("assets/minecraft/textures/block");
+        fs::create_dir_all(&directory).unwrap();
+        fs::write(directory.join(".png"), b"not decoded by the listing").unwrap();
+        fs::write(directory.join("stone.png"), b"not decoded by the listing").unwrap();
+
+        let listed = list_textures(&root);
+        fs::remove_dir_all(&root).unwrap();
+
+        assert_eq!(listed, ["minecraft:block/stone"]);
+    }
+
     #[test]
     fn sources_run_in_order() {
         let sources = decode(

@@ -2422,6 +2422,29 @@ impl Renderer {
     }
 }
 impl Renderer {
+    /// Wait for submitted work and release the large resource-pack texture arrays
+    /// before a replacement renderer uploads the next pack on this device.
+    pub fn release_sprite_arrays_for_replacement(&self) -> Result<()> {
+        self.device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .map_err(|error| {
+                std::io::Error::other(format!(
+                    "waiting for the GPU before replacing resource-pack textures: {error}"
+                ))
+            })?;
+        for texture in &self.sprite_textures {
+            texture.destroy();
+        }
+        if let Some(maps) = &self.pbr_maps {
+            for pair in maps {
+                for texture in pair {
+                    texture.destroy();
+                }
+            }
+        }
+        Ok(())
+    }
+
     pub async fn new(
         window: Arc<Window>,
         offscreen: bool,
@@ -2567,6 +2590,9 @@ impl Renderer {
             }
             (config, Vec::new(), hdr_output)
         };
+        // Catch GPU allocation failures during renderer construction. Keep this
+        // scope below the early configuration errors so every return path pops it.
+        let oom_scope = device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
         let offscreen = surface
             .is_none()
             .then(|| Self::offscreen_target(&device, &config));
@@ -3033,6 +3059,24 @@ impl Renderer {
                 split,
             ),
         };
+        let sprite_bytes: u64 = prepared
+            .sprites
+            .iter()
+            .map(|(bytes, _)| bytes.len() as u64)
+            .sum();
+        let (normal_bytes, specular_bytes) = prepared
+            .pbr
+            .as_ref()
+            .map_or((0, 0), |(normals, specular, _, _, _)| {
+                (normals.len() as u64, specular.len() as u64)
+            });
+        log::info!(
+            "Horizon: renderer texture upload: block sprites {:.1} MiB, LabPBR normals {:.1} MiB, LabPBR specular {:.1} MiB, total {:.1} MiB",
+            sprite_bytes as f64 / (1 << 20) as f64,
+            normal_bytes as f64 / (1 << 20) as f64,
+            specular_bytes as f64 / (1 << 20) as f64,
+            (sprite_bytes + normal_bytes + specular_bytes) as f64 / (1 << 20) as f64,
+        );
         let mut mip_levels = 1;
         let gl = adapter.get_info().backend == wgpu::Backend::Gl;
         // Keep every colour layer's companion, split by the same device limit. Native
@@ -3232,12 +3276,49 @@ impl Renderer {
         });
         let (atlas_pixels, atlas_width, atlas_height) = hud_atlas;
         let limit = device.limits().max_texture_dimension_2d;
+        let expected_atlas_bytes = usize::try_from(atlas_width)
+            .ok()
+            .and_then(|width| {
+                usize::try_from(atlas_height)
+                    .ok()
+                    .and_then(|height| width.checked_mul(height))
+            })
+            .and_then(|pixels| pixels.checked_mul(4));
+        let Some(expected_atlas_bytes) = expected_atlas_bytes else {
+            let _ = oom_scope.pop().await;
+            return Err(format!(
+                "the shared atlas dimensions overflow: {atlas_width}x{atlas_height}"
+            )
+            .into());
+        };
+        if atlas_width == 0 || atlas_height == 0 {
+            let _ = oom_scope.pop().await;
+            return Err(format!(
+                "the shared atlas has invalid dimensions: {atlas_width}x{atlas_height}"
+            )
+            .into());
+        }
         if atlas_width.max(atlas_height) > limit {
+            let _ = oom_scope.pop().await;
             return Err(format!(
                 "the shared atlas is {atlas_width}x{atlas_height}; this GPU allows {limit}x{limit}"
             )
             .into());
         }
+        if atlas_pixels.len() != expected_atlas_bytes {
+            let _ = oom_scope.pop().await;
+            return Err(format!(
+                "the shared atlas pixel buffer is inconsistent: {atlas_width}x{atlas_height} RGBA8 requires {expected_atlas_bytes} bytes, received {}",
+                atlas_pixels.len()
+            )
+            .into());
+        }
+        log::info!(
+            "Horizon: shared atlas upload: {atlas_width}x{atlas_height}, {} bytes ({:.2} MiB)",
+            atlas_pixels.len(),
+            atlas_pixels.len() as f64 / (1024.0 * 1024.0)
+        );
+        let atlas_validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
         let atlas = device.create_texture_with_data(
             &queue,
             &wgpu::TextureDescriptor {
@@ -3260,6 +3341,20 @@ impl Renderer {
             wgpu::util::TextureDataOrder::LayerMajor,
             atlas_pixels,
         );
+        if let Some(error) = atlas_validation.pop().await {
+            let oom_error = oom_scope.pop().await;
+            let message = match oom_error {
+                Some(oom) => format!(
+                    "uploading the shared atlas ({atlas_width}x{atlas_height}, {} bytes) failed validation: {error}; GPU allocation also failed: {oom}",
+                    atlas_pixels.len()
+                ),
+                None => format!(
+                    "uploading the shared atlas ({atlas_width}x{atlas_height}, {} bytes) failed validation: {error}",
+                    atlas_pixels.len()
+                ),
+            };
+            return Err(message.into());
+        }
         let atlas_view = atlas.create_view(&Default::default());
         // vanilla's `GlintSampler`: enchanted_glint_item as its own texture,
         // repeated per pixel (`clamp: false`), linear without mipmaps
@@ -3316,13 +3411,19 @@ impl Renderer {
             glint_armor_pixels,
         );
         let glint_armor_view = glint_armor_texture.create_view(&Default::default());
-        let mut hud = HudRenderer::new(
+        let mut hud = match HudRenderer::new(
             &device,
             frame_format,
             &atlas_view,
             &glint_view,
             &glint_sampler,
-        )?;
+        ) {
+            Ok(hud) => hud,
+            Err(error) => {
+                let _ = oom_scope.pop().await;
+                return Err(error);
+            }
+        };
         hud.atlas_texture = Some(atlas.clone());
         let entity_step = crate::spans::startup::step("renderer.entity_pipelines");
         let entity_shader = kept.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -4502,7 +4603,7 @@ impl Renderer {
             ));
         }
         let world_primitives = world_primitives::WorldPrimitives::new(&device, frame_format);
-        Ok(Self {
+        let renderer = Self {
             display: DisplayWatch::default(),
             display_fresh: false,
             instance,
@@ -4752,7 +4853,15 @@ impl Renderer {
                 .then(capture::Copies::default),
             capture: None,
             capture_result: None,
-        })
+        };
+        if let Some(error) = oom_scope.pop().await {
+            drop(renderer);
+            return Err(std::io::Error::other(format!(
+                "GPU ran out of memory while building the renderer: {error}"
+            ))
+            .into());
+        }
+        Ok(renderer)
     }
     /// The first-person hand's quads, which follow `first` quads of the entity buffer.
     fn draw_hand(&self, pass: &mut wgpu::RenderPass<'_>, quads: u32, first: u32) {

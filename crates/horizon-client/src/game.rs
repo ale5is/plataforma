@@ -21165,6 +21165,12 @@ fn build_renderer(
     // Made here when the worker did not: the renderer's own fallback has no LabPBR maps.
     let prepared = Some(prepared.unwrap_or_else(|| prepare_renderer_textures(pack)));
     let atlas_pixels = atlas.pixels();
+    if let Some(previous) = previous {
+        // The old renderer's block and LabPBR arrays can occupy hundreds of MiB.
+        // Finish their queued work and release them before uploading the replacement
+        // pack, while retaining the device and reusable shader pipelines.
+        previous.release_sprite_arrays_for_replacement()?;
+    }
     let mut renderer = pollster::block_on(Renderer::new(
         window,
         offscreen,
