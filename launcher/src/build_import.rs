@@ -125,10 +125,16 @@ pub fn is_imported(version: &str) -> bool {
     version.starts_with(PREFIX)
 }
 
-/// An imported build as a player reads it: `Imported · 2026-11-01`, or None for any other version.
+/// Whether an imported version is the remotely published PavoHorizon client.
+pub fn is_pavo(version: &str) -> bool {
+    about(version).is_some_and(|about| about.file == REMOTE_ASSET)
+}
+
+/// An imported build's visible name.
 pub fn label(version: &str) -> Option<String> {
     let date = version.strip_prefix(PREFIX)?.get(..10)?;
-    Some(trf("Imported · {date}", &[("date", date)]))
+    let name = if is_pavo(version) { "PavoHorizon" } else { "Imported" };
+    Some(trf("{name} · {date}", &[("name", name), ("date", date)]))
 }
 
 /// What an imported build was made from: its `imported.json`.
