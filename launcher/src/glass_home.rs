@@ -11,7 +11,10 @@ use std::time::Instant;
 const TALL: f32 = 56.;
 /// The window width from which Home's head is laid out as the mockup's `xl` (1280 px); under it
 /// Play and the version are narrower and the invite code takes what is left of their row.
-const WIDE: f32 = 1280.;
+/// Widths at which the responsive launcher panels can keep their desktop arrangement.
+pub(super) const COMPACT: f32 = 960.;
+pub(super) const SIDE_BY_SIDE: f32 = 1120.;
+pub(super) const WIDE: f32 = 1280.;
 
 /// The instance name follows the available width instead of clipping at one fixed font size.
 fn home_title_size(window_width: f32) -> f32 {
