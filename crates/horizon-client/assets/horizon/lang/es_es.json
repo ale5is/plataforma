@@ -288,6 +288,7 @@
   "The glyph family the game picked from the controller's maker.": "Familia de símbolos que el juego eligió según el fabricante del mando.",
   "Glyphs": "Símbolos",
   "Follow the controller, or always show one family's buttons.": "Usa los símbolos del mando detectado o fuerza los de una familia.",
+  "Show the current controller actions and their assigned buttons in the game HUD.": "Mostrar en el HUD del juego las acciones actuales del mando y los botones asignados.",
   "The buttons menus show right now.": "Símbolos que muestran los menús actualmente.",
   "Feedback": "Respuesta",
   "Rumble when something happens to you.": "Vibración cuando ocurre algo en el juego.",
