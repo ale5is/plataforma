@@ -662,6 +662,53 @@ pub fn install(home: &Path, found: &Resolved, packed: &Packed) -> Result<Origin,
     Ok(record)
 }
 
+/// Reads a local `.hnmod` bundle with the same format and manifest checks as a registry bundle.
+/// It is only staged here: no mod code is run and nothing is installed yet.
+pub fn read_local(path: &Path) -> Result<Packed, String> {
+    if !path
+        .extension()
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("hnmod"))
+    {
+        return Err("Choose a .hnmod native mod bundle. Other file types aren't supported here.".into());
+    }
+    let mut file = fs::File::open(path)
+        .map_err(|e| format!("{}: {e}", path.display()))?;
+    let mut bytes = Vec::new();
+    file.by_ref()
+        .take(MAX_ASSET + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|e| format!("{}: {e}", path.display()))?;
+    if bytes.len() as u64 > MAX_ASSET {
+        return Err("The file is bigger than 64 MiB: not a native mod bundle.".into());
+    }
+    checked(&bytes, &scratch("local"))
+}
+
+/// Installs a checked local bundle without creating a GitHub origin record.
+/// Existing mods are never overwritten by an import.
+pub fn install_local(home: &Path, packed: &Packed) -> Result<String, String> {
+    let target = home.join(INSTALLED).join(format!("{}.hnmod", packed.id));
+    if target.exists() {
+        return Err(format!(
+            "{} is already installed. Remove it before importing another copy.",
+            packed.id
+        ));
+    }
+    fs::create_dir_all(home.join(INSTALLED)).map_err(|e| e.to_string())?;
+    fs::copy(&packed.file, &target).map_err(|e| format!("{}: {e}", target.display()))?;
+    if let Err(error) = java::set_enabled(home, &packed.id, true) {
+        let _ = fs::remove_file(&target);
+        return Err(error);
+    }
+    let _ = fs::remove_file(&packed.file);
+    Ok(format!("Installed {} {} from a local file. Build it on the Mods page.", packed.id, packed.version))
+}
+
+/// Removes a locally staged bundle when the player cancels its review.
+pub fn discard_local(packed: &Packed) {
+    let _ = fs::remove_file(&packed.file);
+}
+
 /// Removes mod `id` installed from GitHub; false when it wasn't.
 pub fn remove(home: &Path, id: &str) -> Result<bool, String> {
     if origin(home, id).is_none() {
