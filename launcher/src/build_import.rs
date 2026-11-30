@@ -141,7 +141,7 @@ pub fn label(version: &str) -> Option<String> {
 /// Older in-place installations have no release tag and are offered an update once.
 pub fn pavo_release_tag(version: &str) -> Option<String> {
     let record = fs::read_to_string(backend::version_dir(version).join(PAVO_RECORD)).ok()?;
-    serde_json::from_str::<serde_json::Value>(&record)?["release_tag"]
+    serde_json::from_str::<serde_json::Value>(&record).ok()?["release_tag"]
         .as_str()
         .map(str::to_owned)
 }
