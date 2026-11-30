@@ -97,10 +97,10 @@ pub fn rows() -> Vec<(Page, Vec<(&'static str, Vec<Setting>)>)> {
             vec![
                 (
                     "Controller",
-                    vec![option(
-                        Opt::PadEnabled,
-                        "Off, the game ignores every controller for this player.",
-                    )],
+                    vec![
+                        option(Opt::PadEnabled, "Off, the game ignores every controller for this player."),
+                        option(Opt::PadHud, "Show the current controller actions and their assigned buttons in the game HUD."),
+                    ],
                 ),
                 (
                     "Look",
@@ -271,6 +271,7 @@ impl Item {
         let c = &s.controller;
         match self {
             Item::Option(Opt::PadEnabled) => Some(c.enabled),
+            Item::Option(Opt::PadHud) => Some(c.show_hud),
             Item::Option(Opt::PadVibration) => Some(c.vibration),
             Item::Option(Opt::PadAdaptiveTriggers) => Some(c.adaptive_triggers),
             Item::Option(Opt::PadInvertX) => Some(c.invert_x),
@@ -1257,6 +1258,7 @@ mod tests {
         // Every setting the old page had is still here.
         for opt in [
             Opt::PadEnabled,
+            Opt::PadHud,
             Opt::PadVibration,
             Opt::PadAdaptiveTriggers,
             Opt::PadLightbar,
