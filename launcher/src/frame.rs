@@ -780,9 +780,9 @@ impl Launcher {
                     .items_center()
                     .gap(px(6.))
                     .children(build_log)
-                    .child(account.flex_none())
-                    .children(sign_in.map(|button| button.flex_none()))
-                    .child(settings.flex_none()),
+                    .child(div().flex_none().child(account))
+                    .children(sign_in.map(|button| div().flex_none().child(button)))
+                    .child(div().flex_none().child(settings)),
             )
     }
 
