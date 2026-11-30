@@ -13,6 +13,8 @@ enum Event {
     /// The mods of a source, fetched and checked, when there is a choice to make.
     Fetched(Resolved, Result<Vec<Packed>, String>),
     Installed(Result<String, String>),
+    LocalReady(Result<Packed, String>),
+    LocalInstalled(Result<String, String>),
 }
 
 enum Stage {
@@ -22,6 +24,7 @@ enum Stage {
     /// is for.
     Review(Resolved, Option<String>),
     Pick(Resolved, Vec<Packed>),
+    LocalReview(Packed),
 }
 
 pub(super) struct Github {
@@ -60,7 +63,7 @@ impl Github {
     }
 
     pub(super) fn busy(&self) -> bool {
-        matches!(self.stage, Stage::Working(_))
+        matches!(self.stage, Stage::Working(_) | Stage::LocalReview(_))
     }
 
     fn reread(&mut self, home: &Path) {
@@ -118,6 +121,22 @@ impl Launcher {
                     self.github.stage = Stage::Idle;
                     self.github.message = Some(Err(e));
                 }
+                Event::LocalReady(Ok(packed)) => self.github.stage = Stage::LocalReview(packed),
+                Event::LocalReady(Err(e)) => {
+                    self.github.stage = Stage::Idle;
+                    self.github.message = Some(Err(e));
+                }
+                Event::LocalInstalled(result) => {
+                    self.github.stage = Stage::Idle;
+                    if result.is_ok() {
+                        self.settings.native_mods_noticed = true;
+                        self.save_settings();
+                    }
+                    self.instance_mods_changed();
+                    self.github.message = Some(result);
+                    let home = self.mods.home();
+                    self.github.reread(&home);
+                }
                 Event::Installed(result) => {
                     self.github.stage = Stage::Idle;
                     if result.is_ok() {
@@ -161,6 +180,51 @@ impl Launcher {
             Ok(link) => self.github_resolve(link, None),
             Err(e) => self.github.message = Some(Err(e)),
         }
+    }
+
+    /// Opens a local .hnmod bundle, validates it off the UI thread, then asks for trust.
+    fn github_import_local(&mut self, cx: &mut Context<Self>) {
+        if self.github.busy() {
+            return;
+        }
+        let paths = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some(tr("Import native mod").into()),
+        });
+        let tx = self.github.tx.clone();
+        cx.spawn(async move |this, cx| {
+            if let Ok(Ok(Some(mut paths))) = paths.await {
+                if let Some(path) = paths.pop() {
+                    let _ = this.update(cx, |this, cx| {
+                        this.github.message = None;
+                        this.github.stage = Stage::Working(tr("Checking local bundle…").into());
+                        cx.notify();
+                    });
+                    std::thread::spawn(move || {
+                        let _ = tx.send(Event::LocalReady(github_mods::read_local(&path)));
+                    });
+                }
+            }
+        })
+        .detach();
+    }
+
+    fn github_local_install(&mut self, packed: Packed) {
+        if self.github.busy() {
+            return;
+        }
+        self.github.stage = Stage::Working(tr("Installing local mod…").into());
+        let tx = self.github.tx.clone();
+        let home = self.mods.home();
+        std::thread::spawn(move || {
+            let result = github_mods::install_local(&home, &packed);
+            if result.is_err() {
+                github_mods::discard_local(&packed);
+            }
+            let _ = tx.send(Event::LocalInstalled(result));
+        });
     }
 
     /// Downloads and checks what the player agreed to; installs it unless there is a choice.
@@ -255,7 +319,7 @@ impl Launcher {
             .flex()
             .flex_col()
             .gap(px(12.))
-            .child(caps(tr("Add a native mod from GitHub")).text_color(t.muted))
+            .child(caps(tr("Add a native mod")).text_color(t.muted))
             .child(
                 text(theme::CAPTION).text_color(t.muted).child(
                     tr("A link to a repository (its latest release), a release, a branch or tag, or a commit. The launcher installs one exact release file or commit, never a branch that moves."),
@@ -268,7 +332,18 @@ impl Launcher {
                     .items_center()
                     .gap(px(12.))
                     .child(self.github_field(cx))
-                    .child(add),
+                    .child(add)
+                    .child({
+                        let local = button("github-import-local", "Import local .hnmod…", Kind::Secondary, &t);
+                        if busy {
+                            disabled(local)
+                        } else {
+                            local.on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                                this.github_import_local(cx);
+                                cx.notify();
+                            }))
+                        }
+                    }),
             );
         match std::mem::replace(&mut self.github.stage, Stage::Idle) {
             Stage::Idle => {}
@@ -283,6 +358,10 @@ impl Launcher {
             Stage::Pick(found, mods) => {
                 panel = panel.child(self.github_choice(&found, &mods, cx));
                 self.github.stage = Stage::Pick(found, mods);
+            }
+            Stage::LocalReview(packed) => {
+                panel = panel.child(self.github_local_review(&packed, cx));
+                self.github.stage = Stage::LocalReview(packed);
             }
         }
         match &self.github.message {
@@ -350,6 +429,47 @@ impl Launcher {
                                 cx.notify();
                             },
                         )),
+                    ),
+            )
+    }
+
+    /// The local bundle's manifest and the same explicit trust decision as GitHub imports.
+    fn github_local_review(&self, packed: &Packed, cx: &mut Context<Self>) -> Div {
+        let t = self.theme;
+        let install = packed.clone();
+        let cancel = packed.clone();
+        plate(&t)
+            .flex()
+            .flex_col()
+            .gap(px(10.))
+            .p(px(16.))
+            .text_size(px(theme::UI.px))
+            .text_color(t.ink)
+            .child(caps(tr("Not reviewed by the Horizon registry")).text_color(t.danger))
+            .child(trf(
+                "Local bundle: {id} {version}.",
+                &[("id", &packed.id), ("version", &packed.version)],
+            ))
+            .child(tr("Native mods run with full access to this computer. Only install a file you trust."))
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap(px(8.))
+                    .child(
+                        button("github-local-trust", "I trust this file: install", Kind::Primary, &t)
+                            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                                this.github_local_install(install.clone());
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        button("github-local-cancel", "Cancel", Kind::Ghost, &t)
+                            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                                github_mods::discard_local(&cancel);
+                                this.github.stage = Stage::Idle;
+                                cx.notify();
+                            })),
                     ),
             )
     }
