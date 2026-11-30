@@ -780,5 +780,6 @@
   "Editing: %s": "Editing: %s",
   "Press the button for this. %s cancels.": "Press the button for this. %s cancels.",
   "This button also does: %s": "This button also does: %s",
+  "horizon.options.controller_hud": "Show controller guide on screen",
   "horizon.pad.notice.connected.press": "Press to use it"
 }
