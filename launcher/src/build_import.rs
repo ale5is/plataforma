@@ -889,4 +889,15 @@ mod tests {
             assert!(asked(b).is_err(), "{b}");
         }
     }
+    #[test]
+    fn remote_download_filename_keeps_the_full_release_tag() {
+        assert_eq!(
+            remote_tag_from_path(Path::new("pavohorizon-build-2026-11-30-12345-2.zip")),
+            Some("build-2026-11-30".to_string())
+        );
+        assert_eq!(
+            remote_tag_from_path(Path::new("pavohorizon-not-a-release-12345-2.zip")),
+            None
+        );
+    }
 }
