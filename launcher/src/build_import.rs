@@ -185,6 +185,32 @@ fn base_for(
     }
 }
 
+/// A prepared official or imported installation that can supply the game files for a
+/// remotely published PavoHorizon build.
+fn remote_base_for(
+    installed: &[String],
+    requested: Option<&str>,
+    selected: Option<&str>,
+) -> Result<String, String> {
+    let usable = |version: &str| {
+        (official(version) || is_imported(version))
+            && installed.iter().any(|tag| tag == version)
+            && backend::is_prepared(version)
+    };
+    match requested {
+        Some(base) if usable(base) => Ok(base.to_owned()),
+        Some(base) => Err(format!("{base} is not an installed, prepared game build.")),
+        None => selected
+            .filter(|version| usable(version))
+            .map(str::to_owned)
+            .or_else(|| installed.iter().find(|version| usable(version)).cloned())
+            .ok_or_else(|| {
+                tr("Install and prepare a release first: PavoHorizon needs its game files.")
+                    .to_string()
+            }),
+    }
+}
+
 /// Installs the game program at `path` (or the one inside an archive there) as a new version on
 /// the game files of `requested` (default: [`base_for`]), prepared from another version where it
 /// can be, and selects it. Importing the same program again selects the version it made before.
@@ -216,7 +242,28 @@ fn import_inner(
         return Err(not_a_game(&file));
     }
     let selected = backend::Settings::load().selected;
-    let base = base_for(&backend::installed(), requested, selected.as_deref())?;
+    let installed = backend::installed();
+    if keep_existing {
+        let hash: String = Sha256::digest(&program)
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        let suffix = format!("-{}", &hash[..7]);
+        if let Some(existing) = installed
+            .iter()
+            .find(|tag| is_imported(tag) && tag.ends_with(&suffix))
+        {
+            let mut settings = backend::Settings::load();
+            settings.selected = Some(existing.clone());
+            settings.save()?;
+            return Ok(existing.clone());
+        }
+    }
+    let base = if keep_existing {
+        remote_base_for(&installed, requested, selected.as_deref())?
+    } else {
+        base_for(&installed, requested, selected.as_deref())?
+    };
     let date = chrono::Local::now().format("%Y-%m-%d").to_string();
     let tag = install_in(&backend::version_dir(""), &base, &program, &file, &date)?;
     if !keep_existing {
