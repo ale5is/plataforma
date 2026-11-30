@@ -16,9 +16,9 @@ pub const CAPE_ENV: &str = "HORIZON_OFFLINE_CAPE";
 #[serde(rename_all = "lowercase")]
 pub enum Model {
     /// Four-pixel arms ("Steve").
+    #[default]
     Classic,
     /// Three-pixel arms ("Alex").
-    #[default]
     Slim,
 }
 
