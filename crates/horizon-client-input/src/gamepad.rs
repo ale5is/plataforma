@@ -460,6 +460,8 @@ pub fn steam_keyboard(choice: TextKeyboard) -> bool {
 #[derive(Clone, Debug, PartialEq)]
 pub struct PadSettings {
     pub enabled: bool,
+    /// Show the controller's current action guide in the in-game HUD.
+    pub show_hud: bool,
     pub vibration: bool,
     /// A DualSense's triggers push back (Horizon's; docs/controllers.md).
     pub adaptive_triggers: bool,
@@ -492,6 +494,7 @@ impl Default for PadSettings {
     fn default() -> Self {
         Self {
             enabled: true,
+            show_hud: true,
             vibration: true,
             adaptive_triggers: true,
             lightbar: Lightbar::Health,
@@ -558,6 +561,7 @@ impl PadSettings {
             };
             match key.trim() {
                 "enabled" => s.enabled = flag(s.enabled),
+                "showHud" => s.show_hud = flag(s.show_hud),
                 "vibration" => s.vibration = flag(s.vibration),
                 "adaptiveTriggers" => s.adaptive_triggers = flag(s.adaptive_triggers),
                 "lightbar" => s.lightbar = Lightbar::parse(value),
@@ -595,8 +599,9 @@ impl PadSettings {
     }
     pub fn serialize(&self) -> String {
         let mut text = format!(
-            "enabled:{}\nvibration:{}\nadaptiveTriggers:{}\nlightbar:{}\nlookSensitivity:{}\ninvertX:{}\ninvertY:{}\nmoveDeadzone:{}\nlookDeadzone:{}\ntriggerThreshold:{}\ntoggleSneak:{}\nglyphs:{}\nnintendoLetters:{}\nkeyboard:{}\n",
+            "enabled:{}\nshowHud:{}\nvibration:{}\nadaptiveTriggers:{}\nlightbar:{}\nlookSensitivity:{}\ninvertX:{}\ninvertY:{}\nmoveDeadzone:{}\nlookDeadzone:{}\ntriggerThreshold:{}\ntoggleSneak:{}\nglyphs:{}\nnintendoLetters:{}\nkeyboard:{}\n",
             bool_text(self.enabled),
+            bool_text(self.show_hud),
             bool_text(self.vibration),
             bool_text(self.adaptive_triggers),
             self.lightbar.name(),
