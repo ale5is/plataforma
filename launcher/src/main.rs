@@ -1816,7 +1816,9 @@ impl Launcher {
             .settings
             .selected
             .clone()
-            .filter(|tag| installed.contains(tag) && official(tag));
+            .filter(|tag| {
+                installed.contains(tag) && (official(tag) || build_import::is_imported(tag))
+            });
         let base = selected
             .as_ref()
             .filter(|tag| backend::is_prepared(tag))
@@ -1827,7 +1829,13 @@ impl Launcher {
                     .find(|tag| official(tag) && backend::is_prepared(tag))
                     .cloned()
             })
-            .or(selected)
+            .or_else(|| {
+                installed
+                    .iter()
+                    .find(|tag| build_import::is_imported(tag) && backend::is_prepared(tag))
+                    .cloned()
+            })
+            .or_else(|| selected.filter(|tag| official(tag)))
             .or_else(|| installed.iter().find(|tag| official(tag)).cloned());
         if let Some(base) = base {
             if backend::is_prepared(&base) {
@@ -1911,7 +1919,7 @@ impl Launcher {
         self.import_error = Some(error);
     }
 
-    fn pavo_build_panel(&mut self, cx: &mut Context<Self>) -> Div {
+    fn pavo_build_panel(&self, cx: &mut Context<Self>) -> Div {
         let t = self.theme;
         let details = match &self.pavo_release {
             Load::Loading => text(theme::MICRO)
