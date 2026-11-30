@@ -5172,29 +5172,8 @@ impl Launcher {
         };
         let used: u64 = self.installed.iter().filter_map(on_disk).sum();
         if t.glass {
-            return self
-                .glass_versions(&on_disk, used, cx)
-                .child(self.pavo_build_panel(cx));
+            return self.glass_versions(&on_disk, used, cx);
         }
-        // The list's own action at the end of the line above it: a build the player has.
-        let import: AnyElement = if self.importing_build {
-            div()
-                .flex()
-                .items_center()
-                .gap(px(10.))
-                .w(px(180.))
-                .child(progress_bar(None, &t))
-                .child(
-                    text(theme::MICRO)
-                        .text_color(t.muted)
-                        .child(tr("Importing…")),
-                )
-                .into_any_element()
-        } else {
-            button("import-build", "Import a game build…", Kind::Secondary, &t)
-                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.import_build(cx)))
-                .into_any_element()
-        };
         let page = div()
             .flex()
             .flex_col()
@@ -5202,36 +5181,20 @@ impl Launcher {
             .child(header)
             .child(self.pavo_build_panel(cx))
             .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .gap(px(16.))
-                    .child(text(theme::UI).text_color(t.muted).when(used > 0, |d| {
+                text(theme::UI)
+                    .text_color(t.muted)
+                    .when(used > 0, |d| {
                         d.child(trf(
                             "Installed versions use {size}.",
                             &[("size", &megabytes(used))],
                         ))
-                    }))
-                    .child(import),
+                    }),
             )
-            .children(self.import_error.clone().map(|e| notice(e, &t)));
-        // Builds made here, not downloaded, are listed apart from the releases.
-        let page = page
+            .children(self.import_error.clone().map(|e| notice(e, &t)))
             .children(self.local_builds(
-                "Native mod builds",
-                native_mods::is_native,
+                "PavoHorizon",
+                build_import::is_pavo,
                 None,
-                &on_disk,
-                cx,
-            ))
-            .children(self.local_builds(
-                "Imported builds",
-                build_import::is_imported,
-                Some(tr(
-                    "Unsigned: you picked these programs yourself, and Horizon can't \
-                    check where they came from. Updates never replace them.",
-                )),
                 &on_disk,
                 cx,
             ));
@@ -5249,11 +5212,15 @@ impl Launcher {
                     ),
                 )
             }
-            Load::Ready(r) if r.is_empty() => {
-                return page.child(centered(tr("No releases yet."), &t));
-            }
-            Load::Ready(r) => r,
+            Load::Ready(r) => r
+                .iter()
+                .filter(|release| horizon_launcher::nightly::date_of(&release.tag).is_none())
+                .cloned()
+                .collect::<Vec<_>>(),
         };
+        if releases.is_empty() {
+            return page;
+        }
         // A hundred releases: only the rows near the screen are drawn.
         let keep = |i: usize| {
             let tag = &releases[i].tag;
