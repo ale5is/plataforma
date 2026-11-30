@@ -585,6 +585,9 @@ impl Launcher {
             .max()
         {
             settings.selected = Some(pavo.clone());
+            // Never let the upstream Nightly updater overwrite the PavoHorizon executable.
+            settings.install_new_versions = Some(false);
+            let _ = settings.save();
         }
         // Pin the window's chrome (macOS title bar) to the choice before the theme reads
         // `window.appearance()`, so both draw the same look.
@@ -1935,6 +1938,7 @@ impl Launcher {
 
     fn pavo_build_panel(&self, cx: &mut Context<Self>) -> Div {
         let t = self.theme;
+        let installed_pavo = self.installed.iter().any(|tag| build_import::is_pavo(tag));
         let details = match &self.pavo_release {
             Load::Loading => text(theme::MICRO)
                 .text_color(t.muted)
@@ -1966,7 +1970,12 @@ impl Launcher {
         } else {
             match &self.pavo_release {
                 Load::Ready(_) => {
-                    let button = button("install-pavohorizon", "Install PavoHorizon", Kind::Secondary, &t);
+                    let button = button(
+                        "install-pavohorizon",
+                        if installed_pavo { "Update PavoHorizon" } else { "Install PavoHorizon" },
+                        Kind::Secondary,
+                        &t,
+                    );
                     let button = if self.installing.is_some()
                         || self.preparing
                         || !self.removing.is_empty()
