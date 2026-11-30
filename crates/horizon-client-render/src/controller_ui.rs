@@ -102,10 +102,6 @@ pub fn rows() -> Vec<(Page, Vec<(&'static str, Vec<Setting>)>)> {
                             Opt::PadEnabled,
                             "Off, the game ignores every controller for this player.",
                         ),
-                        option(
-                            Opt::PadHud,
-                            "Show the current controller actions and their assigned buttons in the game HUD.",
-                        ),
                     ],
                 ),
                 (
