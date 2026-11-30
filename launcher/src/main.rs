@@ -1942,7 +1942,7 @@ impl Launcher {
                 )
                 .into_any_element()
         } else {
-            match self.pavo_release {
+            match &self.pavo_release {
                 Load::Ready(_) => {
                     let button = button("install-pavohorizon", "Install PavoHorizon", Kind::Secondary, &t);
                     let button = if self.installing.is_some()
