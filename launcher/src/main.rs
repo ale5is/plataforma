@@ -997,7 +997,8 @@ impl Launcher {
         }
         let select =
             backend::select_after_update(self.settings.selected.as_deref(), &self.installed);
-        self.update_install = Some((release.tag.clone(), select));        self.install(&release);
+        self.update_install = Some((release.tag.clone(), select));
+        self.install(&release);
     }
 
     /// The native mods turned on in the instance Play starts, unpacked and checked, with their
@@ -1196,8 +1197,7 @@ impl Launcher {
                     self.auth_progress.remove(&uuid);
                     match result {
                         Ok(owns) => {
-                            self.accounts = Accounts::load();
-                            self.auth_status.remove(&uuid);
+                            self.accounts = Accounts::load();                            self.auth_status.remove(&uuid);
                             self.owner = Some(owns);
                         }
                         Err(e) => self.sign_in_state = Some(SignInState::Done(Err(e))),
@@ -1996,7 +1996,8 @@ impl Launcher {
         };
         let action: AnyElement = if self.importing_build {
             div()
-                .flex()                .items_center()
+                .flex()
+                .items_center()
                 .gap(px(10.))
                 .w(px(190.))
                 .child(progress_bar(None, &t))
@@ -2395,8 +2396,7 @@ impl Launcher {
                     });
                 }
             }
-        })
-        .detach();
+        })        .detach();
     }
 }
 
@@ -2995,7 +2995,8 @@ fn slot_row(
             .child(glass_ui::setting_row(name, detail, right).p_0().flex_1());
     }
     blocks::panel(t)
-        .flex()        .items_center()
+        .flex()
+        .items_center()
         .gap(px(16.))
         .min_h(px(theme::ROW))
         .mb(px(8.))
@@ -3594,8 +3595,7 @@ impl Launcher {
                 .hover(move |s| s.border_color(plate::alpha(n.stroke, 3. * n.stroke_alpha)))
                 .child(
                     div()
-                        .flex()
-                        .flex_col()
+                        .flex()                        .flex_col()
                         .gap(px(2.))
                         .child(
                             shell::text(theme::night::CAPTION, t.muted)
@@ -3994,7 +3994,8 @@ impl Launcher {
                 .overflow_hidden()
                 .children(picture.into_iter().flatten())
                 .child(
-                    div()                        .relative()
+                    div()
+                        .relative()
                         .flex()
                         .items_end()
                         .gap(px(32.))
@@ -4793,8 +4794,7 @@ impl Launcher {
                         cx.listener(move |this, _: &ClickEvent, _, cx| {
                             this.play_as(account::Player::Microsoft(uuid.clone()));
                             cx.notify();
-                        }),
-                    ),
+                        }),                    ),
                 );
             }
             let sign_in_progress = self
@@ -4993,7 +4993,8 @@ impl Launcher {
             let targeted = target.is_some();
             // Re-signing one account names it; adding one is Microsoft's own button.
             let sign_in = if targeted {
-                button("sign-in", "Sign in again", Kind::Secondary, &t)            } else {
+                button("sign-in", "Sign in again", Kind::Secondary, &t)
+            } else {
                 microsoft::sign_in_button("sign-in", &t)
             };
             let mut actions = div().flex().gap(px(4.)).child(sign_in.on_click(cx.listener(
@@ -5992,4 +5993,223 @@ fn window_failed<T>(error: impl std::fmt::Debug) -> T {
                     .spawn()
             });
             if again.is_ok() {
-                std::process::exit(0);
+                std::process::exit(0);            }
+        }
+    }
+    panic!("window: {error:?}")
+}
+
+/// Whether the click `event` began with the mouse-down that closed a menu at `closed_at`.
+/// A keyboard click never did.
+fn closed_by_press(closed_at: Option<Point<Pixels>>, event: &ClickEvent) -> bool {
+    matches!(event, ClickEvent::Mouse(click) if closed_at == Some(click.down.position))
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn an_unopenable_data_folder_starts_on_settings_instead_of_exiting() {
+        use super::{page_after_startup, Page};
+        assert!(matches!(
+            page_after_startup(Page::Play, true),
+            Page::Settings
+        ));
+        assert!(matches!(page_after_startup(Page::Play, false), Page::Play));
+        assert!(matches!(page_after_startup(Page::Mods, true), Page::Mods));
+    }
+
+    #[test]
+    fn a_menu_button_stays_closed_after_the_press_that_closed_its_menu() {
+        use super::closed_by_press;
+        use gpui::{point, px, ClickEvent, KeyboardClickEvent, MouseClickEvent, MouseDownEvent};
+        let click = |x: f32| {
+            ClickEvent::Mouse(MouseClickEvent {
+                down: MouseDownEvent {
+                    position: point(px(x), px(20.)),
+                    ..MouseDownEvent::default()
+                },
+                ..MouseClickEvent::default()
+            })
+        };
+        let closed_at = Some(point(px(10.), px(20.)));
+        // The press on the button that closed the open menu: it stays closed.
+        assert!(closed_by_press(closed_at, &click(10.)));
+        // A later press, or one with no menu closed, toggles as before.
+        assert!(!closed_by_press(closed_at, &click(11.)));
+        assert!(!closed_by_press(None, &click(10.)));
+        let keyboard = ClickEvent::Keyboard(KeyboardClickEvent::default());
+        assert!(!closed_by_press(closed_at, &keyboard));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn cmd_q_quits_and_cmd_w_closes_the_window() {
+        use super::{key_bindings, CloseWindow, Quit};
+        use gpui::{Keymap, Keystroke};
+        let keymap = Keymap::new(key_bindings());
+        let key = |s: &'static str| [Keystroke::parse(s).unwrap()];
+        let (hit, _) = keymap.bindings_for_input(&key("cmd-q"), &[]);
+        assert!(hit.iter().any(|b| b.action().partial_eq(&Quit)));
+        let (hit, _) = keymap.bindings_for_input(&key("cmd-w"), &[]);
+        assert!(hit.iter().any(|b| b.action().partial_eq(&CloseWindow)));
+    }
+
+    #[test]
+    fn a_second_version_can_be_removed_while_another_deletes() {
+        let installed = ["v0.2.97".to_string(), "v0.2.76".to_string()];
+        let removing = ["v0.2.97".to_string()];
+        assert!(super::removable(&installed, None, &removing, "v0.2.76"));
+        assert!(!super::removable(&installed, None, &removing, "v0.2.97"));
+        assert!(!super::removable(
+            &installed,
+            Some("v0.2.76"),
+            &[],
+            "v0.2.76"
+        ));
+        assert!(!super::removable(&installed, None, &[], "v0.2.85"));
+    }
+
+    #[test]
+    fn a_press_on_a_sidebar_row_opens_its_menu_or_closes_it() {
+        let open = |id: &str| Some((id.to_string(), false));
+        assert_eq!(
+            super::row_menu_after_press(None, "Horizon"),
+            open("Horizon")
+        );
+        assert_eq!(
+            super::row_menu_after_press(open("Other"), "Horizon"),
+            open("Horizon")
+        );
+        assert_eq!(
+            super::row_menu_after_press(open("Horizon"), "Horizon"),
+            None
+        );
+        // A Delete… already pressed on another row does not carry over.
+        assert_eq!(
+            super::row_menu_after_press(Some(("Other".into(), true)), "Horizon"),
+            open("Horizon")
+        );
+    }
+
+    #[test]
+    fn the_selection_survives_a_removal_or_moves_to_the_newest_left() {
+        let left = ["v0.2.49".to_string(), "v0.2.48".to_string()];
+        let pick =
+            |saved: Option<&str>| super::selection_after_removal(&left, saved.map(String::from));
+        assert_eq!(pick(Some("v0.2.48")).as_deref(), Some("v0.2.48"));
+        assert_eq!(pick(Some("v0.2.47")).as_deref(), Some("v0.2.49"));
+        assert_eq!(pick(None).as_deref(), Some("v0.2.49"));
+        assert_eq!(
+            super::selection_after_removal(&[], Some("v0.2.47".into())),
+            None
+        );
+    }
+
+    /// An owner's Play works on a version not prepared yet: it prepares it (downloading
+    /// Minecraft from Mojang when this computer has no install), then plays. Without an owner
+    /// it stays off: signing in comes first.
+    #[test]
+    fn play_prepares_first_for_an_owner() {
+        use super::{play_press, PlayPress};
+        assert_eq!(play_press(true, Some(true), false), PlayPress::Play);
+        assert_eq!(play_press(true, None, false), PlayPress::Play);
+        assert_eq!(
+            play_press(false, Some(true), false),
+            PlayPress::PrepareThenPlay
+        );
+        // This fork (`account::GATE_OPEN`): no owner prepares from the player's own install.
+        assert_eq!(
+            play_press(false, Some(false), false),
+            PlayPress::PrepareThenPlay
+        );
+        assert_eq!(play_press(false, None, false), PlayPress::PrepareThenPlay);
+        assert!(!super::starts_now(false, false, false));
+        assert_eq!(play_press(false, Some(true), true), PlayPress::Nothing);
+        assert_eq!(play_press(true, Some(true), true), PlayPress::Nothing);
+    }
+
+    /// A server's Join (and every other shortcut) waits like Play: not while the version's
+    /// first download and preparation run (#horizon-bugs, 0.2.23: a white window opened).
+    #[test]
+    fn shortcuts_start_only_when_play_would() {
+        use super::starts_now;
+        assert!(starts_now(true, false, false));
+        assert!(
+            !starts_now(false, true, false),
+            "first-time setup under way"
+        );
+        assert!(!starts_now(true, true, false), "prepared again under way");
+        assert!(!starts_now(false, false, false), "not prepared");
+        assert!(!starts_now(true, false, true), "already running");
+    }
+
+    #[test]
+    fn a_completed_sign_in_is_handled_once_across_ui_polls() {
+        use super::{sign_in_change, SignInState};
+        let mut shown = None;
+        let completed = SignInState::Done(Ok(horizon_launcher::account::Account {
+            uuid: "11111111111111111111111111111111".into(),
+            name: "TestAccount".into(),
+            skin: None,
+            cape: None,
+        }));
+        assert!(sign_in_change(&mut shown, SignInState::Starting).is_some());
+        assert!(sign_in_change(&mut shown, SignInState::Starting).is_none());
+        let mut account_reloads = 0;
+        for _ in 0..100 {
+            if matches!(
+                sign_in_change(&mut shown, completed.clone()),
+                Some(SignInState::Done(Ok(_)))
+            ) {
+                account_reloads += 1;
+            }
+        }
+        assert_eq!(
+            account_reloads, 1,
+            "completed sign-in must not restart account checks every frame"
+        );
+        let failed = SignInState::Done(Err("Sign-in cancelled".into()));
+        assert!(sign_in_change(&mut shown, failed.clone()).is_some());
+        assert!(sign_in_change(&mut shown, failed).is_none());
+    }
+
+    #[test]
+    fn the_app_menu_has_quit() {
+        let menus = super::menus();
+        assert_eq!(menus[0].name, "PavoHorizon");
+        assert!(matches!(
+            &menus[0].items[0],
+            gpui::MenuItem::Action { name, .. } if name == "Quit PavoHorizon"
+        ));
+    }
+
+    #[test]
+    fn the_offline_name_is_read_from_its_key() {
+        use super::player_name;
+        assert_eq!(
+            player_name("name:Player63010\n").as_deref(),
+            Some("Player63010")
+        );
+        assert_eq!(player_name("name:Steve\r\n").as_deref(), Some("Steve"));
+        assert_eq!(player_name("Player63010\n"), None);
+        assert_eq!(player_name(""), None);
+    }
+
+    #[test]
+    fn counts_get_thousands_separators() {
+        let shown: Vec<String> = [0, 7, 999, 1000, 12_300, 1_234_500]
+            .into_iter()
+            .map(super::thousands)
+            .collect();
+        assert_eq!(shown, ["0", "7", "999", "1,000", "12,300", "1,234,500"]);
+    }
+    #[test]
+    fn launcher_window_fits_small_and_high_dpi_displays() {
+        use super::responsive_window_dimensions;
+        assert_eq!(responsive_window_dimensions([1366.0, 728.0]), [1280.0, 680.0]);
+        assert_eq!(responsive_window_dimensions([910.0, 480.0]), [878.0, 432.0]);
+        assert_eq!(responsive_window_dimensions([640.0, 400.0]), [608.0, 352.0]);
+        assert_eq!(responsive_window_dimensions([1920.0, 1080.0]), [1280.0, 720.0]);
+    }
+
+}
