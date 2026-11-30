@@ -14,13 +14,101 @@ use crate::native_mods::{self, Target};
 use sha2::{Digest, Sha256};
 use std::fs;
 use std::io::{Cursor, Read, Seek};
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 const PREFIX: &str = "imported-";
 /// What an import was made from, in its folder.
 const RECORD: &str = "imported.json";
 /// The most a program may take: a game build is ~100 MB.
 const MAX_PROGRAM: u64 = 1 << 30;
+
+const REMOTE_REPO: &str = "ale5is/plataforma";
+const REMOTE_ASSET: &str = "PavoHorizon-client-windows-x64.zip";
+
+/// The latest PavoHorizon client published by this fork.
+#[derive(Clone, Debug)]
+pub struct RemoteRelease {
+    pub tag: String,
+    pub name: String,
+    pub date: String,
+    pub url: String,
+    pub size: u64,
+    pub sha256: String,
+}
+
+/// Reads only the latest stable PavoHorizon release and its Windows x64 client asset.
+pub fn latest_remote_release() -> Result<RemoteRelease, String> {
+    if !cfg!(all(target_os = "windows", target_arch = "x86_64")) {
+        return Err("The published PavoHorizon client is currently for Windows x64.".into());
+    }
+    let response = backend::get(&format!(
+        "https://api.github.com/repos/{REMOTE_REPO}/releases/latest"
+    ))?;
+    let body = response.into_string().map_err(|e| e.to_string())?;
+    let release: serde_json::Value =
+        serde_json::from_str(&body).map_err(|e| format!("GitHub release data: {e}"))?;
+    if release["draft"].as_bool().unwrap_or(true)
+        || release["prerelease"].as_bool().unwrap_or(true)
+    {
+        return Err("The latest PavoHorizon release is not a published stable release.".into());
+    }
+    let tag = release["tag_name"]
+        .as_str()
+        .filter(|tag| tag.starts_with("build-"))
+        .ok_or("The latest PavoHorizon release has no valid build tag.")?
+        .to_owned();
+    let asset = release["assets"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|asset| asset["name"].as_str() == Some(REMOTE_ASSET))
+        .ok_or_else(|| format!("{tag} has no {REMOTE_ASSET} asset."))?;
+    let digest = asset["digest"]
+        .as_str()
+        .and_then(|value| value.strip_prefix("sha256:"))
+        .filter(|value| value.len() == 64 && value.bytes().all(|b| b.is_ascii_hexdigit()))
+        .ok_or_else(|| format!("{tag} has no valid SHA-256 digest for {REMOTE_ASSET}."))?;
+    Ok(RemoteRelease {
+        tag,
+        name: release["name"].as_str().unwrap_or("PavoHorizon").to_owned(),
+        date: release["published_at"]
+            .as_str()
+            .unwrap_or_default()
+            .chars()
+            .take(10)
+            .collect(),
+        url: asset["browser_download_url"]
+            .as_str()
+            .ok_or("The PavoHorizon asset has no download URL.")?
+            .to_owned(),
+        size: asset["size"].as_u64().ok_or("The PavoHorizon asset has no size.")?,
+        sha256: digest.to_owned(),
+    })
+}
+
+/// Downloads the client archive to a unique temporary file and verifies GitHub's SHA-256 digest.
+pub fn download_remote_release(
+    release: &RemoteRelease,
+    progress: impl Fn(f32),
+) -> Result<PathBuf, String> {
+    static DOWNLOADS: AtomicUsize = AtomicUsize::new(0);
+    let sequence = DOWNLOADS.fetch_add(1, Ordering::Relaxed);
+    let safe_tag: String = release
+        .tag
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '_' })
+        .collect();
+    let path = std::env::temp_dir().join(format!(
+        "pavohorizon-{safe_tag}-{}-{sequence}.zip",
+        std::process::id()
+    ));
+    if let Err(error) = backend::download(&release.url, release.size, &release.sha256, &path, &progress) {
+        let _ = fs::remove_file(&path);
+        return Err(error);
+    }
+    Ok(path)
+}
 
 /// Whether an installed version is an imported build.
 pub fn is_imported(version: &str) -> bool {
@@ -91,6 +179,20 @@ fn base_for(
 /// the game files of `requested` (default: [`base_for`]), prepared from another version where it
 /// can be, and selects it. Importing the same program again selects the version it made before.
 pub fn import(path: &Path, requested: Option<&str>) -> Result<String, String> {
+    import_inner(path, requested, false)
+}
+
+/// Imports the remotely published PavoHorizon client. If the same executable is already
+/// installed, keep and select that copy even when its original base version differs.
+pub fn import_remote(path: &Path, requested: Option<&str>) -> Result<String, String> {
+    import_inner(path, requested, true)
+}
+
+fn import_inner(
+    path: &Path,
+    requested: Option<&str>,
+    keep_existing: bool,
+) -> Result<String, String> {
     let file = path.file_name().map_or_else(
         || path.display().to_string(),
         |n| n.to_string_lossy().into_owned(),
@@ -103,12 +205,14 @@ pub fn import(path: &Path, requested: Option<&str>) -> Result<String, String> {
     let base = base_for(&backend::installed(), requested, selected.as_deref())?;
     let date = chrono::Local::now().format("%Y-%m-%d").to_string();
     let tag = install_in(&backend::version_dir(""), &base, &program, &file, &date)?;
-    if let Some(made) = about(&tag).filter(|a| requested.is_some() && a.base != base) {
-        return Err(format!(
-            "{tag} is this program already, on the game files of {}: remove it to import it \
-             on {base}.",
-            made.base
-        ));
+    if !keep_existing {
+        if let Some(made) = about(&tag).filter(|a| requested.is_some() && a.base != base) {
+            return Err(format!(
+                "{tag} is this program already, on the game files of {}: remove it to import it \
+                 on {base}.",
+                made.base
+            ));
+        }
     }
     backend::reuse_prepared_for(&tag);
     // Read again: the window may have saved other settings during the copy.
