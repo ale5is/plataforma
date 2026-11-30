@@ -6074,6 +6074,7 @@ mod tests {
     }
     #[test]
     fn launcher_window_fits_small_and_high_dpi_displays() {
+        use super::responsive_window_dimensions;
         assert_eq!(responsive_window_dimensions([1366.0, 728.0]), [1280.0, 680.0]);
         assert_eq!(responsive_window_dimensions([910.0, 480.0]), [878.0, 432.0]);
         assert_eq!(responsive_window_dimensions([640.0, 400.0]), [608.0, 352.0]);
