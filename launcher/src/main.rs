@@ -1197,8 +1197,7 @@ impl Launcher {
                     self.auth_progress.remove(&uuid);
                     match result {
                         Ok(owns) => {
-                            self.accounts = Accounts::load();                            self.auth_status.remove(&uuid);                            self.owner = Some(owns);
-                        }
+                            self.accounts = Accounts::load();                            self.auth_status.remove(&uuid);                            self.owner = Some(owns);                        }
                         Err(e) => self.sign_in_state = Some(SignInState::Done(Err(e))),
                     }
                 }
@@ -2397,8 +2396,7 @@ impl Launcher {
             files: true,
             directories: false,
             multiple: false,
-            prompt: Some("Choose".into()),
-        });
+            prompt: Some("Choose".into()),        });
         cx.spawn(async move |this, cx| {
             if let Ok(Ok(Some(mut paths))) = paths.await {
                 if let Some(path) = paths.pop() {
@@ -3583,8 +3581,8 @@ impl Launcher {
         let label = self.selected().map_or_else(
             || tr("No version").into(),
             |tag| {
-                horizon_launcher::nightly::label(tag)
-                    .or_else(|| build_import::label(tag))
+                build_import::label(tag)
+                    .or_else(|| horizon_launcher::nightly::label(tag))
                     .unwrap_or_else(|| tag.clone())
             },
         );
@@ -3597,8 +3595,7 @@ impl Launcher {
                 .items_center()
                 .gap(px(14.))
                 .h(px(theme::night::PLAY))
-                .pl(px(14.))
-                .pr(px(12.))
+                .pl(px(14.))                .pr(px(12.))
                 .rounded(px(theme::night::RADIUS_CONTROL))
                 .bg(plate::alpha(n.card_hi, n.card_hi_alpha))
                 .border_1()
@@ -4797,8 +4794,7 @@ impl Launcher {
                             cx.notify();
                         }),
                     ),
-                );
-            } else {
+                );            } else {
                 let uuid = uuid.clone();
                 actions = actions.child(
                     button(format!("select-{i}"), "Play as", Kind::Secondary, &t).on_click(
@@ -5997,8 +5993,7 @@ fn window_failed<T>(error: impl std::fmt::Debug) -> T {
         const NO_COMPOSITION: &str = "GPUI_DISABLE_DIRECT_COMPOSITION";
         if std::env::var_os(NO_COMPOSITION).is_none() {
             let again = std::env::current_exe().and_then(|exe| {
-                std::process::Command::new(exe)
-                    .args(std::env::args_os().skip(1))
+                std::process::Command::new(exe)                    .args(std::env::args_os().skip(1))
                     .env(NO_COMPOSITION, "1")
                     .spawn()
             });
