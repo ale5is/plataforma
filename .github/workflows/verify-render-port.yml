@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - port/horizon-nightly-2026-11-22
+      - fix/restore-existing-controller-hud
     paths:
       - "crates/horizon-client-render/**"
       - "crates/horizon-client/**"
