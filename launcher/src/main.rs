@@ -1844,8 +1844,14 @@ impl Launcher {
             });
         let base = installed
             .iter()
-            .find(|tag| horizon_launcher::nightly::date_of(tag).is_some())
+            .find(|tag| build_import::is_pavo(tag))
             .cloned()
+            .or_else(|| {
+                installed
+                    .iter()
+                    .find(|tag| horizon_launcher::nightly::date_of(tag).is_some())
+                    .cloned()
+            })
             .or_else(|| {
                 selected
                     .as_ref()
