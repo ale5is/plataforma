@@ -1197,7 +1197,10 @@ impl Launcher {
                     self.auth_progress.remove(&uuid);
                     match result {
                         Ok(owns) => {
-                            self.accounts = Accounts::load();                            self.auth_status.remove(&uuid);                            self.owner = Some(owns);                        }                        Err(e) => self.sign_in_state = Some(SignInState::Done(Err(e))),
+                            self.accounts = Accounts::load();                            self.auth_status.remove(&uuid);
+                            self.owner = Some(owns);
+                        }
+                        Err(e) => self.sign_in_state = Some(SignInState::Done(Err(e))),
                     }
                 }
                 Msg::Playing(playing) => self.playing = playing,
@@ -2395,8 +2398,10 @@ impl Launcher {
             files: true,
             directories: false,
             multiple: false,
-            prompt: Some("Choose".into()),        });
-        cx.spawn(async move |this, cx| {            if let Ok(Ok(Some(mut paths))) = paths.await {
+            prompt: Some("Choose".into()),
+        });
+        cx.spawn(async move |this, cx| {
+            if let Ok(Ok(Some(mut paths))) = paths.await {
                 if let Some(path) = paths.pop() {
                     let _ = this.update(cx, |this, cx| {
                         this.settings.minecraft_jar = Some(path);
@@ -2406,7 +2411,8 @@ impl Launcher {
                 }
             }
         })        .detach();
-    }}
+    }
+}
 
 // ----- Building blocks ---------------------------------------------------------------------------
 
@@ -3593,9 +3599,11 @@ impl Launcher {
                 .items_center()
                 .gap(px(14.))
                 .h(px(theme::night::PLAY))
-                .pl(px(14.))                .pr(px(12.))
+                .pl(px(14.))
+                .pr(px(12.))
                 .rounded(px(theme::night::RADIUS_CONTROL))
-                .bg(plate::alpha(n.card_hi, n.card_hi_alpha))                .border_1()
+                .bg(plate::alpha(n.card_hi, n.card_hi_alpha))
+                .border_1()
                 .border_color(plate::alpha(n.stroke, n.stroke_alpha))
                 .cursor_pointer()
                 .hover(move |s| s.border_color(plate::alpha(n.stroke, 3. * n.stroke_alpha)))
@@ -3603,7 +3611,8 @@ impl Launcher {
                     div()
                         .flex()                        .flex_col()
                         .gap(px(2.))
-                        .child(                            shell::text(theme::night::CAPTION, t.muted)
+                        .child(
+                            shell::text(theme::night::CAPTION, t.muted)
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .child(tr("Version").to_string()),
                         )
@@ -4791,16 +4800,19 @@ impl Launcher {
                             cx.notify();
                         }),
                     ),
-                );            } else {
+                );
+            } else {
                 let uuid = uuid.clone();
                 actions = actions.child(
-                    button(format!("select-{i}"), "Play as", Kind::Secondary, &t).on_click(                        cx.listener(move |this, _: &ClickEvent, _, cx| {
+                    button(format!("select-{i}"), "Play as", Kind::Secondary, &t).on_click(
+                        cx.listener(move |this, _: &ClickEvent, _, cx| {
                             this.play_as(account::Player::Microsoft(uuid.clone()));
                             cx.notify();
                         }),                    ),
                 );
             }
-            let sign_in_progress = self                .sign_in_target
+            let sign_in_progress = self
+                .sign_in_target
                 .as_ref()
                 .filter(|a| a.uuid == uuid)
                 .and_then(|_| match self.sign_in_state.as_ref() {
@@ -5989,15 +6001,18 @@ fn window_failed<T>(error: impl std::fmt::Debug) -> T {
         const NO_COMPOSITION: &str = "GPUI_DISABLE_DIRECT_COMPOSITION";
         if std::env::var_os(NO_COMPOSITION).is_none() {
             let again = std::env::current_exe().and_then(|exe| {
-                std::process::Command::new(exe)                    .args(std::env::args_os().skip(1))
+                std::process::Command::new(exe)
+                    .args(std::env::args_os().skip(1))
                     .env(NO_COMPOSITION, "1")
                     .spawn()
             });
-            if again.is_ok() {                std::process::exit(0);            }
+            if again.is_ok() {
+                std::process::exit(0);            }
         }
     }
     panic!("window: {error:?}")
 }
+
 /// Whether the click `event` began with the mouse-down that closed a menu at `closed_at`.
 /// A keyboard click never did.
 fn closed_by_press(closed_at: Option<Point<Pixels>>, event: &ClickEvent) -> bool {
