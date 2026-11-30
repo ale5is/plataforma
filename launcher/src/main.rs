@@ -1838,7 +1838,7 @@ impl Launcher {
             });
         let base = installed
             .iter()
-            .find(|tag| horizon_launcher::nightly::date_of(tag).is_some() && backend::is_prepared(tag))
+            .find(|tag| horizon_launcher::nightly::date_of(tag).is_some())
             .cloned()
             .or_else(|| {
                 selected
