@@ -359,8 +359,13 @@ impl Launcher {
                     line.push(trf("Built on {base}", &[("base", &about.base)]));
                 }
                 if let Some(about) = build_import::about(&tag) {
-                    let base = horizon_launcher::nightly::label(&about.base).unwrap_or(about.base);
+                    let base = build_import::label(&about.base)
+                        .or_else(|| horizon_launcher::nightly::label(&about.base))
+                        .unwrap_or(about.base);
                     line.push(trf("Game files from {base}", &[("base", &base)]));
+                    if let Some(release) = build_import::pavo_release_tag(&tag) {
+                        line.push(release);
+                    }
                     line.push(about.file);
                 }
                 let mut line = line.join(" · ");
