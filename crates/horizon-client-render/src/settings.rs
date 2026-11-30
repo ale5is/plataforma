@@ -815,6 +815,7 @@ pub enum Opt {
     PadMoveDeadzone,
     PadLookDeadzone,
     PadGlyphs,
+    PadHud,
     PadKeyboard,
     /// `options.modelPart.*`: one skin layer (index into `options_file::MODEL_PARTS`).
     ModelPart(usize),
