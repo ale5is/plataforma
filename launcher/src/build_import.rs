@@ -110,7 +110,10 @@ pub fn download_remote_release(
         "pavohorizon-{safe_tag}-{}-{sequence}.zip",
         std::process::id()
     ));
-    if let Err(error) = backend::download(&release.url, release.size, &release.sha256, &path, &progress) {
+    let _ = fs::remove_file(&path);
+    if let Err(error) =
+        backend::download(&release.url, release.size, &release.sha256, &path, &progress)
+    {
         let _ = fs::remove_file(&path);
         return Err(error);
     }
@@ -200,10 +203,14 @@ fn import_inner(
     requested: Option<&str>,
     keep_existing: bool,
 ) -> Result<String, String> {
-    let file = path.file_name().map_or_else(
-        || path.display().to_string(),
-        |n| n.to_string_lossy().into_owned(),
-    );
+    let file = if keep_existing {
+        REMOTE_ASSET.to_owned()
+    } else {
+        path.file_name().map_or_else(
+            || path.display().to_string(),
+            |n| n.to_string_lossy().into_owned(),
+        )
+    };
     let program = read_program(path, &file)?;
     if !is_game(&program) {
         return Err(not_a_game(&file));
