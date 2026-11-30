@@ -1827,10 +1827,16 @@ impl Launcher {
             .filter(|tag| {
                 installed.contains(tag) && (official(tag) || build_import::is_imported(tag))
             });
-        let base = selected
-            .as_ref()
-            .filter(|tag| backend::is_prepared(tag))
+        let base = installed
+            .iter()
+            .find(|tag| horizon_launcher::nightly::date_of(tag).is_some() && backend::is_prepared(tag))
             .cloned()
+            .or_else(|| {
+                selected
+                    .as_ref()
+                    .filter(|tag| official(tag) && backend::is_prepared(tag))
+                    .cloned()
+            })
             .or_else(|| {
                 installed
                     .iter()
@@ -1910,7 +1916,7 @@ impl Launcher {
     ) {
         let tx = self.tx.clone();
         std::thread::spawn(move || {
-            let result = build_import::import_remote(&path, Some(&base));
+            let result = build_import::replace_remote(&path, Some(&base));
             let _ = std::fs::remove_file(&path);
             let _ = tx.send(Msg::Imported(result));
         });
@@ -2470,8 +2476,8 @@ fn version_tag(tag: &str) -> Div {
         .line_height(px(28.))
         .font_weight(FontWeight::MEDIUM)
         .child(
-            horizon_launcher::nightly::label(tag)
-                .or_else(|| build_import::label(tag))
+            build_import::label(tag)
+                .or_else(|| horizon_launcher::nightly::label(tag))
                 .unwrap_or_else(|| tag.trim_start_matches('v').to_string()),
         )
 }
@@ -5206,190 +5212,7 @@ impl Launcher {
                 &on_disk,
                 cx,
             ));
-        let releases = match &self.releases {
-            Load::Loading => return page.child(centered(tr("Loading releases…"), &t)),
-            Load::Failed(e) => {
-                return page.child(
-                    centered(&trf("Couldn't load releases. {error}", &[("error", e)]), &t).child(
-                        button("retry", "Try again", Kind::Secondary, &t).on_click(cx.listener(
-                            |this, _: &ClickEvent, _, cx| {
-                                this.fetch_releases();
-                                cx.notify();
-                            },
-                        )),
-                    ),
-                )
-            }
-            Load::Ready(r) => r
-                .iter()
-                .filter(|release| horizon_launcher::nightly::date_of(&release.tag).is_none())
-                .cloned()
-                .collect::<Vec<_>>(),
-        };
-        if releases.is_empty() {
-            return page;
-        }
-        // A hundred releases: only the rows near the screen are drawn.
-        let keep = |i: usize| {
-            let tag = &releases[i].tag;
-            self.installing.as_ref().is_some_and(|(t, _)| t == tag)
-                || self.install_error.as_ref().is_some_and(|(t, _)| t == tag)
-                || self.confirm_remove.as_ref() == Some(tag)
-                || self.removing.contains(tag)
-        };
-        let list = self.long_list.clone().column(
-            &self.content_scroll.handle,
-            releases.len(),
-            8.,
-            keep,
-            |i| {
-                let release = releases[i].clone();
-                let tag = release.tag.clone();
-                let installed = self.installed.contains(&tag);
-                let selected = self.selected() == Some(&tag);
-                let mut meta = vec![release.date.clone()];
-                if let Some((_, size)) = release.asset {
-                    meta.push(megabytes(size));
-                }
-                if let Some(n) = on_disk(&tag) {
-                    meta.push(trf("{size} on disk", &[("size", &megabytes(n))]));
-                }
-                let summary = release
-                    .name
-                    .split_once(": ")
-                    .map(|(_, rest)| rest.to_string())
-                    .unwrap_or_else(|| release.name.clone());
-                let right: gpui::AnyElement = if let Some((_, p)) =
-                    self.installing.as_ref().filter(|(t, _)| *t == tag)
-                {
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(px(10.))
-                        .w(px(180.))
-                        .child(progress_bar(Some(self.bar), &t))
-                        .child(
-                            text(theme::MICRO)
-                                .w(px(36.))
-                                .text_color(t.muted)
-                                .child(format!("{:.0}%", p * 100.)),
-                        )
-                        .into_any_element()
-                } else if self.removing.contains(&tag) {
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(px(10.))
-                        .w(px(180.))
-                        .child(progress_bar(None, &t))
-                        .child(text(theme::MICRO).text_color(t.muted).child("Removing…"))
-                        .into_any_element()
-                } else if installed && backend::needs_game_architecture_install(&tag, &release) {
-                    let mut b = button(
-                        format!("install-selected-architecture-{tag}"),
-                        tr("Install selected build"),
-                        Kind::Secondary,
-                        &t,
-                    );
-                    if self.installing.is_some() {
-                        b = disabled(b);
-                    } else {
-                        b = b.on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                            this.install(&release);
-                            cx.notify();
-                        }));
-                    }
-                    b.into_any_element()
-                } else if installed {
-                    self.version_actions(&tag, selected, cx).into_any_element()
-                } else if release.asset.is_none() {
-                    text(theme::CAPTION)
-                        .text_color(t.muted)
-                        .child(tr("No build for this platform"))
-                        .into_any_element()
-                } else {
-                    let mut b = button(format!("install-{tag}"), "Install", Kind::Secondary, &t);
-                    if self.installing.is_some() {
-                        b = disabled(b);
-                    } else {
-                        b = b.on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                            this.install(&release);
-                            cx.notify();
-                        }));
-                    }
-                    b.into_any_element()
-                };
-                let status = if selected {
-                    Some(caps(tr("In use")).text_color(t.accent))
-                } else if installed {
-                    Some(caps(tr("Installed")).text_color(t.ink_soft))
-                } else {
-                    None
-                };
-                let error = self
-                    .install_error
-                    .as_ref()
-                    .filter(|(t, _)| *t == tag)
-                    .map(|(_, e)| e.clone());
-                let id = SharedString::from(format!("release-{tag}"));
-                let row = div()
-                    .id(id.clone())
-                    .relative()
-                    .flex()
-                    .flex_col()
-                    .gap(px(10.))
-                    .py(px(14.))
-                    .px(px(16.))
-                    .bg(t.panel)
-                    .border_2()
-                    .border_color(t.outline)
-                    .children(blocks::edges(t.bevel, t.lip, theme::BEVEL))
-                    .child(hover_layer(&id, t.raised, 0., 0.))
-                    .child(
-                        div()
-                            .relative()
-                            .flex()
-                            .items_center()
-                            .gap(px(16.))
-                            .child(
-                                div()
-                                    .flex()
-                                    .flex_col()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .gap(px(4.))
-                                    .child(version_tag(&tag).text_color(t.ink))
-                                    .child(
-                                        text(theme::UI)
-                                            .text_color(t.muted)
-                                            .truncate()
-                                            .child(summary),
-                                    ),
-                            )
-                            .child(
-                                div()
-                                    .flex()
-                                    .flex_col()
-                                    .items_end()
-                                    .gap(px(2.))
-                                    .flex_none()
-                                    .children(status)
-                                    .child(caps(meta.join("  ·  ")).text_color(t.muted)),
-                            )
-                            .child(
-                                div()
-                                    .flex()
-                                    .justify_end()
-                                    .w(px(190.))
-                                    .flex_none()
-                                    .child(right),
-                            ),
-                    )
-                    .children(error.map(|e| notice(e, &t)));
-                track_hover(row, id)
-            },
-        );
-        page.child(list)
+        page
     }
 
     fn notes_page(&mut self, cx: &mut Context<Self>) -> Div {
