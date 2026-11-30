@@ -1409,10 +1409,33 @@ impl Launcher {
                     match result {
                         // `build_import::import` saved the selection; this keeps the window's copy.
                         Ok(tag) => {
-                            self.settings.selected = Some(tag);
+                            self.settings.selected = Some(tag.clone());
                             if build_import::is_pavo(&tag) {
                                 self.settings.install_new_versions = Some(false);
                                 self.save_settings();
+
+                                // PavoHorizon is the only client version we keep. Its base
+                                // folder may itself have been a Nightly; never remove that folder.
+                                // Remove every other installed Nightly after the replacement
+                                // succeeds, leaving shared game data and the Pavo folder intact.
+                                let obsolete: Vec<String> = backend::installed()
+                                    .into_iter()
+                                    .filter(|version| {
+                                        version != &tag
+                                            && !build_import::is_pavo(version)
+                                            && horizon_launcher::nightly::date_of(version).is_some()
+                                    })
+                                    .collect();
+                                let tx = self.tx.clone();
+                                std::thread::spawn(move || {
+                                    let mut removed = Vec::new();
+                                    for version in obsolete {
+                                        if backend::remove_version(&version).is_ok() {
+                                            removed.push(version);
+                                        }
+                                    }
+                                    let _ = tx.send(Msg::Pruned(removed));
+                                });
                             }
                         },
                         Err(e) => self.import_error = Some(e),
