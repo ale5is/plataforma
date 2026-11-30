@@ -47,6 +47,9 @@ jobs:
       - name: Test the Nightly signature gate
         run: cargo test --locked a_nightly_without_its_own_signature_is_never_offered
 
+      - name: Test local native mod import
+        run: cargo test --locked local_
+
       - name: Build Windows installer
         run: |
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
