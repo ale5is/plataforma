@@ -161,18 +161,28 @@ impl Launcher {
                 })
         };
         let weak = cx.entity().downgrade();
-        let model = segments(
-            "skin-model",
-            &[(Model::Classic, "Classic arms"), (Model::Slim, "Slim arms")],
-            look.model,
-            &t,
-            move |m, _, cx| {
-                let _ = weak.update(cx, |this, cx| {
-                    let _ = this.save_look(|l| l.model = m);
-                    cx.notify();
-                });
-            },
-        );
+        let model = div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap(px(12.))
+            .child(text(theme::UI).text_color(t.ink).child("Slim arms"))
+            .child(
+                switch("skin-model-slim", look.model == Model::Slim, &t).on_click(
+                    move |_, _, cx| {
+                        let _ = weak.update(cx, |this, cx| {
+                            let _ = this.save_look(|l| {
+                                l.model = if l.model == Model::Slim {
+                                    Model::Classic
+                                } else {
+                                    Model::Slim
+                                };
+                            });
+                            cx.notify();
+                        });
+                    },
+                ),
+            );
         let pick = |id: &'static str, label: &'static str, cape: bool, cx: &mut Context<Self>| {
             button(id, label, Kind::Secondary, &t).on_click(cx.listener(
                 move |this, _: &ClickEvent, _, cx| {
