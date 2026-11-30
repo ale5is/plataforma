@@ -40,4 +40,4 @@ jobs:
         run: cargo check --locked -p horizon-client --bin horizon-client
 
       - name: Run renderer library tests
-        run: cargo test --locked -p horizon-client-render --lib
+        run: cargo test --locked -p horizon-client-render --lib -- --nocapture
