@@ -125,16 +125,16 @@ pub fn is_imported(version: &str) -> bool {
     version.starts_with(PREFIX)
 }
 
-/// Whether an imported version is the remotely published PavoHorizon client.
+const PAVO_RECORD: &str = "pavohorizon.json";
+
+/// Whether this installed game folder has the PavoHorizon client replacing its original program.
 pub fn is_pavo(version: &str) -> bool {
-    about(version).is_some_and(|about| about.file == REMOTE_ASSET)
+    backend::version_dir(version).join(PAVO_RECORD).is_file()
 }
 
-/// An imported build's visible name.
+/// The installed PavoHorizon version's visible name.
 pub fn label(version: &str) -> Option<String> {
-    let date = version.strip_prefix(PREFIX)?.get(..10)?;
-    let name = if is_pavo(version) { "PavoHorizon" } else { "Imported" };
-    Some(trf("{name} · {date}", &[("name", name), ("date", date)]))
+    is_pavo(version).then(|| "PavoHorizon".to_string())
 }
 
 /// What an imported build was made from: its `imported.json`.
@@ -288,6 +288,70 @@ fn import_inner(
     settings.selected = Some(tag.clone());
     settings.save()?;
     Ok(tag)
+}
+
+/// Replaces the executable inside an installed, prepared game version with the
+/// published PavoHorizon client. The game files and version folder remain in place.
+pub fn replace_remote(path: &Path, requested: Option<&str>) -> Result<String, String> {
+    let program = read_program(path, REMOTE_ASSET)?;
+    if !is_game(&program) {
+        return Err(not_a_game(REMOTE_ASSET));
+    }
+    let installed = backend::installed();
+    let selected = backend::Settings::load().selected;
+    let base = remote_base_for(&installed, requested, selected.as_deref())?;
+    let dir = backend::version_dir(&base);
+    let client = dir.join(CLIENT);
+    if !client.is_file() || !dir.join(".installed").is_file() {
+        return Err(format!("{base} is missing its installed game executable."));
+    }
+    let hash: String = Sha256::digest(&program)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    static PAVO_REPLACEMENTS: AtomicUsize = AtomicUsize::new(0);
+    let sequence = PAVO_REPLACEMENTS.fetch_add(1, Ordering::Relaxed);
+    let suffix = format!("{}-{sequence}", std::process::id());
+    let staged = dir.join(format!(".pavohorizon-{suffix}.tmp"));
+    let backup = dir.join(format!(".pavohorizon-{suffix}.bak"));
+    let marker = dir.join(PAVO_RECORD);
+    let marker_staged = dir.join(format!(".pavohorizon-{suffix}.json"));
+    let record = serde_json::json!({
+        "base": base.as_str(),
+        "file": REMOTE_ASSET,
+        "sha256": hash
+    });
+    let result = (|| -> Result<(), String> {
+        fs::write(&staged, &program).map_err(|e| format!("Could not stage PavoHorizon: {e}"))?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&staged, fs::Permissions::from_mode(0o755))
+                .map_err(|e| e.to_string())?;
+        }
+        fs::write(&marker_staged, record.to_string())
+            .map_err(|e| format!("Could not stage PavoHorizon metadata: {e}"))?;
+        fs::rename(&client, &backup)
+            .map_err(|e| format!("Could not replace the existing game client (is the game running?): {e}"))?;
+        if let Err(error) = fs::rename(&staged, &client) {
+            let _ = fs::rename(&backup, &client);
+            return Err(format!("Could not install the PavoHorizon client: {error}"));
+        }
+        if let Err(error) = fs::rename(&marker_staged, &marker) {
+            let _ = fs::remove_file(&client);
+            let _ = fs::rename(&backup, &client);
+            return Err(format!("Could not save PavoHorizon metadata: {error}"));
+        }
+        let _ = fs::remove_file(backup);
+        Ok(())
+    })();
+    let _ = fs::remove_file(staged);
+    let _ = fs::remove_file(marker_staged);
+    result?;
+    let mut settings = backend::Settings::load();
+    settings.selected = Some(base.clone());
+    settings.save()?;
+    Ok(base)
 }
 
 /// Whether `path` holds a game build this computer can run: the program itself,
