@@ -2,7 +2,7 @@ name: Check and release PavoHorizon client
 
 on:
   push:
-    branches: [main, fix/resource-pack-textures]
+    branches: [main, fix/resource-pack-textures, fix/launcher-responsive-hud-pavohorizon]
     paths:
       - "crates/horizon-client-render/**"
       - "crates/horizon-client/**"
