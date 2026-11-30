@@ -985,6 +985,10 @@ impl Launcher {
     /// Installs the Horizon version the last check found, keeping the player's choice of
     /// version unless they were on the newest one.
     fn install_update(&mut self) {
+        // An upstream Nightly update would overwrite the PavoHorizon client in the same folder.
+        if self.installed.iter().any(|tag| build_import::is_pavo(tag)) {
+            return;
+        }
         let Some(release) = self.updates.horizon.clone() else {
             return;
         };
