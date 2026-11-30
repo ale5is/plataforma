@@ -273,7 +273,11 @@ impl Game<'_> {
             let style = self.ui.options.pad_style;
             let mut owned: Vec<(String, u32)> = Vec::new();
             owned.push((
-                if spanish { "LS  Mover    RS  Mirar".into() } else { "LS  Move    RS  Look".into() },
+                if spanish {
+                    "LS  Mover    RS  Mirar".into()
+                } else {
+                    "LS  Move    RS  Look".into()
+                },
                 0xD8E2FF,
             ));
             for (action, _) in gamepad::ACTIONS.iter().take(15) {
@@ -324,13 +328,7 @@ impl Game<'_> {
                 .iter()
                 .map(|(line, color)| (line.as_str(), *color))
                 .collect();
-            extras_hud::draw_lines(
-                batch,
-                atlas,
-                &mut corners,
-                Corner::BottomLeft,
-                &lines,
-            );
+            extras_hud::draw_lines(batch, atlas, &mut corners, Corner::BottomLeft, &lines);
         }
         self.draw_pvp_hud(batch, &mut corners);
         self.native_hud(batch, &mut corners);
