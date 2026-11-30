@@ -206,7 +206,7 @@ impl Launcher {
             if let Ok(Ok(Some(mut paths))) = paths.await {
                 if let Some(path) = paths.pop() {
                     let _ = this.update(cx, |this, cx| {
-                        this.github.github_discard_local_review();
+                        this.github_discard_local_review();
                         this.github.message = None;
                         this.github.stage = Stage::Working(tr("Checking local bundle…").into());
                         cx.notify();
