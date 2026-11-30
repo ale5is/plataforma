@@ -252,11 +252,12 @@ fn import_inner(
         if let Some(existing) = installed
             .iter()
             .find(|tag| is_imported(tag) && tag.ends_with(&suffix))
+            .cloned()
         {
             let mut settings = backend::Settings::load();
             settings.selected = Some(existing.clone());
             settings.save()?;
-            return Ok(existing.clone());
+            return Ok(existing);
         }
     }
     let base = if keep_existing {
