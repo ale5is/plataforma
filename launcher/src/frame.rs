@@ -604,6 +604,7 @@ impl Launcher {
     /// Settings (`px-8 pt-3.5`).
     pub(super) fn glass_topbar(&mut self, cx: &mut Context<Self>) -> Div {
         let t = self.theme;
+        let compact = self.window_width < 900.;
         let mut tabs = div().flex().items_center().gap(px(4.)).min_w_0();
         for (page, label, _) in Page::in_top_bar(self.wardrobe_shown()) {
             tabs = tabs.child(
@@ -761,24 +762,27 @@ impl Launcher {
         });
         div()
             .flex()
-            .flex_none()
+            .flex_wrap()
             .items_center()
             .gap(px(12.))
-            .px(px(32.))
+            .px(px(if compact { 16. } else { 32. }))
             .pt(px(14.))
-            .child(strip)
+            .child(strip.flex_1().min_w_0())
             .children(self.toast_in_topbar())
             .child(
                 div()
                     .ml_auto()
                     .flex()
-                    .flex_none()
+                    .flex_wrap()
+                    .flex_shrink(1.)
+                    .min_w_0()
+                    .justify_end()
                     .items_center()
                     .gap(px(6.))
                     .children(build_log)
-                    .child(account)
-                    .children(sign_in)
-                    .child(settings),
+                    .child(account.flex_none())
+                    .children(sign_in.map(|button| button.flex_none()))
+                    .child(settings.flex_none()),
             )
     }
 
