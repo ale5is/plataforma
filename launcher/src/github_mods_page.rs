@@ -63,7 +63,7 @@ impl Github {
     }
 
     pub(super) fn busy(&self) -> bool {
-        matches!(self.stage, Stage::Working(_) | Stage::LocalReview(_))
+        matches!(self.stage, Stage::Working(_))
     }
 
     fn reread(&mut self, home: &Path) {
