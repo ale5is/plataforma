@@ -6,7 +6,6 @@ use super::{Dim, Game, Screen, native_hooks::NativeMinimap};
 use horizon_client::{
     extras::{Corner, Cps, FpsCounter, fov_target},
     extras_hud::{self, Corners},
-    gamepad::{self, GlyphStyle},
     hud::{HudBatch, MINIMAP_SPRITE},
     minimap::{self, Layer, Minimap, View},
     multiplayer,
@@ -260,75 +259,6 @@ impl Game<'_> {
                 north,
             };
             extras_hud::draw_minimap(batch, atlas, &mut corners, &look);
-        }
-        // The action guide follows the active controller's real bindings and glyph family.
-        // It is independent of the vanilla HUD and shares the same corner allocator as mods.
-        if self.screen == Screen::Playing
-            && self.settings.controller.enabled
-            && self.settings.controller.show_hud
-            && self.pad.in_use
-            && !self.debug
-        {
-            let spanish = self.settings.language.starts_with("es");
-            let style = self.ui.options.pad_style;
-            let mut owned: Vec<(String, u32)> = Vec::new();
-            owned.push((
-                if spanish {
-                    "LS  Mover    RS  Mirar".into()
-                } else {
-                    "LS  Move    RS  Look".into()
-                },
-                0xD8E2FF,
-            ));
-            for (action, _) in gamepad::ACTIONS.iter().take(15) {
-                let Some(button) = self.settings.controller.binding(action) else {
-                    continue;
-                };
-                let button = if style == GlyphStyle::Nintendo && self.ui.options.pad_by_letter {
-                    button.by_letter()
-                } else {
-                    button
-                };
-                let caption = match (*action, spanish) {
-                    ("key.jump", true) => "Saltar",
-                    ("key.jump", false) => "Jump",
-                    ("key.drop", true) => "Soltar",
-                    ("key.drop", false) => "Drop",
-                    ("key.swapOffhand", true) => "Mano secundaria",
-                    ("key.swapOffhand", false) => "Swap hand",
-                    ("key.inventory", true) => "Inventario",
-                    ("key.inventory", false) => "Inventory",
-                    ("pad.hotbarPrevious", true) => "Ranura anterior",
-                    ("pad.hotbarPrevious", false) => "Previous slot",
-                    ("pad.hotbarNext", true) => "Ranura siguiente",
-                    ("pad.hotbarNext", false) => "Next slot",
-                    ("key.use", true) => "Usar",
-                    ("key.use", false) => "Use",
-                    ("key.attack", true) => "Atacar",
-                    ("key.attack", false) => "Attack",
-                    ("key.sprint", true) => "Correr",
-                    ("key.sprint", false) => "Sprint",
-                    ("key.sneak", true) => "Agacharse",
-                    ("key.sneak", false) => "Sneak",
-                    ("key.togglePerspective", true) => "Perspectiva",
-                    ("key.togglePerspective", false) => "Perspective",
-                    ("key.pickItem", true) => "Elegir bloque",
-                    ("key.pickItem", false) => "Pick block",
-                    ("key.chat", true) => "Chat",
-                    ("key.chat", false) => "Chat",
-                    ("key.advancements", true) => "Avances",
-                    ("key.advancements", false) => "Advancements",
-                    ("key.playerlist", true) => "Jugadores",
-                    ("key.playerlist", false) => "Players",
-                    _ => continue,
-                };
-                owned.push((format!("{}  {}", button.label(style), caption), 0xFFFFFF));
-            }
-            let lines: Vec<(&str, u32)> = owned
-                .iter()
-                .map(|(line, color)| (line.as_str(), *color))
-                .collect();
-            extras_hud::draw_lines(batch, atlas, &mut corners, Corner::BottomLeft, &lines);
         }
         self.draw_pvp_hud(batch, &mut corners);
         self.native_hud(batch, &mut corners);
