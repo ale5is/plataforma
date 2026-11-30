@@ -307,6 +307,7 @@
   "horizon.splitscreen.prompt.controller_connected": "Mando conectado",
   "horizon.splitscreen.prompt.controller_disconnected": "Mando desconectado",
   "horizon.splitscreen.prompt.controller_disconnected.hint": "Volvé a conectarlo o pulsá un botón de otro mando",
+  "horizon.options.controller_hud": "Mostrar guía de controles en pantalla",
   "horizon.pad.notice.connected.press": "Pulsá para usarlo",
   "horizon.splitscreen.prompt.join.one": "%s quiere unirse",
   "horizon.splitscreen.prompt.join.many": "%s mandos quieren unirse",
