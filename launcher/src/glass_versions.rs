@@ -59,43 +59,18 @@ impl Launcher {
         cx: &mut Context<Self>,
     ) -> Div {
         let t = self.theme;
-        let auto = switch("versions-auto-install", self.settings.auto_install(), &t).on_click(
-            cx.listener(|this, _: &ClickEvent, _, cx| {
-                this.settings.install_new_versions = Some(!this.settings.auto_install());
-                this.save_settings();
-                if this.settings.auto_install() {
-                    this.install_update();
-                }
-                cx.notify();
-            }),
-        );
         let head = div()
             .flex()
             .items_end()
-            .justify_between()
-            .gap(px(20.))
             .mb(px(28.))
             .child(
                 ui::page_head(
                     tr("Versions"),
                     tr(
-                        "Horizon's Nightly builds, newest first. Your worlds live in the game \
-                        folder, so removing a version never touches them.",
+                        "Install and update the latest PavoHorizon client. Game resources stay in the base folder.",
                     ),
                 )
                 .mb_0(),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_none()
-                    .items_center()
-                    .gap(px(12.))
-                    .child(
-                        ui::text(14., FontWeight::NORMAL, 0.85)
-                            .child(tr("Install new versions automatically")),
-                    )
-                    .child(auto),
             );
         // The space they take and Import a game build (not in the mockup): a quiet line above
         // the list.
@@ -122,59 +97,7 @@ impl Launcher {
                 on_disk,
                 cx,
             ));
-        let releases = match &self.releases {
-            Load::Loading => return page.child(centered(tr("Loading releases…"), &t)),
-            Load::Failed(e) => {
-                return page.child(
-                    centered(&trf("Couldn't load releases. {error}", &[("error", e)]), &t).child(
-                        button("retry", "Try again", Kind::Secondary, &t).on_click(cx.listener(
-                            |this, _: &ClickEvent, _, cx| {
-                                this.fetch_releases();
-                                cx.notify();
-                            },
-                        )),
-                    ),
-                )
-            }
-            Load::Ready(r) => r
-                .iter()
-                .filter(|release| horizon_launcher::nightly::date_of(&release.tag).is_none())
-                .cloned()
-                .collect::<Vec<_>>(),
-        };
-        if releases.is_empty() {
-            return page;
-        }
-        let keep = |i: usize| {
-            let tag = &releases[i].tag;
-            self.installing.as_ref().is_some_and(|(t, _)| t == tag)
-                || self.install_error.as_ref().is_some_and(|(t, _)| t == tag)
-                || self.confirm_remove.as_ref() == Some(tag)
-                || self.removing.contains(tag)
-        };
-        let list = self.long_list.clone().column(
-            &self.content_scroll.handle,
-            releases.len(),
-            10.,
-            keep,
-            |i| {
-                let release = releases[i].clone();
-                let title = release
-                    .name
-                    .split_once(": ")
-                    .map(|(_, rest)| rest.to_string())
-                    .unwrap_or_else(|| release.name.clone());
-                let title = if title.is_empty() {
-                    release.tag.clone()
-                } else {
-                    title
-                };
-                let mut line = published(&release.date, &release.time);
-                let right = self.glass_release_action(&release, cx);
-                self.glass_version_card(&release.tag, title, &mut line, i == 0, on_disk, right)
-            },
-        );
-        page.child(list)
+        page
     }
 
     /// One version's card: its name (Newest on the first, In use on the one in use), `line`
