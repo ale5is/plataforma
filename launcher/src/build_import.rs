@@ -134,7 +134,16 @@ pub fn is_pavo(version: &str) -> bool {
 
 /// The installed PavoHorizon version's visible name.
 pub fn label(version: &str) -> Option<String> {
-    is_pavo(version).then(|| "PavoHorizon".to_string())
+    is_pavo(version).then(|| "PavoHorizon 1.0".to_string())
+}
+
+/// The upstream release identifier recorded in an installed PavoHorizon folder.
+/// Older in-place installations have no release tag and are offered an update once.
+pub fn pavo_release_tag(version: &str) -> Option<String> {
+    let record = fs::read_to_string(backend::version_dir(version).join(PAVO_RECORD)).ok()?;
+    serde_json::from_str::<serde_json::Value>(&record)?["release_tag"]
+        .as_str()
+        .map(str::to_owned)
 }
 
 /// What an imported build was made from: its `imported.json`.
@@ -228,6 +237,44 @@ pub fn import(path: &Path, requested: Option<&str>) -> Result<String, String> {
 /// installed, keep and select that copy even when its original base version differs.
 pub fn import_remote(path: &Path, requested: Option<&str>) -> Result<String, String> {
     import_inner(path, requested, true)
+}
+
+/// Installs a published PavoHorizon release as its own version folder. Existing PavoHorizon
+/// folders are never overwritten, so the player can roll back after an update.
+pub fn import_pavo_remote(path: &Path, requested: Option<&str>) -> Result<String, String> {
+    let release_tag = remote_tag_from_path(path)
+        .ok_or("The downloaded PavoHorizon release has no valid version tag.")?;
+    let tag = import_inner(path, requested, true)?;
+    let dir = backend::version_dir(&tag);
+    let imported = about(&tag).ok_or("The installed PavoHorizon build has no import record.")?;
+    let client = fs::read(dir.join(CLIENT)).map_err(|e| format!("Could not verify PavoHorizon: {e}"))?;
+    let sha256: String = Sha256::digest(&client).iter().map(|b| format!("{b:02x}")).collect();
+    let marker = serde_json::json!({
+        "base": imported.base,
+        "file": REMOTE_ASSET,
+        "sha256": sha256,
+        "release_tag": release_tag,
+        "display_version": "1.0"
+    });
+    fs::write(dir.join(PAVO_RECORD), marker.to_string())
+        .map_err(|e| format!("Could not save PavoHorizon version metadata: {e}"))?;
+    Ok(tag)
+}
+
+/// The download filename carries the exact release tag through preparation and installation.
+fn remote_tag_from_path(path: &Path) -> Option<String> {
+    let name = path.file_name()?.to_str()?;
+    let stem = name.strip_prefix("pavohorizon-")?.strip_suffix(".zip")?;
+    let mut parts = stem.rsplitn(3, '-');
+    let sequence = parts.next()?;
+    let process = parts.next()?;
+    let tag = parts.next()?;
+    if sequence.is_empty() || process.is_empty() || !sequence.bytes().all(|b| b.is_ascii_digit())
+        || !process.bytes().all(|b| b.is_ascii_digit()) || !tag.starts_with("build-")
+    {
+        return None;
+    }
+    Some(tag.to_owned())
 }
 
 fn import_inner(
