@@ -316,6 +316,7 @@ pub fn replace_remote(path: &Path, requested: Option<&str>) -> Result<String, St
     let backup = dir.join(format!(".pavohorizon-{suffix}.bak"));
     let marker = dir.join(PAVO_RECORD);
     let marker_staged = dir.join(format!(".pavohorizon-{suffix}.json"));
+    let marker_backup = dir.join(format!(".pavohorizon-{suffix}.old.json"));
     let record = serde_json::json!({
         "base": base.as_str(),
         "file": REMOTE_ASSET,
@@ -331,22 +332,33 @@ pub fn replace_remote(path: &Path, requested: Option<&str>) -> Result<String, St
         }
         fs::write(&marker_staged, record.to_string())
             .map_err(|e| format!("Could not stage PavoHorizon metadata: {e}"))?;
-        fs::rename(&client, &backup)
-            .map_err(|e| format!("Could not replace the existing game client (is the game running?): {e}"))?;
+        let had_marker = marker.exists();
+        if had_marker {
+            fs::rename(&marker, &marker_backup)
+                .map_err(|e| format!("Could not stage existing PavoHorizon metadata: {e}"))?;
+        }
+        if let Err(error) = fs::rename(&client, &backup) {
+            if had_marker { let _ = fs::rename(&marker_backup, &marker); }
+            return Err(format!("Could not replace the existing game client (is the game running?): {error}"));
+        }
         if let Err(error) = fs::rename(&staged, &client) {
             let _ = fs::rename(&backup, &client);
+            if had_marker { let _ = fs::rename(&marker_backup, &marker); }
             return Err(format!("Could not install the PavoHorizon client: {error}"));
         }
         if let Err(error) = fs::rename(&marker_staged, &marker) {
             let _ = fs::remove_file(&client);
             let _ = fs::rename(&backup, &client);
+            if had_marker { let _ = fs::rename(&marker_backup, &marker); }
             return Err(format!("Could not save PavoHorizon metadata: {error}"));
         }
         let _ = fs::remove_file(backup);
+        let _ = fs::remove_file(marker_backup);
         Ok(())
     })();
     let _ = fs::remove_file(staged);
     let _ = fs::remove_file(marker_staged);
+    let _ = fs::remove_file(marker_backup);
     result?;
     let mut settings = backend::Settings::load();
     settings.selected = Some(base.clone());
