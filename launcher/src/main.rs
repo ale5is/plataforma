@@ -1197,8 +1197,7 @@ impl Launcher {
                     self.auth_progress.remove(&uuid);
                     match result {
                         Ok(owns) => {
-                            self.accounts = Accounts::load();                            self.auth_status.remove(&uuid);
-                            self.owner = Some(owns);
+                            self.accounts = Accounts::load();                            self.auth_status.remove(&uuid);                            self.owner = Some(owns);
                         }
                         Err(e) => self.sign_in_state = Some(SignInState::Done(Err(e))),
                     }
@@ -1959,7 +1958,7 @@ impl Launcher {
     ) {
         let tx = self.tx.clone();
         std::thread::spawn(move || {
-            let result = build_import::replace_remote(&path, Some(&base));
+            let result = build_import::import_pavo_remote(&path, Some(&base));
             let _ = std::fs::remove_file(&path);
             let _ = tx.send(Msg::Imported(result));
         });
@@ -1979,6 +1978,13 @@ impl Launcher {
     fn pavo_build_panel(&self, cx: &mut Context<Self>) -> Div {
         let t = self.theme;
         let installed_pavo = self.installed.iter().any(|tag| build_import::is_pavo(tag));
+        let update_available = match &self.pavo_release {
+            Load::Ready(release) => installed_pavo && !self.installed.iter().any(|tag| {
+                build_import::is_pavo(tag)
+                    && build_import::pavo_release_tag(tag).as_deref() == Some(release.tag.as_str())
+            }),
+            _ => false,
+        };
         let details = match &self.pavo_release {
             Load::Loading => text(theme::MICRO)
                 .text_color(t.muted)
@@ -1986,13 +1992,13 @@ impl Launcher {
             Load::Failed(error) => text(theme::MICRO)
                 .text_color(t.danger)
                 .child(format!("Could not check PavoHorizon: {error}")),
-            Load::Ready(release) => text(theme::MICRO).text_color(t.muted).child(format!(
-                "{} · {} · {} · {}",
-                release.tag,
-                release.date,
-                megabytes(release.size),
-                release.name
-            )),
+            Load::Ready(release) => text(theme::MICRO).text_color(t.muted).child(if update_available {
+                format!("Update available · {} · {}", release.tag, release.date)
+            } else if installed_pavo {
+                format!("PavoHorizon 1.0 installed · {}", release.tag)
+            } else {
+                format!("PavoHorizon 1.0 · {} · {}", release.tag, release.date)
+            }),
         };
         let action: AnyElement = if self.importing_build {
             div()
@@ -2012,11 +2018,18 @@ impl Launcher {
                 Load::Ready(_) => {
                     let button = button(
                         "install-pavohorizon",
-                        if installed_pavo { "Update PavoHorizon" } else { "Install PavoHorizon" },
+                        if !installed_pavo {
+                            "Install PavoHorizon 1.0"
+                        } else if update_available {
+                            "Update PavoHorizon 1.0"
+                        } else {
+                            "PavoHorizon 1.0 installed"
+                        },
                         Kind::Secondary,
                         &t,
                     );
-                    let button = if self.installing.is_some()
+                    let button = if (installed_pavo && !update_available)
+                        || self.installing.is_some()
                         || self.preparing
                         || !self.removing.is_empty()
                     {
@@ -2397,8 +2410,7 @@ impl Launcher {
                 }
             }
         })        .detach();
-    }
-}
+    }}
 
 // ----- Building blocks ---------------------------------------------------------------------------
 
@@ -3597,8 +3609,7 @@ impl Launcher {
                     div()
                         .flex()                        .flex_col()
                         .gap(px(2.))
-                        .child(
-                            shell::text(theme::night::CAPTION, t.muted)
+                        .child(                            shell::text(theme::night::CAPTION, t.muted)
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .child(tr("Version").to_string()),
                         )
@@ -4797,8 +4808,7 @@ impl Launcher {
                         }),                    ),
                 );
             }
-            let sign_in_progress = self
-                .sign_in_target
+            let sign_in_progress = self                .sign_in_target
                 .as_ref()
                 .filter(|a| a.uuid == uuid)
                 .and_then(|_| match self.sign_in_state.as_ref() {
@@ -5998,7 +6008,6 @@ fn window_failed<T>(error: impl std::fmt::Debug) -> T {
     }
     panic!("window: {error:?}")
 }
-
 /// Whether the click `event` began with the mouse-down that closed a menu at `closed_at`.
 /// A keyboard click never did.
 fn closed_by_press(closed_at: Option<Point<Pixels>>, event: &ClickEvent) -> bool {
