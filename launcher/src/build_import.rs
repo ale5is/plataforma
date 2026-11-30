@@ -358,7 +358,9 @@ pub fn replace_remote(path: &Path, requested: Option<&str>) -> Result<String, St
     })();
     let _ = fs::remove_file(staged);
     let _ = fs::remove_file(marker_staged);
-    let _ = fs::remove_file(marker_backup);
+    if result.is_ok() {
+        let _ = fs::remove_file(marker_backup);
+    }
     result?;
     let mut settings = backend::Settings::load();
     settings.selected = Some(base.clone());
