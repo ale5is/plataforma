@@ -2673,8 +2673,7 @@ fn install(
 ) -> Result<(), String> {
     let from = backend::version_dir(base);
     // Native builds can be requested by overlapping UI/CLI work. Never share a staging folder.
-    static INSTALLS: std::sync::atomic::AtomicUsize =
-        std::sync::atomic::AtomicUsize::new(0);
+    static INSTALLS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let suffix = format!(
         "{}-{}",
         std::process::id(),
@@ -4139,10 +4138,7 @@ mod tests {
             fs::read(cached.join(Target::Server.binary())).unwrap(),
             b"modded"
         );
-        assert_eq!(
-            fs::read(cached.join("native-data/test")).unwrap(),
-            b"baked"
-        );
+        assert_eq!(fs::read(cached.join("native-data/test")).unwrap(), b"baked");
         assert!(!backend::installed().contains(&version.to_string()));
         let output = dir("server-independent").join("export");
         export(&cached, &output).unwrap();
