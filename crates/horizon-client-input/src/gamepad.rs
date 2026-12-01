@@ -460,6 +460,8 @@ pub fn steam_keyboard(choice: TextKeyboard) -> bool {
 #[derive(Clone, Debug, PartialEq)]
 pub struct PadSettings {
     pub enabled: bool,
+    /// Show contextual button prompts in the in-game HUD while a pad is active.
+    pub hud: bool,
     pub vibration: bool,
     /// A DualSense's triggers push back (Horizon's; docs/controllers.md).
     pub adaptive_triggers: bool,
@@ -492,6 +494,7 @@ impl Default for PadSettings {
     fn default() -> Self {
         Self {
             enabled: true,
+            hud: true,
             vibration: true,
             adaptive_triggers: true,
             lightbar: Lightbar::Health,
@@ -558,6 +561,7 @@ impl PadSettings {
             };
             match key.trim() {
                 "enabled" => s.enabled = flag(s.enabled),
+                "hud" => s.hud = flag(s.hud),
                 "vibration" => s.vibration = flag(s.vibration),
                 "adaptiveTriggers" => s.adaptive_triggers = flag(s.adaptive_triggers),
                 "lightbar" => s.lightbar = Lightbar::parse(value),
@@ -595,8 +599,9 @@ impl PadSettings {
     }
     pub fn serialize(&self) -> String {
         let mut text = format!(
-            "enabled:{}\nvibration:{}\nadaptiveTriggers:{}\nlightbar:{}\nlookSensitivity:{}\ninvertX:{}\ninvertY:{}\nmoveDeadzone:{}\nlookDeadzone:{}\ntriggerThreshold:{}\ntoggleSneak:{}\nglyphs:{}\nnintendoLetters:{}\nkeyboard:{}\n",
+            "enabled:{}\nhud:{}\nvibration:{}\nadaptiveTriggers:{}\nlightbar:{}\nlookSensitivity:{}\ninvertX:{}\ninvertY:{}\nmoveDeadzone:{}\nlookDeadzone:{}\ntriggerThreshold:{}\ntoggleSneak:{}\nglyphs:{}\nnintendoLetters:{}\nkeyboard:{}\n",
             bool_text(self.enabled),
+            bool_text(self.hud),
             bool_text(self.vibration),
             bool_text(self.adaptive_triggers),
             self.lightbar.name(),
@@ -2060,6 +2065,9 @@ mod tests {
         );
         assert_eq!(GlyphStyle::Auto.resolve(GlyphStyle::Auto), GlyphStyle::Xbox);
         let mut s = PadSettings::default();
+        assert!(s.hud);
+        assert!(!PadSettings::parse("hud:false\n").hud);
+        assert!(PadSettings::parse("hud:false\n").serialize().contains("hud:false\n"));
         assert!(!s.conflicts("key.jump"));
         s.bind("key.drop", Some(Button::South));
         assert!(s.conflicts("key.jump") && s.conflicts("key.drop"));
