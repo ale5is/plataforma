@@ -9086,17 +9086,14 @@ impl Game<'_> {
             let visible: Vec<_> = prompts
                 .iter()
                 .filter_map(|action| {
-                    self.settings
-                        .controller
-                        .binding(action)
-                        .map(|button| {
-                            let button = horizon_client_render::pad_glyph::display_button(
-                                button,
-                                style,
-                                self.settings.controller.nintendo_letters,
-                            );
-                            (button, *action)
-                        })
+                    self.settings.controller.binding(action).map(|button| {
+                        let button = horizon_client_render::pad_glyph::display_button(
+                            button,
+                            style,
+                            self.settings.controller.nintendo_letters,
+                        );
+                        (button, *action)
+                    })
                 })
                 .collect();
             if !visible.is_empty() {
@@ -9123,8 +9120,7 @@ impl Game<'_> {
                     let row = i % rows;
                     let cell_left = left + 6.0 + column as f32 * column_width;
                     let y = top + 4.0 + row as f32 * 18.0;
-                    let glyph_width =
-                        horizon_client_render::pad_glyph::width(atlas, button, style);
+                    let glyph_width = horizon_client_render::pad_glyph::width(atlas, button, style);
                     horizon_client_render::pad_glyph::draw(
                         &mut batch,
                         atlas,
@@ -9148,14 +9144,7 @@ impl Game<'_> {
                         }
                         _ => horizon_client_render::text::Text::translate(action, &[]),
                     };
-                    batch.text_styled(
-                        atlas,
-                        &label,
-                        cell_left + 30.0,
-                        y + 4.0,
-                        u32::MAX,
-                        true,
-                    );
+                    batch.text_styled(atlas, &label, cell_left + 30.0, y + 4.0, u32::MAX, true);
                 }
             }
         }
