@@ -1312,6 +1312,27 @@ mod tests {
     }
 
     #[test]
+    fn selected_controller_choices_explain_their_current_meaning() {
+        let ui = ControllerUi::default();
+        let mut s = Settings::default();
+        for (opt, choices) in [
+            (Opt::PadGlyphs, 4),
+            (Opt::PadKeyboard, 3),
+            (Opt::PadLightbar, 3),
+        ] {
+            let setting = option(opt, "the fixed sentence");
+            let mut seen = Vec::new();
+            for _ in 0..choices {
+                let description = ui.description(setting, &s);
+                assert_ne!(description, "the fixed sentence", "{opt:?}");
+                assert!(!seen.contains(&description), "{opt:?} repeats {description}");
+                seen.push(description);
+                opt.cycle(&mut s, false, FB);
+            }
+        }
+    }
+
+    #[test]
     fn undo_is_there_only_while_something_differs() {
         let mut s = Settings::default();
         let mut ui = ControllerUi::default();
