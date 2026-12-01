@@ -57,6 +57,9 @@ jobs:
       - name: Test local native mod import
         run: cargo test --locked local_
 
+      - name: Test atomic PavoHorizon import metadata
+        run: cargo test --locked pavo_metadata_
+
       - name: Build Windows installer
         run: |
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
