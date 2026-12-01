@@ -628,7 +628,12 @@ impl Launcher {
                     this.menu_closed_at = Some(event.position);
                     cx.notify();
                 }));
-            for tag in &self.installed {
+            // The home picker is the PavoHorizon channel, not a list of every upstream
+            // Horizon build already on disk. Keep PavoHorizon installs and explicit local imports;
+            // leave Nightly/base versions installed for existing instances and import workflows.
+            for tag in self.installed.iter().filter(|tag| {
+                build_import::is_pavo(tag) || build_import::is_imported(tag)
+            }) {
                 let chosen = self.selected() == Some(tag);
                 let latest = follows.as_ref() == Some(tag);
                 let name = build_import::label(tag)
