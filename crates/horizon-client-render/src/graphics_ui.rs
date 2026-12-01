@@ -503,13 +503,11 @@ pub fn rows() -> Vec<(Page, Vec<(&'static str, Vec<Setting>)>)> {
             Page::Shaders,
             vec![(
                 "Shader packs",
-                vec![
-                    h(
-                        H::ShaderPacks,
-                        High,
-                        "Picks a shader pack, Horizon's or a shaders/ folder one, and sets its options.",
-                    ),
-                ],
+                vec![h(
+                    H::ShaderPacks,
+                    High,
+                    "Picks a shader pack, Horizon's or a shaders/ folder one, and sets its options.",
+                )],
             )],
         ),
         (
