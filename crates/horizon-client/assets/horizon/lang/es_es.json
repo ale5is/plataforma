@@ -315,5 +315,15 @@
   "horizon.splitscreen.prompt.join.no": "No",
   "horizon.splitscreen.prompt.lost": "%s: mando desconectado",
   "horizon.splitscreen.prompt.lost.use_another": "Usar otro",
-  "horizon.splitscreen.prompt.lost.leave": "Salir"
+  "horizon.splitscreen.prompt.lost.leave": "Salir",
+  "Shows the buttons of the controller you're using.": "Muestra los botones del mando que estás usando.",
+  "Always shows Xbox buttons.": "Muestra siempre los botones de Xbox.",
+  "Always shows PlayStation buttons.": "Muestra siempre los botones de PlayStation.",
+  "Always shows Nintendo buttons.": "Muestra siempre los botones de Nintendo.",
+  "Opens Steam's keyboard on a Steam Deck under Steam, and Horizon's otherwise.": "Abre el teclado de Steam en Steam Deck cuando se ejecuta desde Steam; en los demás casos, el de Horizon.",
+  "Always opens Horizon's keyboard.": "Abre siempre el teclado de Horizon.",
+  "Always opens Steam's keyboard.": "Abre siempre el teclado de Steam.",
+  "A DualSense's light shows your health, from green through amber to red.": "La luz del DualSense indica tu salud, del verde al ámbar y al rojo.",
+  "A DualSense's light changes with the dimension you're in.": "La luz del DualSense cambia según la dimensión en la que estés.",
+  "A DualSense keeps its own light.": "El DualSense conserva el color de su propia luz."
 }
