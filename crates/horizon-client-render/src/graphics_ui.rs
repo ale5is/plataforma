@@ -2165,6 +2165,23 @@ mod tests {
     }
 
     #[test]
+    fn vanilla_video_rows_apply_the_preset_and_exclusive_fullscreen() {
+        let mut s = Settings::default();
+        Item::Vanilla(Opt::Preset).set_slider(&mut s, 0.0);
+        assert_eq!(s.graphics_preset, "fast");
+        assert_eq!(s.render_distance, 8);
+
+        let exclusive = Item::Vanilla(Opt::ExclusiveFullscreen);
+        assert_eq!(exclusive.switch(&s), Some(false));
+        exclusive.cycle(&mut s, false, [854, 480]);
+        assert_eq!(exclusive.switch(&s), Some(true));
+        assert!(s.file.bool("exclusiveFullscreen"));
+
+        let anisotropy = Item::Vanilla(Opt::MaxAnisotropy);
+        assert!(anisotropy.blocked(&s).is_some());
+    }
+
+    #[test]
     fn a_picked_page_shows_alone_in_its_groups_from_the_top() {
         let mut s = Settings::default();
         let mut ui = GraphicsUi::default();
