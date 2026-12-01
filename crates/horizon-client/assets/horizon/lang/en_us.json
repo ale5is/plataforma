@@ -1,5 +1,6 @@
 {
   "horizon.options.controller": "Controller",
+  "horizon.options.controller_hud": "In-game button HUD",
   "horizon.options.three_d_skin_layers": "3D Skin Layers",
   "horizon.options.vibration": "Vibration",
   "horizon.options.adaptive_triggers": "Adaptive Triggers",
