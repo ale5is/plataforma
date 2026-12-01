@@ -1463,6 +1463,13 @@ mod tests {
                     }
                 }
             }
+            let mut settings = Settings::default();
+            for opt in [Opt::PadGlyphs, Opt::PadKeyboard, Opt::PadLightbar] {
+                for _ in 0..4 {
+                    lang::get(choice_description(opt, &settings.controller).unwrap());
+                    opt.cycle(&mut settings, false, FB);
+                }
+            }
             for text in [
                 "Controller",
                 "Player profile",
