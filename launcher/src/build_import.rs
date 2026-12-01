@@ -188,6 +188,16 @@ pub fn base_version(version: &str) -> Option<String> {
     pavo_base(version).or_else(|| about(version).map(|about| about.base))
 }
 
+/// Source versions of every installed import. None means at least one import has unreadable
+/// metadata, so callers must not prune Nightlies based on an incomplete dependency list.
+pub fn base_versions(installed: &[String]) -> Option<Vec<String>> {
+    installed
+        .iter()
+        .filter(|version| is_imported(version) || is_pavo(version))
+        .map(|version| base_version(version))
+        .collect()
+}
+
 /// A version Horizon published and signed: a release or a Nightly.
 fn official(version: &str) -> bool {
     backend::is_game_tag(version) || crate::nightly::date_of(version).is_some()
