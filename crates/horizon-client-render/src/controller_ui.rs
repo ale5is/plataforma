@@ -65,6 +65,35 @@ pub struct Setting {
     pub item: Item,
     pub text: &'static str,
 }
+/// Explain the choice currently selected by settings that have several distinct meanings.
+fn choice_description(opt: Opt, pad: &PadSettings) -> Option<&'static str> {
+    Some(match opt {
+        Opt::PadGlyphs => match pad.glyphs {
+            GlyphStyle::Auto => "Shows the buttons of the controller you're using.",
+            GlyphStyle::Xbox => "Always shows Xbox buttons.",
+            GlyphStyle::PlayStation => "Always shows PlayStation buttons.",
+            GlyphStyle::Nintendo => "Always shows Nintendo buttons.",
+        },
+        Opt::PadKeyboard => match pad.keyboard {
+            gamepad::TextKeyboard::Auto => {
+                "Opens Steam's keyboard on a Steam Deck under Steam, and Horizon's otherwise."
+            }
+            gamepad::TextKeyboard::Horizon => "Always opens Horizon's keyboard.",
+            gamepad::TextKeyboard::Steam => "Always opens Steam's keyboard.",
+        },
+        Opt::PadLightbar => match pad.lightbar {
+            gamepad::Lightbar::Health => {
+                "A DualSense's light shows your health, from green through amber to red."
+            }
+            gamepad::Lightbar::Dimension => {
+                "A DualSense's light changes with the dimension you're in."
+            }
+            gamepad::Lightbar::Off => "A DualSense keeps its own light.",
+        },
+        _ => return None,
+    })
+}
+
 fn option(opt: Opt, text: &'static str) -> Setting {
     Setting {
         item: Item::Option(opt),
@@ -812,8 +841,12 @@ impl ControllerUi {
     /// What a row does. A binding names the controller's own buttons, and what else its button
     /// does when it shares it.
     fn description(&self, setting: Setting, s: &Settings) -> String {
-        let Item::Bind(action) = setting.item else {
-            return lang::get(setting.text);
+        let action = match setting.item {
+            Item::Bind(action) => action,
+            Item::Option(opt) => {
+                return lang::get(choice_description(opt, &s.controller).unwrap_or(setting.text));
+            }
+            _ => return lang::get(setting.text),
         };
         let pad = &s.controller;
         let style = self.context.style;
