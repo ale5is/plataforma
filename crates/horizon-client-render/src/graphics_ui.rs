@@ -2177,6 +2177,8 @@ mod tests {
         assert_eq!(exclusive.switch(&s), Some(true));
         assert!(s.file.bool("exclusiveFullscreen"));
 
+        s.file
+            .set("textureFiltering", crate::options_file::V::Int(1));
         let anisotropy = Item::Vanilla(Opt::MaxAnisotropy);
         assert!(anisotropy.blocked(&s).is_some());
     }
