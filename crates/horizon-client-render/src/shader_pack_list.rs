@@ -524,6 +524,7 @@ mod tests {
             api = \"0.1\"\n[[post]]\nfile = \"p.wgsl\"\n";
         std::fs::create_dir(d.join("warm")).unwrap();
         std::fs::write(d.join("warm").join(horizon_shader_api::MANIFEST), manifest).unwrap();
+        std::fs::write(d.join("warm").join("p.wgsl"), "original test fixture").unwrap();
         std::fs::create_dir_all(d.join("Classic Folder/shaders")).unwrap();
         std::fs::write(d.join("archive.zip"), b"").unwrap();
         std::fs::write(d.join("notes.txt"), b"").unwrap();
