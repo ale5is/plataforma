@@ -2013,7 +2013,7 @@ impl Launcher {
                 .items_center()
                 .gap(px(10.))
                 .w(px(190.))
-                .child(progress_bar(self.pavo_download_progress, &t))
+                .child(progress_bar(self.pavo_download_progress.map(|progress| (progress, 1.0)), &t))
                 .child(
                     text(theme::MICRO)
                         .text_color(t.muted)
