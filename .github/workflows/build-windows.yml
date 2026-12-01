@@ -2,6 +2,13 @@ name: Build PavoHorizon (Windows)
 
 on:
   workflow_dispatch:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - "launcher/**"
+      - "packaging/windows/**"
+      - ".github/workflows/build-windows.yml"
   push:
     branches: [main, port/horizon-nightly-2026-11-22, fix/resource-pack-textures, fix/launcher-responsive-hud-pavohorizon]
     paths:
