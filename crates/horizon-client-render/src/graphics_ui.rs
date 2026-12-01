@@ -2084,6 +2084,18 @@ mod tests {
     }
 
     #[test]
+    fn shader_packs_shortcut_is_on_the_shaders_page() {
+        let mut s = Settings::default();
+        let item = Item::Horizon(H::ShaderPacks);
+        let mut ui = GraphicsUi::default();
+        let rect = row(&mut ui, &s, item);
+        assert_eq!(ui.page, Page::Shaders);
+        let actions = press(&mut ui, &mut s, (rect[0] + 4.0, rect[1] + 4.0));
+        assert_eq!(actions, [Action::ButtonClick, Action::ShaderPacks]);
+        assert_eq!(s.horizon.preset, Preset::Balanced);
+    }
+
+    #[test]
     fn a_picked_page_shows_alone_in_its_groups_from_the_top() {
         let mut s = Settings::default();
         let mut ui = GraphicsUi::default();
