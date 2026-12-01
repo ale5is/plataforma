@@ -83,6 +83,10 @@ pub fn after_update(version: &str) {
     };
     pinned.extend(imported_bases);
     for old in stale(&installed, version, selected.as_deref(), &pinned) {
+        if backend::in_use(&old) {
+            eprintln!("Keeping old Nightly {old}: the game is running from it.");
+            continue;
+        }
         let _ = backend::remove(&old);
     }
 }
