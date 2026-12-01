@@ -129,10 +129,12 @@ impl NoticeSlot {
         let w = batch.width;
         let width = |text: &str| HudBatch::text_width(atlas, text).ceil();
         let max = (w - 24.0).min(260.0);
+        // Use the same family-specific sprite as the gameplay HUD and controller settings.
+        // Text-only labels made PlayStation and Nintendo prompts look inconsistent here.
         let glyph = notice.glyph.map(|g| {
             (
-                g.button.label(g.style),
-                width(g.button.label(g.style)) + 4.0,
+                g,
+                horizon_client_render::pad_glyph::width(atlas, g.button, g.style) + 4.0,
             )
         });
         let indent = glyph.map_or(0.0, |g| g.1);
@@ -151,8 +153,15 @@ impl NoticeSlot {
         for (k, line) in lines.iter().enumerate() {
             let lx = (px + (pw - width(line) - indent) / 2.0).floor();
             let y = py + 18.0 + 10.0 * k as f32;
-            if let (0, Some((label, _))) = (k, glyph) {
-                batch.text(atlas, label, lx, y, rgba(255, 255, 255, 255), false);
+            if let (0, Some((glyph, _))) = (k, glyph) {
+                horizon_client_render::pad_glyph::draw(
+                    batch,
+                    atlas,
+                    glyph.button,
+                    glyph.style,
+                    lx + 1.0,
+                    y + 1.0,
+                );
             }
             batch.text(atlas, line, lx + indent, y, rgba(200, 200, 200, 255), false);
         }
