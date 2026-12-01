@@ -1325,7 +1325,10 @@ mod tests {
             for _ in 0..choices {
                 let description = ui.description(setting, &s);
                 assert_ne!(description, "the fixed sentence", "{opt:?}");
-                assert!(!seen.contains(&description), "{opt:?} repeats {description}");
+                assert!(
+                    !seen.contains(&description),
+                    "{opt:?} repeats {description}"
+                );
                 seen.push(description);
                 opt.cycle(&mut s, false, FB);
             }
