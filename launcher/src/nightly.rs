@@ -75,13 +75,12 @@ pub fn after_update(version: &str) {
         .into_iter()
         .filter_map(|i| i.version)
         .collect();
-    // A PavoHorizon import is a self-contained copy, but keep its recorded source Nightly for
-    // rollback and for future imports based on the same game files.
+    // Imported clients are self-contained copies, but keep their recorded source Nightlies
+    // for rollback and for future imports based on the same game files.
     pinned.extend(
         installed
             .iter()
-            .filter(|tag| crate::build_import::is_pavo(tag))
-            .filter_map(|tag| crate::build_import::pavo_base(tag)),
+            .filter_map(|tag| crate::build_import::base_version(tag)),
     );
     for old in stale(&installed, version, selected.as_deref(), &pinned) {
         let _ = backend::remove(&old);
