@@ -5664,6 +5664,7 @@ mod tests {
         s.horizon.shader_pack = "p".into();
         s.shader_packs = vec![crate::shader_pack_list::Entry {
             file: "p".into(),
+            key: "p".into(),
             title: "P".into(),
             kind: crate::shader_pack_list::Kind::Horizon,
             options: vec![horizon_shader_api::PackOption {
@@ -5744,6 +5745,7 @@ mod tests {
         };
         let pack = crate::shader_pack_list::Entry {
             file: "p".into(),
+            key: "p".into(),
             title: "P".into(),
             kind: crate::shader_pack_list::Kind::Horizon,
             options: vec![
