@@ -76,12 +76,12 @@ pub fn after_update(version: &str) {
         .filter_map(|i| i.version)
         .collect();
     // Imported clients are self-contained copies, but keep their recorded source Nightlies
-    // for rollback and for future imports based on the same game files.
-    pinned.extend(
-        installed
-            .iter()
-            .filter_map(|tag| crate::build_import::base_version(tag)),
-    );
+    // for rollback and for future imports based on the same game files. If metadata is unreadable,
+    // leave every Nightly in place rather than guessing which source is disposable.
+    let Some(imported_bases) = crate::build_import::base_versions(&installed) else {
+        return;
+    };
+    pinned.extend(imported_bases);
     for old in stale(&installed, version, selected.as_deref(), &pinned) {
         let _ = backend::remove(&old);
     }
