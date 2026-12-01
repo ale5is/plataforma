@@ -139,7 +139,7 @@ fn entry(path: &Path) -> Option<Entry> {
     if horizon_shader_api::package::is_pack(path) {
         // Its manifest's name; a pack that can't be read is still listed, under its file
         // name: picking it says why in the chat.
-        let manifest = horizon_shader_api::Pack::read_manifest(path).ok();
+        let manifest = horizon_shader_api::Pack::read(path).ok().map(|pack| pack.manifest);
         let (key, title, options, pages) = manifest.map_or_else(
             || (file.clone(), file.clone(), Vec::new(), Vec::new()),
             |m| (format!("horizon:{}", m.id), m.name, m.options, m.pages),
@@ -191,7 +191,7 @@ pub fn resolve(dir: &Path, picked: &str) -> (String, PathBuf) {
             if file.starts_with('.') || !horizon_shader_api::package::is_pack(&path) {
                 return None;
             }
-            Some((file, horizon_shader_api::Pack::read_manifest(&path).ok()?))
+            Some((file, horizon_shader_api::Pack::read(&path).ok()?.manifest))
         })
         .collect();
     native.sort_by(|a, b| a.0.cmp(&b.0));
