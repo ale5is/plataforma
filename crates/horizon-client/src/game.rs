@@ -9057,30 +9057,30 @@ impl Game<'_> {
         {
             let style = self.settings.controller.glyphs.resolve(self.pad.style);
             let prompts = [
-                ("key.jump", "Jump"),
-                ("key.attack", "Attack"),
-                ("key.use", "Use"),
-                ("key.inventory", "Inventory"),
-                ("key.drop", "Drop"),
-                ("key.swapOffhand", "Swap"),
+                "key.jump",
+                "key.attack",
+                "key.use",
+                "key.inventory",
+                "key.drop",
+                "key.swapOffhand",
             ];
             let visible: Vec<_> = prompts
                 .into_iter()
-                .filter_map(|(action, label)| {
+                .filter_map(|action| {
                     self.settings
                         .controller
                         .binding(action)
-                        .map(|button| (button, label))
+                        .map(|button| (button, action))
                 })
                 .collect();
             if !visible.is_empty() {
                 let row_height = 18.0;
-                let panel_width = 116.0;
+                let panel_width = 142.0;
                 let panel_height = visible.len() as f32 * row_height + 6.0;
                 let left = (w - panel_width - 8.0).max(4.0);
                 let top = (h - panel_height - 82.0).max(4.0);
                 batch.fill(atlas, left, top, panel_width, panel_height, 0xB820252C);
-                for (i, (button, label)) in visible.into_iter().enumerate() {
+                for (i, (button, action)) in visible.into_iter().enumerate() {
                     let y = top + 3.0 + i as f32 * row_height;
                     let glyph = button.label(style);
                     let glyph_width = HudBatch::text_width(atlas, glyph);
@@ -9098,7 +9098,7 @@ impl Game<'_> {
                     );
                     batch.text_styled(
                         atlas,
-                        &horizon_client::text::Text::translate(label, &[]),
+                        &horizon_client::text::Text::translate(action, &[]),
                         left + 34.0,
                         y + 4.0,
                         u32::MAX,
