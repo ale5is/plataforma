@@ -416,5 +416,6 @@
   "Runs the mob AABB precheck after this many loaded mobs. Zero disables it.": "Ejecuta la comprobación previa del AABB de los mobs tras esta cantidad de mobs cargados. Cero la desactiva.",
   "%s mobs": "%s mobs",
   "horizon.controller.action.hotbar_previous": "Ranura anterior de la barra rápida",
-  "horizon.controller.action.hotbar_next": "Ranura siguiente de la barra rápida"
+  "horizon.controller.action.hotbar_next": "Ranura siguiente de la barra rápida",
+  "Show button prompts while the controller is driving the game.": "Mostrar las indicaciones de botones mientras se juega con el mando."
 }
