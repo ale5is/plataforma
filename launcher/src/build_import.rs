@@ -674,7 +674,7 @@ fn install_in_with_pavo(
             }
             let saved = fs::read_to_string(e.path().join(RECORD)).ok()?;
             let saved: serde_json::Value = serde_json::from_str(&saved).ok()?;
-            (saved["sha256"].as_str() == Some(&sha256)).then_some(name)
+            (saved["sha256"].as_str() == Some(sha256.as_str())).then_some(name)
         });
     if let Some(tag) = made {
         return Ok(tag);
