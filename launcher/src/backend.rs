@@ -1317,8 +1317,7 @@ pub(crate) fn install_as(
     let root = versions_dir();
     // Each concurrent install gets its own staging folder; one window/CLI operation must never
     // delete another operation's in-progress download for the same release tag.
-    static INSTALLS: std::sync::atomic::AtomicUsize =
-        std::sync::atomic::AtomicUsize::new(0);
+    static INSTALLS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let partial = root.join(format!(
         ".{tag}.partial-{}-{}",
         std::process::id(),
@@ -1395,9 +1394,8 @@ pub(crate) fn publish_version_directory(
 ) -> Result<(), String> {
     let had_target = target.exists();
     if had_target {
-        fs::rename(target, backup).map_err(|e| {
-            format!("Could not preserve the existing {tag} installation: {e}")
-        })?;
+        fs::rename(target, backup)
+            .map_err(|e| format!("Could not preserve the existing {tag} installation: {e}"))?;
     }
     if let Err(error) = fs::rename(staged, target) {
         if had_target {
@@ -4543,7 +4541,8 @@ mod tests {
 
     #[test]
     fn failed_version_publish_restores_the_previous_installation() {
-        let root = std::env::temp_dir().join(format!("horizon-publish-rollback-{}", std::process::id()));
+        let root =
+            std::env::temp_dir().join(format!("horizon-publish-rollback-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         let target = root.join("v0.2.97");
         let staged = root.join("missing-staged");
@@ -4560,7 +4559,8 @@ mod tests {
 
     #[test]
     fn successful_version_publish_replaces_only_after_staging_is_ready() {
-        let root = std::env::temp_dir().join(format!("horizon-publish-success-{}", std::process::id()));
+        let root =
+            std::env::temp_dir().join(format!("horizon-publish-success-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         let target = root.join("v0.2.97");
         let staged = root.join(".v0.2.97.partial/unpacked");
