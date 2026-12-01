@@ -9092,18 +9092,41 @@ impl Game<'_> {
                             style,
                             self.settings.controller.nintendo_letters,
                         );
-                        (button, *action)
+                        let label = match *action {
+                            horizon_client_render::gamepad::HOTBAR_PREVIOUS => {
+                                horizon_client_render::text::Text::translate(
+                                    "horizon.controller.action.hotbar_previous",
+                                    &[],
+                                )
+                            }
+                            horizon_client_render::gamepad::HOTBAR_NEXT => {
+                                horizon_client_render::text::Text::translate(
+                                    "horizon.controller.action.hotbar_next",
+                                    &[],
+                                )
+                            }
+                            _ => horizon_client_render::text::Text::translate(action, &[]),
+                        };
+                        (button, *action, label)
                     })
                 })
                 .collect();
             if !visible.is_empty() {
-                let columns = if w >= 340.0 { 2 } else { 1 };
-                let rows = visible.len().div_ceil(columns);
                 let panel_width = (w - 16.0).clamp(96.0, 288.0);
+                // Two columns are useful only when every translated label fits beside its
+                // glyph. Otherwise keep one readable column instead of painting text over
+                // the next prompt (notably the longer Spanish hotbar labels).
+                let widest_label = visible
+                    .iter()
+                    .map(|(_, _, label)| HudBatch::text_width(atlas, &label.plain()))
+                    .fold(0.0_f32, f32::max);
+                let columns = controller_prompt_columns(w, panel_width, widest_label);
+                let rows = visible.len().div_ceil(columns);
                 let panel_height = rows as f32 * 18.0 + 8.0;
                 let left = (w - panel_width - 8.0).max(4.0);
                 let top = (h - panel_height - 82.0).max(4.0);
                 let column_width = (panel_width - 12.0) / columns as f32;
+                let label_width = (column_width - 36.0).max(0.0);
                 batch.fill(atlas, left, top, panel_width, panel_height, 0xB820252C);
                 if columns == 2 {
                     batch.fill(
@@ -9115,7 +9138,7 @@ impl Game<'_> {
                         0x60404852,
                     );
                 }
-                for (i, (button, action)) in visible.into_iter().enumerate() {
+                for (i, (button, _action, label)) in visible.into_iter().enumerate() {
                     let column = i / rows;
                     let row = i % rows;
                     let cell_left = left + 6.0 + column as f32 * column_width;
@@ -9129,21 +9152,18 @@ impl Game<'_> {
                         cell_left + (26.0 - glyph_width) / 2.0,
                         y + 4.0,
                     );
-                    let label = match action {
-                        horizon_client_render::gamepad::HOTBAR_PREVIOUS => {
-                            horizon_client_render::text::Text::translate(
-                                "horizon.controller.action.hotbar_previous",
-                                &[],
-                            )
+                    let mut label_text = label.plain();
+                    if HudBatch::text_width(atlas, &label_text) > label_width {
+                        while !label_text.is_empty()
+                            && HudBatch::text_width(atlas, &format!("{label_text}…")) > label_width
+                        {
+                            label_text.pop();
                         }
-                        horizon_client_render::gamepad::HOTBAR_NEXT => {
-                            horizon_client_render::text::Text::translate(
-                                "horizon.controller.action.hotbar_next",
-                                &[],
-                            )
+                        if !label_text.is_empty() || HudBatch::text_width(atlas, "…") <= label_width {
+                            label_text.push('…');
                         }
-                        _ => horizon_client_render::text::Text::translate(action, &[]),
-                    };
+                    }
+                    let label = horizon_client_render::text::Text::literal(label_text);
                     batch.text_styled(atlas, &label, cell_left + 30.0, y + 4.0, u32::MAX, true);
                 }
             }
@@ -22670,6 +22690,16 @@ fn debug_crosshair_drawn(
     enabled && first_person && !hide_gui && !panorama
 }
 
+/// Number of columns the controller HUD can use without crowding translated labels.
+fn controller_prompt_columns(screen_width: f32, panel_width: f32, widest_label: f32) -> usize {
+    let two_column_label_width = (panel_width - 12.0) / 2.0 - 36.0;
+    if screen_width >= 340.0 && widest_label <= two_column_label_width {
+        2
+    } else {
+        1
+    }
+}
+
 /// Blocks whose class implements `GameMasterBlock`: the command blocks, structure
 /// block, jigsaw and the test blocks.
 fn is_game_master_block(name: &str) -> bool {
@@ -22685,6 +22715,13 @@ fn is_game_master_block(name: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn controller_hud_uses_two_columns_only_when_labels_fit() {
+        assert_eq!(controller_prompt_columns(339.0, 288.0, 40.0), 1);
+        assert_eq!(controller_prompt_columns(340.0, 288.0, 80.0), 2);
+        assert_eq!(controller_prompt_columns(340.0, 288.0, 120.0), 1);
+        assert_eq!(controller_prompt_columns(400.0, 220.0, 80.0), 1);
+    }
     #[test]
     fn weather_follows_the_dimension_type_not_the_id() {
         use super::level_can_have_weather as w;
