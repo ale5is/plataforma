@@ -572,24 +572,15 @@ impl Launcher {
             });
         }
         let installed = backend::installed();
-        if settings
-            .selected
-            .as_ref()
-            .is_none_or(|s| !installed.contains(s))
-        {
-            settings.selected = installed.first().cloned();
-        }
-        // PavoHorizon is this fork's default playable client whenever one is installed.
-        if let Some(pavo) = installed
+        // Keep an explicit player choice. PavoHorizon is the first-run fallback, not a
+        // forced selection on every launch; installing another version must not steal the choice.
+        let pavo = installed
             .iter()
             .filter(|tag| build_import::is_pavo(tag))
             .max()
-        {
-            settings.selected = Some(pavo.clone());
-            // Imported builds remain selected when upstream releases are installed; preserve
-            // the player's independent automatic-update preference.
-            let _ = settings.save();
-        }
+            .cloned();
+        settings.selected = selection_at_start(&installed, settings.selected.take(), pavo);
+
         // Pin the window's chrome (macOS title bar) to the choice before the theme reads
         // `window.appearance()`, so both draw the same look.
         titlebar::apply_appearance(window, settings.appearance);
@@ -987,13 +978,19 @@ impl Launcher {
     /// Installs the Horizon version the last check found, keeping the player's choice of
     /// version unless they were on the newest one.
     fn install_update(&mut self) {
-        // An upstream Nightly update would overwrite the PavoHorizon client in the same folder.
-        if self.installed.iter().any(|tag| build_import::is_pavo(tag)) {
-            return;
-        }
         let Some(release) = self.updates.horizon.clone() else {
             return;
         };
+        // Older in-place PavoHorizon installs share the upstream tag's directory. Protect only
+        // that exact target; separately imported PavoHorizon builds are complete copies and must
+        // not prevent the player from updating their ordinary Horizon installations.
+        if self
+            .installed
+            .iter()
+            .any(|tag| tag == &release.tag && build_import::is_pavo(tag))
+        {
+            return;
+        }
         if self.installing.is_some() || self.removing.contains(&release.tag) {
             return;
         }
@@ -2943,6 +2940,17 @@ fn removable(
 
 /// The selected version once one has been removed: the saved choice if it is still installed,
 /// else the newest left.
+fn selection_at_start(
+    installed: &[String],
+    saved: Option<String>,
+    pavo: Option<String>,
+) -> Option<String> {
+    saved
+        .filter(|s| installed.contains(s))
+        .or_else(|| pavo.filter(|s| installed.contains(s)))
+        .or_else(|| installed.first().cloned())
+}
+
 fn selection_after_removal(installed: &[String], saved: Option<String>) -> Option<String> {
     saved
         .filter(|s| installed.contains(s))
@@ -6124,6 +6132,33 @@ mod tests {
         assert_eq!(
             super::row_menu_after_press(Some(("Other".into(), true)), "Horizon"),
             open("Horizon")
+        );
+    }
+
+    #[test]
+    fn startup_keeps_the_players_saved_version_before_using_pavo_as_a_fallback() {
+        let installed = [
+            "v0.2.97".to_string(),
+            "pavo-2026-12-01-abcdef0".to_string(),
+            "v0.2.96".to_string(),
+        ];
+        let pavo = Some(installed[1].clone());
+        assert_eq!(
+            super::selection_at_start(&installed, Some(installed[2].clone()), pavo.clone())
+                .as_deref(),
+            Some("v0.2.96")
+        );
+        assert_eq!(
+            super::selection_at_start(&installed, None, pavo.clone()).as_deref(),
+            Some("pavo-2026-12-01-abcdef0")
+        );
+        assert_eq!(
+            super::selection_at_start(&installed, Some("missing".into()), pavo).as_deref(),
+            Some("pavo-2026-12-01-abcdef0")
+        );
+        assert_eq!(
+            super::selection_at_start(&installed, Some("missing".into()), None).as_deref(),
+            Some("v0.2.97")
         );
     }
 
