@@ -303,7 +303,7 @@ pub(crate) fn list<P: Copy, S: Copy>(
     cols: &Columns,
     lines: &[Line<P, S>],
     scroll: f32,
-    page_name: impl Fn(P) -> &'static str,
+    page_name: impl Fn(P) -> String,
     mut row: impl FnMut(&mut HudBatch, S, f32),
 ) {
     let start = batch.vertices.len();
@@ -329,10 +329,11 @@ pub(crate) fn list<P: Copy, S: Copy>(
         }
         let Some(setting) = line.setting else {
             let (name, color, dy) = match line.group {
-                Some((name, _)) => (name, style::MUTED, 3.0),
+                Some(("", _)) => (page_name(line.page), style::MUTED, 3.0),
+                Some((name, _)) => (lang::get(name), style::MUTED, 3.0),
                 None => (page_name(line.page), style::ACCENT, 4.0),
             };
-            let name = Text::literal(lang::get(name));
+            let name = Text::literal(name);
             batch.text_styled(atlas, &name, cols.list_x + 2.0, y + dy, color, true);
             continue;
         };
