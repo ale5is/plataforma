@@ -1416,14 +1416,7 @@ impl Launcher {
                                 // installed import has unreadable metadata, fail safe and prune
                                 // nothing rather than guessing which source folder is disposable.
                                 let installed = backend::installed();
-                                let protected_bases: Option<Vec<String>> = installed
-                                    .iter()
-                                    .filter(|version| {
-                                        build_import::is_imported(version)
-                                            || build_import::is_pavo(version)
-                                    })
-                                    .map(|version| build_import::base_version(version))
-                                    .collect();
+                                let protected_bases = build_import::base_versions(&installed);
                                 let obsolete: Vec<String> = protected_bases.map_or_else(
                                     Vec::new,
                                     |bases| {
