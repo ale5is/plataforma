@@ -1606,6 +1606,8 @@ pub struct OptionsUi {
     center_language: bool,
     pub graphics: crate::graphics_ui::GraphicsUi,
     pub controller: crate::controller_ui::ControllerUi,
+    /// Nightly shader pack list and pack-specific options screens.
+    pub shader: crate::shader_ui::ShaderUi,
     pub split_profiles: crate::split_profiles::SplitProfiles,
     /// HDR calibration while its page is open.
     pub calibration: Option<crate::hdr_calibration::Calibration>,
@@ -1678,6 +1680,7 @@ impl Default for OptionsUi {
             center_language: false,
             graphics: Default::default(),
             controller: Default::default(),
+            shader: Default::default(),
             split_profiles: Default::default(),
             calibration: None,
             calibration_fullscreen: None,
@@ -2155,6 +2158,7 @@ impl OptionsUi {
                     self.graphics.typing()
                 }
                 Page::Controller | Page::PadBinds => self.controller.typing(),
+                Page::ShaderPacks | Page::ShaderOptions => self.shader.typing(),
                 _ => self.settings_search_active(),
             }
     }
@@ -2277,6 +2281,9 @@ impl OptionsUi {
         if let Some(at) = Self::controller_page(page) {
             self.controller.open(at);
         }
+        if let Some(at) = Self::shader_page(page) {
+            self.shader.open(at);
+        }
         if page == Page::SplitSetup {
             self.split_setup.reset();
         }
@@ -2316,6 +2323,40 @@ impl OptionsUi {
             }
         }
         events
+    }
+    /// Actions emitted by the Nightly shader pack screen.
+    fn shader_events(&mut self, s: &mut Settings, actions: Vec<crate::shader_ui::Action>) -> Vec<Event> {
+        use crate::shader_ui::Action;
+        let mut events = Vec::new();
+        for action in actions {
+            match action {
+                Action::ButtonClick => events.push(Event::ButtonClick),
+                Action::Changed => events.push(Event::Changed),
+                Action::SliderDrag => events.push(Event::SliderDrag),
+                Action::Picked => {
+                    if s.shader_options.as_ref().is_some_and(|o| o.changed) {
+                        events.push(Event::ShaderOptions);
+                    }
+                    events.push(Event::ShaderPack);
+                    events.push(Event::OpenShaderOptions);
+                }
+                Action::OpenFolder => events.push(Event::OpenShaderPackFolder),
+                Action::Apply => {
+                    events.push(Event::ShaderOptions);
+                    events.push(Event::OpenShaderOptions);
+                }
+                Action::NativeChanged(pack) => events.push(Event::NativePackOptions(pack)),
+                Action::Done => events.extend(self.back(s)),
+            }
+        }
+        events
+    }
+    fn shader_page(page: Page) -> Option<crate::shader_ui::Tab> {
+        match page {
+            Page::ShaderPacks => Some(crate::shader_ui::Tab::Packs),
+            Page::ShaderOptions => Some(crate::shader_ui::Tab::Screen(0)),
+            _ => None,
+        }
     }
     /// What the controller screen's actions do to these options.
     fn controller_events(
