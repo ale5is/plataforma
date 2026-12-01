@@ -20,6 +20,9 @@ pub enum Kind {
 pub struct Entry {
     /// The folder's or file's name in `shaderpacks`: what the pick saves.
     pub file: String,
+    /// Stable selection key used by the shader settings screen. For this compatibility layer it
+    /// remains the folder/file name, preserving existing options.txt selections.
+    pub key: String,
     /// The pack's own name for Horizon's packs, else `file`.
     pub title: String,
     pub kind: Kind,
@@ -137,6 +140,7 @@ fn entry(path: &Path) -> Option<Entry> {
         );
         let values = load_values(path, &options);
         return Some(Entry {
+            key: file.clone(),
             file,
             title,
             kind: Kind::Horizon,
@@ -150,6 +154,7 @@ fn entry(path: &Path) -> Option<Entry> {
             .extension()
             .is_some_and(|e| e.eq_ignore_ascii_case("zip"));
     (zip || path.join("shaders").is_dir()).then(|| Entry {
+        key: file.clone(),
         title: file.clone(),
         file,
         kind: Kind::Classic,
@@ -417,6 +422,7 @@ mod tests {
         };
         let mut entry = Entry {
             file: "p".into(),
+            key: "p".into(),
             title: "P".into(),
             kind: Kind::Horizon,
             options: vec![
