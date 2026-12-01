@@ -917,7 +917,7 @@ mod tests {
     }
 
     #[test]
-    fn an_import_tag_collision_never_reuses_a_different_executable() {
+    fn import_tag_collision_never_reuses_a_different_executable() {
         let root = dir("import-tag-collision");
         let partial = root.join(".importing/partial");
         let installed = root.join("imported-2026-12-01-abcdef0");
