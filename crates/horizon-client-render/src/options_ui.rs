@@ -5660,10 +5660,7 @@ mod tests {
                 crate::graphics_ui::Action::ShaderPacks,
             ],
         );
-        assert_eq!(
-            events,
-            [Event::ButtonClick, Event::ListShaderPacks]
-        );
+        assert_eq!(events, [Event::ButtonClick, Event::ListShaderPacks]);
         assert_eq!(ui.page(), Page::ShaderPacks);
         assert_eq!(OptionsUi::shader_page(ui.page()), None);
         assert!(!ui.typing(), "the native pack list has no text-input focus");
