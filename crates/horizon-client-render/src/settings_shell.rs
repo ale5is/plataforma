@@ -413,6 +413,8 @@ pub(crate) struct RowView<'a> {
     pub(crate) focused: bool,
     /// Its slider is being dragged.
     pub(crate) held: bool,
+    /// Whether a key binding row is waiting for its key.
+    pub(crate) key: Option<bool>,
 }
 
 /// A setting's row at `y`, its name on the left and its control on the right.
@@ -427,6 +429,7 @@ pub(crate) fn row(batch: &mut HudBatch, atlas: &HudAtlas, cols: &Columns, y: f32
         hover,
         focused,
         held,
+        key: _,
     } = view;
     let rect = cols.row(y);
     let (tx, tw) = cols.track();
