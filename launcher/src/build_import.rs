@@ -468,7 +468,6 @@ pub fn replace_remote(path: &Path, requested: Option<&str>) -> Result<String, St
     result?;
     let mut settings = backend::Settings::load();
     settings.selected = Some(base.clone());
-    settings.install_new_versions = Some(false);
     settings.save()?;
     Ok(base)
 }
