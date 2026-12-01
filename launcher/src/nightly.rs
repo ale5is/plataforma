@@ -70,11 +70,20 @@ pub fn after_update(version: &str) {
         let _ = instances::edit(INSTANCE, |meta| meta.version = Some(version.to_owned()));
     }
     let selected = backend::Settings::load().selected;
-    let pinned: Vec<String> = instances::list()
+    let installed = backend::installed();
+    let mut pinned: Vec<String> = instances::list()
         .into_iter()
         .filter_map(|i| i.version)
         .collect();
-    for old in stale(&backend::installed(), version, selected.as_deref(), &pinned) {
+    // A PavoHorizon import is a self-contained copy, but keep its recorded source Nightly for
+    // rollback and for future imports based on the same game files.
+    pinned.extend(
+        installed
+            .iter()
+            .filter(|tag| crate::build_import::is_pavo(tag))
+            .filter_map(|tag| crate::build_import::pavo_base(tag)),
+    );
+    for old in stale(&installed, version, selected.as_deref(), &pinned) {
         let _ = backend::remove(&old);
     }
 }
@@ -141,10 +150,15 @@ mod tests {
             "nightly-2026-10-28-bbbbbbb",
             "nightly-2026-10-28-ccccccc",
             "nightly-2026-10-27-ddddddd",
+            "nightly-2026-10-26-eeeeeee",
             "v0.2.95",
         ]
         .map(String::from);
-        let pinned = ["nightly-2026-10-27-ddddddd".to_string()];
+        // One Nightly is pinned by an instance; another is the base recorded by PavoHorizon.
+        let pinned = [
+            "nightly-2026-10-27-ddddddd".to_string(),
+            "nightly-2026-10-26-eeeeeee".to_string(),
+        ];
         assert_eq!(
             stale(
                 &installed,
