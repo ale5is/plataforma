@@ -1387,7 +1387,7 @@ pub(crate) fn install_as(
 
 /// Publishes a fully staged version without deleting the previous installation first.
 /// If the final rename fails, the previous directory is restored to its original path.
-fn publish_version_directory(
+pub(crate) fn publish_version_directory(
     staged: &Path,
     target: &Path,
     backup: &Path,
