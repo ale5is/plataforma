@@ -9044,9 +9044,9 @@ impl Game<'_> {
             let tw = HudBatch::text_width(atlas, text);
             batch.text(atlas, text, (w - tw) / 2.0, h - 59.0, u32::MAX, true);
         }
-        // Controller prompts use Horizon's button art in the GUI atlas. Resource packs may
-        // replace that art; missing sprites fall back to the printed button label.
-        // Keyboard/mouse input yields control in poll_pads, so the overlay disappears on handoff.
+        // Bedrock-like controller hints: a short, unobtrusive stack in the upper-left corner.
+        // Keep the prompts tied to the active pad's resolved glyph family and actual bindings.
+        // Keyboard/mouse input yields control in poll_pads, so the hints disappear on handoff.
         if show_hud
             && self.screen == Screen::Playing
             && self.title.is_none()
@@ -9055,118 +9055,34 @@ impl Game<'_> {
             && self.settings.controller.hud
             && self.pad.in_use
         {
-            const COMPACT_PROMPTS: [&str; 8] = [
+            const PROMPTS: [&str; 4] = [
                 "key.jump",
-                "key.attack",
-                "key.use",
-                "key.inventory",
-                "key.drop",
-                "key.swapOffhand",
-                "key.sprint",
                 "key.sneak",
-            ];
-            const FULL_PROMPTS: [&str; 10] = [
-                "key.jump",
-                "key.attack",
-                "key.use",
-                "key.inventory",
-                "key.drop",
-                "key.swapOffhand",
                 "key.sprint",
-                "key.sneak",
-                horizon_client_render::gamepad::HOTBAR_PREVIOUS,
-                horizon_client_render::gamepad::HOTBAR_NEXT,
+                "key.inventory",
             ];
             let style = self.settings.controller.glyphs.resolve(self.pad.style);
-            let prompts: &[&str] = if h < 260.0 {
-                &COMPACT_PROMPTS
-            } else {
-                &FULL_PROMPTS
-            };
-            let visible: Vec<_> = prompts
-                .iter()
-                .filter_map(|action| {
-                    self.settings.controller.binding(action).map(|button| {
-                        let button = horizon_client_render::pad_glyph::display_button(
-                            button,
-                            style,
-                            self.settings.controller.nintendo_letters,
-                        );
-                        let label = match *action {
-                            horizon_client_render::gamepad::HOTBAR_PREVIOUS => {
-                                horizon_client_render::text::Text::translate(
-                                    "horizon.controller.action.hotbar_previous",
-                                    &[],
-                                )
-                            }
-                            horizon_client_render::gamepad::HOTBAR_NEXT => {
-                                horizon_client_render::text::Text::translate(
-                                    "horizon.controller.action.hotbar_next",
-                                    &[],
-                                )
-                            }
-                            _ => horizon_client_render::text::Text::translate(action, &[]),
-                        };
-                        (button, *action, label)
-                    })
-                })
-                .collect();
-            if !visible.is_empty() {
-                let panel_width = (w - 16.0).clamp(96.0, 288.0);
-                // Two columns are useful only when every translated label fits beside its
-                // glyph. Otherwise keep one readable column instead of painting text over
-                // the next prompt (notably the longer Spanish hotbar labels).
-                let widest_label = visible
-                    .iter()
-                    .map(|(_, _, label)| HudBatch::text_width(atlas, &label.plain()))
-                    .fold(0.0_f32, f32::max);
-                let columns = controller_prompt_columns(w, panel_width, widest_label);
-                let rows = visible.len().div_ceil(columns);
-                let panel_height = rows as f32 * 18.0 + 8.0;
-                let left = (w - panel_width - 8.0).max(4.0);
-                let top = (h - panel_height - 82.0).max(4.0);
-                let column_width = (panel_width - 12.0) / columns as f32;
-                let label_width = (column_width - 36.0).max(0.0);
-                batch.fill(atlas, left, top, panel_width, panel_height, 0xB820252C);
-                if columns == 2 {
-                    batch.fill(
-                        atlas,
-                        left + panel_width / 2.0,
-                        top + 4.0,
-                        1.0,
-                        panel_height - 8.0,
-                        0x60404852,
-                    );
-                }
-                for (i, (button, _action, label)) in visible.into_iter().enumerate() {
-                    let column = i / rows;
-                    let row = i % rows;
-                    let cell_left = left + 6.0 + column as f32 * column_width;
-                    let y = top + 4.0 + row as f32 * 18.0;
-                    let glyph_width = horizon_client_render::pad_glyph::width(atlas, button, style);
-                    horizon_client_render::pad_glyph::draw(
-                        &mut batch,
-                        atlas,
-                        button,
-                        style,
-                        cell_left + (26.0 - glyph_width) / 2.0,
-                        y + 4.0,
-                    );
-                    let mut label_text = label.plain();
-                    if HudBatch::text_width(atlas, &label_text) > label_width {
-                        while !label_text.is_empty()
-                            && HudBatch::text_width(atlas, &format!("{label_text}…")) > label_width
-                        {
-                            label_text.pop();
-                        }
-                        if !label_text.is_empty() || HudBatch::text_width(atlas, "…") <= label_width
-                        {
-                            label_text.push('…');
-                        }
-                    }
-                    let label = horizon_client_render::text::Text::literal(label_text);
-                    batch.text_styled(atlas, &label, cell_left + 30.0, y + 4.0, u32::MAX, true);
-                }
+            let mut y = 6.0;
+            for action in PROMPTS {
+                let Some(button) = self.settings.controller.binding(action) else {
+                    continue;
+                };
+                let button = horizon_client_render::pad_glyph::display_button(
+                    button,
+                    style,
+                    self.settings.controller.nintendo_letters,
+                );
+                let label = horizon_client_render::text::Text::translate(action, &[]);
+                horizon_client_render::pad_glyph::draw(
+                    &mut batch,
+                    atlas,
+                    button,
+                    style,
+                    8.0,
+                    y + 2.0,
+                );
+                batch.text_styled(atlas, &label, 30.0, y + 2.0, u32::MAX, true);
+                y += 20.0;
             }
         }
         // The chat screen draws the focused chat itself; F1 hides the rest.
@@ -22691,16 +22607,6 @@ fn debug_crosshair_drawn(
     enabled && first_person && !hide_gui && !panorama
 }
 
-/// Number of columns the controller HUD can use without crowding translated labels.
-fn controller_prompt_columns(screen_width: f32, panel_width: f32, widest_label: f32) -> usize {
-    let two_column_label_width = (panel_width - 12.0) / 2.0 - 36.0;
-    if screen_width >= 340.0 && widest_label <= two_column_label_width {
-        2
-    } else {
-        1
-    }
-}
-
 /// Blocks whose class implements `GameMasterBlock`: the command blocks, structure
 /// block, jigsaw and the test blocks.
 fn is_game_master_block(name: &str) -> bool {
@@ -22716,13 +22622,6 @@ fn is_game_master_block(name: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    #[test]
-    fn controller_hud_uses_two_columns_only_when_labels_fit() {
-        assert_eq!(controller_prompt_columns(339.0, 288.0, 40.0), 1);
-        assert_eq!(controller_prompt_columns(340.0, 288.0, 80.0), 2);
-        assert_eq!(controller_prompt_columns(340.0, 288.0, 120.0), 1);
-        assert_eq!(controller_prompt_columns(400.0, 220.0, 80.0), 1);
-    }
     #[test]
     fn weather_follows_the_dimension_type_not_the_id() {
         use super::level_can_have_weather as w;
