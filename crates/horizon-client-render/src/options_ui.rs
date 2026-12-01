@@ -5642,6 +5642,26 @@ mod tests {
     }
 
     #[test]
+    fn video_settings_shader_shortcut_opens_the_shader_pack_screen() {
+        let mut settings = Settings::default();
+        let mut ui = OptionsUi::default();
+        ui.open_at(false, Page::Graphics);
+        let events = ui.graphics_events(
+            &mut settings,
+            vec![
+                crate::graphics_ui::Action::ButtonClick,
+                crate::graphics_ui::Action::ShaderPacks,
+            ],
+        );
+        assert_eq!(
+            events,
+            [Event::ButtonClick, Event::ListShaderPacks, Event::OpenShaderOptions]
+        );
+        assert_eq!(ui.page(), Page::ShaderPacks);
+        assert_eq!(OptionsUi::shader_page(ui.page()), Some(crate::shader_ui::Tab::Packs));
+    }
+
+    #[test]
     fn sprint_window_and_new_control_switches_round_trip() {
         let mut settings = Settings::default();
         set_slider(Opt::SprintWindow, &mut settings, 0.5);
