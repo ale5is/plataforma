@@ -1366,27 +1366,7 @@ pub(crate) fn install_as(
             std::process::id(),
             REPLACEMENTS.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
         ));
-        let had_target = target.exists();
-        if had_target {
-            fs::rename(&target, &backup).map_err(|e| {
-                format!("Could not preserve the existing {tag} installation: {e}")
-            })?;
-        }
-        if let Err(error) = fs::rename(&top, &target) {
-            if had_target {
-                if let Err(restore) = fs::rename(&backup, &target) {
-                    return Err(format!(
-                        "Could not publish {tag}: {error}; restoring the previous installation also failed: {restore}. Previous files remain at {}",
-                        backup.display()
-                    ));
-                }
-            }
-            return Err(format!("Could not publish {tag}: {error}"));
-        }
-        if had_target {
-            // The new installation is complete and published; only now discard the backup.
-            let _ = fs::remove_dir_all(&backup);
-        }
+        publish_version_directory(&top, &target, &backup, tag)?; 
         Ok(())
     })();
 
@@ -1395,6 +1375,39 @@ pub(crate) fn install_as(
     result?;
     reuse_prepared_for(tag);
     progress(1.0);
+    Ok(())
+}
+
+
+/// Publishes a fully staged version without deleting the previous installation first.
+/// If the final rename fails, the previous directory is restored to its original path.
+fn publish_version_directory(
+    staged: &Path,
+    target: &Path,
+    backup: &Path,
+    tag: &str,
+) -> Result<(), String> {
+    let had_target = target.exists();
+    if had_target {
+        fs::rename(target, backup).map_err(|e| {
+            format!("Could not preserve the existing {tag} installation: {e}")
+        })?;
+    }
+    if let Err(error) = fs::rename(staged, target) {
+        if had_target {
+            if let Err(restore) = fs::rename(backup, target) {
+                return Err(format!(
+                    "Could not publish {tag}: {error}; restoring the previous installation also failed: {restore}. Previous files remain at {}",
+                    backup.display()
+                ));
+            }
+        }
+        return Err(format!("Could not publish {tag}: {error}"));
+    }
+    if had_target {
+        // The new installation is complete and published; only now discard the backup.
+        let _ = fs::remove_dir_all(backup);
+    }
     Ok(())
 }
 
@@ -4520,6 +4533,43 @@ mod tests {
                 .try_into()
                 .ok()?,
         ))
+    }
+
+    #[test]
+    fn failed_version_publish_restores_the_previous_installation() {
+        let root = std::env::temp_dir().join(format!("horizon-publish-rollback-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let target = root.join("v0.2.97");
+        let staged = root.join("missing-staged");
+        let backup = root.join(".v0.2.97.previous");
+        fs::create_dir_all(&target).unwrap();
+        fs::write(target.join(CLIENT), b"previous client").unwrap();
+
+        let error = publish_version_directory(&staged, &target, &backup, "v0.2.97").unwrap_err();
+        assert!(error.contains("Could not publish"));
+        assert_eq!(fs::read(target.join(CLIENT)).unwrap(), b"previous client");
+        assert!(!backup.exists());
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn successful_version_publish_replaces_only_after_staging_is_ready() {
+        let root = std::env::temp_dir().join(format!("horizon-publish-success-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let target = root.join("v0.2.97");
+        let staged = root.join(".v0.2.97.partial/unpacked");
+        let backup = root.join(".v0.2.97.previous");
+        fs::create_dir_all(&target).unwrap();
+        fs::write(target.join(CLIENT), b"previous client").unwrap();
+        fs::create_dir_all(&staged).unwrap();
+        fs::write(staged.join(CLIENT), b"new client").unwrap();
+        fs::write(staged.join(COMPLETE), "").unwrap();
+
+        publish_version_directory(&staged, &target, &backup, "v0.2.97").unwrap();
+        assert_eq!(fs::read(target.join(CLIENT)).unwrap(), b"new client");
+        assert!(target.join(COMPLETE).is_file());
+        assert!(!backup.exists());
+        let _ = fs::remove_dir_all(root);
     }
 
     #[test]
