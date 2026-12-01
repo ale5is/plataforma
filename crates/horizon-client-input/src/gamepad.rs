@@ -2067,7 +2067,11 @@ mod tests {
         let mut s = PadSettings::default();
         assert!(s.hud);
         assert!(!PadSettings::parse("hud:false\n").hud);
-        assert!(PadSettings::parse("hud:false\n").serialize().contains("hud:false\n"));
+        assert!(
+            PadSettings::parse("hud:false\n")
+                .serialize()
+                .contains("hud:false\n")
+        );
         assert!(!s.conflicts("key.jump"));
         s.bind("key.drop", Some(Button::South));
         assert!(s.conflicts("key.jump") && s.conflicts("key.drop"));
