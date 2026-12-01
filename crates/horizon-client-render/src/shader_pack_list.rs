@@ -470,7 +470,7 @@ mod tests {
         std::fs::rename(path, packs.join("renamed.hshader")).unwrap();
         let (_, path) = resolve(&packs, "horizon:warm");
         assert_eq!(path, packs.join("renamed.hshader"));
-        let manifest = horizon_shader_api::Pack::read_manifest(&path).unwrap();
+        let manifest = horizon_shader_api::Pack::read(&path).unwrap().manifest;
         assert_eq!(
             load_values(&native_values_pack(&path, &manifest.id), &manifest.options),
             [1.5]
