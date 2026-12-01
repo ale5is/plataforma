@@ -2357,7 +2357,6 @@ impl OptionsUi {
     }
     fn shader_page(page: Page) -> Option<crate::shader_ui::Tab> {
         match page {
-            Page::ShaderPacks => Some(crate::shader_ui::Tab::Packs),
             Page::ShaderOptions => Some(crate::shader_ui::Tab::Screen(0)),
             _ => None,
         }
