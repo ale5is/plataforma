@@ -1436,6 +1436,12 @@ impl Launcher {
                                 std::thread::spawn(move || {
                                     let mut removed = Vec::new();
                                     for version in obsolete {
+                                        if backend::in_use(&version) {
+                                            eprintln!(
+                                                "Keeping old Nightly {version}: the game is running from it."
+                                            );
+                                            continue;
+                                        }
                                         if backend::remove_version(&version).is_ok() {
                                             removed.push(version);
                                         }
