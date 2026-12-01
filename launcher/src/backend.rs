@@ -2997,13 +2997,12 @@ pub fn prune_old_versions() -> Vec<String> {
             .into_iter()
             .filter_map(|i| i.version),
     );
-    // Imported PavoHorizon builds are independent copies, but retain their source installation
-    // for rollback and for another import based on the same game version.
+    // Imported clients are independent copies, but retain their source installations for
+    // rollback and for another import based on the same game version.
     protected.extend(
         installed
             .iter()
-            .filter(|tag| crate::build_import::is_pavo(tag))
-            .filter_map(|tag| crate::build_import::pavo_base(tag)),
+            .filter_map(|tag| crate::build_import::base_version(tag)),
     );
     let mut gone = Vec::new();
     for tag in stale_versions(&installed, settings.keep_newest(), &protected) {
