@@ -1315,11 +1315,17 @@ pub(crate) fn install_as(
         .clone()
         .ok_or_else(|| format!("{tag} has no build for this platform."))?;
     let root = versions_dir();
-    let partial = root.join(format!(".{tag}.partial"));
+    // Each concurrent install gets its own staging folder; one window/CLI operation must never
+    // delete another operation's in-progress download for the same release tag.
+    static INSTALLS: std::sync::atomic::AtomicUsize =
+        std::sync::atomic::AtomicUsize::new(0);
+    let partial = root.join(format!(
+        ".{tag}.partial-{}-{}",
+        std::process::id(),
+        INSTALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    ));
     let result = (|| -> Result<(), String> {
-        // A failed or interrupted previous attempt is never considered an installation.
-        let _ = fs::remove_dir_all(&partial);
-        fs::create_dir_all(&partial).map_err(|e| e.to_string())?;
+        fs::create_dir(&partial).map_err(|e| e.to_string())?;
         let archive = partial.join("download");
         download(&url, size, sha256, &archive, &progress)?;
         let unpacked = partial.join("unpacked");
