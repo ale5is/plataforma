@@ -4121,8 +4121,29 @@ mod tests {
             },
         )
         .unwrap();
-        assert!(!backend::installed().contains(&version.to_string()));
+
+        // A failed rebuild must not remove the last working native build.
+        let failed_binary = dir("server-install-failed").join("built");
+        fs::write(&failed_binary, b"broken replacement").unwrap();
+        let failed = install(
+            base,
+            version,
+            Target::Server,
+            &failed_binary,
+            &serde_json::json!({"target":"server"}),
+            |_| Err("post-build step failed".into()),
+        );
+        assert!(failed.is_err());
         let cached = Target::Server.directory(version);
+        assert_eq!(
+            fs::read(cached.join(Target::Server.binary())).unwrap(),
+            b"modded"
+        );
+        assert_eq!(
+            fs::read(cached.join("native-data/test")).unwrap(),
+            b"baked"
+        );
+        assert!(!backend::installed().contains(&version.to_string()));
         let output = dir("server-independent").join("export");
         export(&cached, &output).unwrap();
         fs::remove_dir_all(cached).unwrap();
