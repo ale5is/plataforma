@@ -9159,8 +9159,7 @@ impl Game<'_> {
                         {
                             label_text.pop();
                         }
-                        if !label_text.is_empty()
-                            || HudBatch::text_width(atlas, "…") <= label_width
+                        if !label_text.is_empty() || HudBatch::text_width(atlas, "…") <= label_width
                         {
                             label_text.push('…');
                         }
