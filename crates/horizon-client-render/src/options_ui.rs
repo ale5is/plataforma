@@ -2954,7 +2954,7 @@ impl OptionsUi {
                 let picked = s
                     .shader_packs
                     .iter()
-                    .position(|p| p.file == s.horizon.shader_pack);
+                    .position(|p| p.key == s.horizon.shader_pack);
                 let options = picked.and_then(|i| {
                     let pack = &s.shader_packs[i];
                     let act = match pack.kind {
@@ -2976,7 +2976,7 @@ impl OptionsUi {
                         };
                         let label = Text::option_name_value(
                             Text::literal(format!("{}{kind}", pack.title)),
-                            on_off(s.horizon.shader_pack == pack.file),
+                            on_off(s.horizon.shader_pack == pack.key),
                         );
                         Row::Buttons(button(0.0, 0.0, 310.0, label, Act::PickShaderPack(i)), None)
                     }))
@@ -4343,10 +4343,10 @@ impl OptionsUi {
                         Act::AccessibilityHelp => events.push(Event::AccessibilityHelp),
                         Act::PickShaderPack(i) => {
                             if let Some(pack) = s.shader_packs.get(i) {
-                                s.horizon.shader_pack = if s.horizon.shader_pack == pack.file {
+                                s.horizon.shader_pack = if s.horizon.shader_pack == pack.key {
                                     String::new()
                                 } else {
-                                    pack.file.clone()
+                                    pack.key.clone()
                                 };
                                 events.push(Event::ShaderPack);
                             }
@@ -5331,10 +5331,10 @@ impl OptionsUi {
                         Act::AccessibilityHelp => events.push(Event::AccessibilityHelp),
                         Act::PickShaderPack(i) => {
                             if let Some(pack) = s.shader_packs.get(i) {
-                                s.horizon.shader_pack = if s.horizon.shader_pack == pack.file {
+                                s.horizon.shader_pack = if s.horizon.shader_pack == pack.key {
                                     String::new()
                                 } else {
-                                    pack.file.clone()
+                                    pack.key.clone()
                                 };
                                 events.push(Event::ShaderPack);
                             }
