@@ -2998,12 +2998,12 @@ pub fn prune_old_versions() -> Vec<String> {
             .filter_map(|i| i.version),
     );
     // Imported clients are independent copies, but retain their source installations for
-    // rollback and for another import based on the same game version.
-    protected.extend(
-        installed
-            .iter()
-            .filter_map(|tag| crate::build_import::base_version(tag)),
-    );
+    // rollback and for another import based on the same game version. If any metadata is unreadable,
+    // skip pruning rather than risk deleting a source folder we could not identify.
+    let Some(imported_bases) = crate::build_import::base_versions(&installed) else {
+        return Vec::new();
+    };
+    protected.extend(imported_bases);
     let mut gone = Vec::new();
     for tag in stale_versions(&installed, settings.keep_newest(), &protected) {
         if in_use(&tag) {
