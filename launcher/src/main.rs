@@ -270,6 +270,7 @@ struct Launcher {
     /// Import a game build (`build_import`, on the Versions page): whether one is being copied in,
     /// and why the last one failed.
     importing_build: bool,
+    pavo_download_progress: Option<f32>,
     import_error: Option<String>,
     /// Latest remote PavoHorizon client release and its install pipeline.
     pavo_release: Load<build_import::RemoteRelease>,
@@ -630,6 +631,7 @@ impl Launcher {
             disk_for: Vec::new(),
             install_error: None,
             importing_build: false,
+            pavo_download_progress: None,
             import_error: None,
             pavo_release: Load::Loading,
             pavo_after_install: None,
@@ -1438,6 +1440,9 @@ impl Launcher {
                         Err(e) => self.import_error = Some(e),
                     }
                 }
+                Msg::PavoProgress(progress) => {
+                    self.pavo_download_progress = Some(progress.clamp(0.0, 1.0));
+                }
                 Msg::PavoDownloaded(result) => self.pavo_downloaded(result, cx),
                 Msg::PavoBaseReleases(path, releases) => {
                     self.install_pavo_base(path, releases);
@@ -1819,10 +1824,14 @@ impl Launcher {
         };
         let release = release.clone();
         self.importing_build = true;
+        self.pavo_download_progress = Some(0.0);
         self.import_error = None;
         let tx = self.tx.clone();
         std::thread::spawn(move || {
-            let result = build_import::download_remote_release(&release, |_| {});
+            let progress_tx = tx.clone();
+            let result = build_import::download_remote_release(&release, move |progress| {
+                let _ = progress_tx.send(Msg::PavoProgress(progress.clamp(0.0, 1.0)));
+            });
             let _ = tx.send(Msg::PavoDownloaded(result));
         });
         cx.notify();
@@ -1833,6 +1842,7 @@ impl Launcher {
         result: Result<std::path::PathBuf, String>,
         cx: &mut Context<Self>,
     ) {
+        self.pavo_download_progress = None;
         let path = match result {
             Ok(path) => path,
             Err(error) => {
@@ -2003,7 +2013,7 @@ impl Launcher {
                 .items_center()
                 .gap(px(10.))
                 .w(px(190.))
-                .child(progress_bar(None, &t))
+                .child(progress_bar(self.pavo_download_progress, &t))
                 .child(
                     text(theme::MICRO)
                         .text_color(t.muted)
