@@ -811,6 +811,7 @@ pub enum Opt {
     JapaneseGlyphs,
     /// Horizon's controller settings (`horizon-controller.txt`).
     PadEnabled,
+    PadHud,
     PadVibration,
     PadAdaptiveTriggers,
     PadLightbar,
