@@ -2092,7 +2092,7 @@ mod tests {
         assert_eq!(ui.page, Page::Shaders);
         let actions = press(&mut ui, &mut s, (rect[0] + 4.0, rect[1] + 4.0));
         assert_eq!(actions, [Action::ButtonClick, Action::ShaderPacks]);
-        assert_eq!(s.horizon.preset, Preset::Balanced);
+        assert_eq!(s.horizon.preset, Preset::Custom);
     }
 
     #[test]
