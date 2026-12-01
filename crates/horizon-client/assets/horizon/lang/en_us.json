@@ -818,5 +818,7 @@
   "Always opens Steam's keyboard.": "Always opens Steam's keyboard.",
   "A DualSense's light shows your health, from green through amber to red.": "A DualSense's light shows your health, from green through amber to red.",
   "A DualSense's light changes with the dimension you're in.": "A DualSense's light changes with the dimension you're in.",
-  "A DualSense keeps its own light.": "A DualSense keeps its own light."
+  "A DualSense keeps its own light.": "A DualSense keeps its own light.",
+  "horizon.controller.action.hotbar_previous": "Previous Hotbar Slot",
+  "horizon.controller.action.hotbar_next": "Next Hotbar Slot"
 }

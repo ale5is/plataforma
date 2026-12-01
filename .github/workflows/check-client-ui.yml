@@ -69,5 +69,11 @@ jobs:
           cargo test --locked -p horizon-client-render --lib shader_options::tests
           cargo test --locked -p horizon-client-render --lib options_ui::tests
 
+      - name: Test controller UI, glyph art and input settings
+        run: |
+          cargo test --locked -p horizon-client-render --lib controller_ui::tests
+          cargo test --locked -p horizon-client-render --lib pad_glyph::tests
+          cargo test --locked -p horizon-client-input --lib gamepad::tests
+
       - name: Check full client integration
         run: cargo check --locked -p horizon-client --no-default-features

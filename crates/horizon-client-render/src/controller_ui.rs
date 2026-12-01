@@ -306,6 +306,7 @@ impl Item {
         let c = &s.controller;
         match self {
             Item::Option(Opt::PadEnabled) => Some(c.enabled),
+            Item::Option(Opt::PadHud) => Some(c.hud),
             Item::Option(Opt::PadVibration) => Some(c.vibration),
             Item::Option(Opt::PadAdaptiveTriggers) => Some(c.adaptive_triggers),
             Item::Option(Opt::PadInvertX) => Some(c.invert_x),
@@ -1278,6 +1279,15 @@ mod tests {
             }
             assert_eq!(seen, want, "{page:?}");
         }
+    }
+
+    #[test]
+    fn controller_hud_setting_is_a_real_toggle() {
+        let mut settings = Settings::default();
+        let item = Item::Option(Opt::PadHud);
+        assert_eq!(item.switch(&settings), Some(true));
+        settings.controller.hud = false;
+        assert_eq!(item.switch(&settings), Some(false));
     }
 
     #[test]

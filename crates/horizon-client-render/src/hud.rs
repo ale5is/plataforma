@@ -1319,6 +1319,12 @@ impl HudAtlas {
             crate::pad_cursor::SIZE,
             crate::pad_cursor::pixels(),
         ));
+        // Bundled controller glyphs fill only missing names: resource packs can override them.
+        for image in crate::pad_glyph::images() {
+            if !images.iter().any(|existing| existing.0 == image.0) {
+                images.push(image);
+            }
+        }
         if full {
             Self::slots(&mut images, crate::trims::slot_size(root), mod_image);
             // MissingTextureAtlasSprite.generateMissingImage: 16x16, magenta

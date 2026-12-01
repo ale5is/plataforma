@@ -414,5 +414,7 @@
   "Drops faces between leaves: faster, but gaps look through.": "Descarta las caras entre hojas: más rápido, pero se ve a través de los huecos.",
   "Entity Culling Precheck": "Comprobación previa de oclusión de entidades",
   "Runs the mob AABB precheck after this many loaded mobs. Zero disables it.": "Ejecuta la comprobación previa del AABB de los mobs tras esta cantidad de mobs cargados. Cero la desactiva.",
-  "%s mobs": "%s mobs"
+  "%s mobs": "%s mobs",
+  "horizon.controller.action.hotbar_previous": "Ranura anterior de la barra rápida",
+  "horizon.controller.action.hotbar_next": "Ranura siguiente de la barra rápida"
 }
