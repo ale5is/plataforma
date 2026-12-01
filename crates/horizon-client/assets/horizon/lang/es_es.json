@@ -1,5 +1,6 @@
 {
   "horizon.options.controller": "Mando",
+  "horizon.options.controller_hud": "Indicadores de botones en partida",
   "horizon.options.vibration": "Vibración",
   "horizon.options.adaptive_triggers": "Gatillos adaptativos",
   "horizon.options.lightbar": "Barra de luz",
