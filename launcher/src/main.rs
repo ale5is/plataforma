@@ -1417,14 +1417,26 @@ impl Launcher {
                                 // folder may itself have been a Nightly; never remove that folder.
                                 // Remove every other installed Nightly after the replacement
                                 // succeeds, leaving shared game data and the Pavo folder intact.
-                                let obsolete: Vec<String> = backend::installed()
-                                    .into_iter()
-                                    .filter(|version| {
-                                        version != &tag
-                                            && !build_import::is_pavo(version)
-                                            && horizon_launcher::nightly::date_of(version).is_some()
-                                    })
-                                    .collect();
+                                // The Pavo client can live in a separate imported folder.
+                                // Its original game-files directory must remain installed: it
+                                // may still be needed for rollback or for other imported builds.
+                                // If metadata is missing or malformed, fail safe and prune nothing.
+                                let protected_base = build_import::pavo_base(&tag);
+                                let obsolete: Vec<String> = protected_base.map_or_else(
+                                    Vec::new,
+                                    |base| {
+                                        backend::installed()
+                                            .into_iter()
+                                            .filter(|version| {
+                                                version != &tag
+                                                    && version != &base
+                                                    && !build_import::is_pavo(version)
+                                                    && horizon_launcher::nightly::date_of(version)
+                                                        .is_some()
+                                            })
+                                            .collect()
+                                    },
+                                );
                                 let tx = self.tx.clone();
                                 std::thread::spawn(move || {
                                     let mut removed = Vec::new();
