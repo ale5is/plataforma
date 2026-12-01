@@ -104,7 +104,11 @@ fn find(button: Button, style: GlyphStyle) -> Option<&'static Art> {
 
 /// Resolve the physical glyph for a logical Nintendo button when letter-based controls are on.
 pub fn display_button(button: Button, style: GlyphStyle, nintendo_letters: bool) -> Button {
-    if style == GlyphStyle::Nintendo && nintendo_letters { button.by_letter() } else { button }
+    if style == GlyphStyle::Nintendo && nintendo_letters {
+        button.by_letter()
+    } else {
+        button
+    }
 }
 
 /// The sprite of a button in a family, if it has one.
