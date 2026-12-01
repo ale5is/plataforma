@@ -4491,6 +4491,10 @@ impl OptionsUi {
         }
     }
     pub fn scroll(&mut self, s: &Settings, size: (f32, f32), amount: f32) {
+        if Self::shader_page(self.page()).is_some() {
+            self.shader.scroll(s, size, amount);
+            return;
+        }
         let (_, top, bottom, content) = self.layout(s, size.0, size.1);
         self.scroll -= amount * 18.0;
         self.clamp_scroll(top, bottom, content);
