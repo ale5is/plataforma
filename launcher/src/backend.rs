@@ -1325,6 +1325,7 @@ pub(crate) fn install_as(
         INSTALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
     ));
     let result = (|| -> Result<(), String> {
+        fs::create_dir_all(&root).map_err(|e| e.to_string())?;
         fs::create_dir(&partial).map_err(|e| e.to_string())?;
         let archive = partial.join("download");
         download(&url, size, sha256, &archive, &progress)?;
