@@ -1366,7 +1366,7 @@ pub(crate) fn install_as(
             std::process::id(),
             REPLACEMENTS.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
         ));
-        publish_version_directory(&top, &target, &backup, tag)?; 
+        publish_version_directory(&top, &target, &backup, tag)?;
         Ok(())
     })();
 
@@ -1377,7 +1377,6 @@ pub(crate) fn install_as(
     progress(1.0);
     Ok(())
 }
-
 
 /// Publishes a fully staged version without deleting the previous installation first.
 /// If the final rename fails, the previous directory is restored to its original path.
