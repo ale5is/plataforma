@@ -2158,7 +2158,8 @@ impl OptionsUi {
                     self.graphics.typing()
                 }
                 Page::Controller | Page::PadBinds => self.controller.typing(),
-                Page::ShaderPacks | Page::ShaderOptions => self.shader.typing(),
+                Page::ShaderPacks => false,
+                Page::ShaderOptions => self.shader.typing(),
                 _ => self.settings_search_active(),
             }
     }
@@ -2316,7 +2317,6 @@ impl OptionsUi {
                 Action::ShaderPacks => {
                     events.push(Event::ListShaderPacks);
                     s.shader_options = None;
-                    events.push(Event::OpenShaderOptions);
                     self.push(Page::ShaderPacks);
                 }
                 Action::Done => events.extend(self.back(s)),
@@ -4785,7 +4785,7 @@ impl OptionsUi {
         self.language_search.focused = false;
         self.can_change_value = false;
         match page {
-            Page::ShaderPacks | Page::ShaderOptions => {
+            Page::ShaderOptions => {
                 if s.shader_options.as_ref().is_some_and(|o| o.changed) {
                     events.push(Event::ShaderOptions);
                 } else {
@@ -5662,13 +5662,11 @@ mod tests {
         );
         assert_eq!(
             events,
-            [Event::ButtonClick, Event::ListShaderPacks, Event::OpenShaderOptions]
+            [Event::ButtonClick, Event::ListShaderPacks]
         );
         assert_eq!(ui.page(), Page::ShaderPacks);
-        assert_eq!(
-            OptionsUi::shader_page(ui.page()),
-            Some(crate::shader_ui::Tab::Packs)
-        );
+        assert_eq!(OptionsUi::shader_page(ui.page()), None);
+        assert!(!ui.typing(), "the native pack list has no text-input focus");
     }
 
     #[test]
