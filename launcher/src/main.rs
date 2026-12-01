@@ -1410,23 +1410,28 @@ impl Launcher {
                         Ok(tag) => {
                             self.settings.selected = Some(tag.clone());
                             if build_import::is_pavo(&tag) {
-                                // PavoHorizon is the only client version we keep. Its base
-                                // folder may itself have been a Nightly; never remove that folder.
-                                // Remove every other installed Nightly after the replacement
-                                // succeeds, leaving shared game data and the Pavo folder intact.
-                                // The Pavo client can live in a separate imported folder.
-                                // Its original game-files directory must remain installed: it
-                                // may still be needed for rollback or for other imported builds.
-                                // If metadata is missing or malformed, fail safe and prune nothing.
-                                let protected_base = build_import::pavo_base(&tag);
-                                let obsolete: Vec<String> = protected_base.map_or_else(
+                                // PavoHorizon can be imported into its own folder. Keep the
+                                // source Nightlies of every imported client (including other
+                                // imported builds) for rollback and future imports. If any
+                                // installed import has unreadable metadata, fail safe and prune
+                                // nothing rather than guessing which source folder is disposable.
+                                let installed = backend::installed();
+                                let protected_bases: Option<Vec<String>> = installed
+                                    .iter()
+                                    .filter(|version| {
+                                        build_import::is_imported(version)
+                                            || build_import::is_pavo(version)
+                                    })
+                                    .map(|version| build_import::base_version(version))
+                                    .collect();
+                                let obsolete: Vec<String> = protected_bases.map_or_else(
                                     Vec::new,
-                                    |base| {
-                                        backend::installed()
+                                    |bases| {
+                                        installed
                                             .into_iter()
                                             .filter(|version| {
                                                 version != &tag
-                                                    && version != &base
+                                                    && !bases.contains(version)
                                                     && !build_import::is_pavo(version)
                                                     && horizon_launcher::nightly::date_of(version)
                                                         .is_some()
