@@ -9044,6 +9044,69 @@ impl Game<'_> {
             let tw = HudBatch::text_width(atlas, text);
             batch.text(atlas, text, (w - tw) / 2.0, h - 59.0, u32::MAX, true);
         }
+        // Controller prompts follow the live bindings and the glyph family
+        // selected for this player. Keyboard/mouse input yields control in
+        // poll_pads, so the overlay disappears as soon as the pad does.
+        if show_hud
+            && self.screen == Screen::Playing
+            && self.title.is_none()
+            && !self.pause
+            && self.settings.controller.enabled
+            && self.settings.controller.hud
+            && self.pad.in_use
+        {
+            let style = self.settings.controller.glyphs.resolve(self.pad.style);
+            let prompts = [
+                ("key.jump", "Jump"),
+                ("key.attack", "Attack"),
+                ("key.use", "Use"),
+                ("key.inventory", "Inventory"),
+                ("key.drop", "Drop"),
+                ("key.swapOffhand", "Swap"),
+            ];
+            let visible: Vec<_> = prompts
+                .into_iter()
+                .filter_map(|(action, label)| {
+                    self.settings
+                        .controller
+                        .binding(action)
+                        .map(|button| (button, label))
+                })
+                .collect();
+            if !visible.is_empty() {
+                let row_height = 18.0;
+                let panel_width = 116.0;
+                let panel_height = visible.len() as f32 * row_height + 6.0;
+                let left = (w - panel_width - 8.0).max(4.0);
+                let top = (h - panel_height - 82.0).max(4.0);
+                batch.fill(atlas, left, top, panel_width, panel_height, 0xB820252C);
+                for (i, (button, label)) in visible.into_iter().enumerate() {
+                    let y = top + 3.0 + i as f32 * row_height;
+                    let glyph = button.label(style);
+                    let glyph_width = HudBatch::text_width(atlas, glyph);
+                    let [r, g, b] = button.color(style);
+                    let glyph_color =
+                        0xFF00_0000 | (u32::from(r) << 16) | (u32::from(g) << 8) | u32::from(b);
+                    batch.fill(atlas, left + 4.0, y, 25.0, 15.0, 0xE0404852);
+                    batch.text(
+                        atlas,
+                        glyph,
+                        left + 4.0 + (25.0 - glyph_width) / 2.0,
+                        y + 4.0,
+                        glyph_color,
+                        true,
+                    );
+                    batch.text_styled(
+                        atlas,
+                        &horizon_client::text::Text::translate(label, &[]),
+                        left + 34.0,
+                        y + 4.0,
+                        u32::MAX,
+                        true,
+                    );
+                }
+            }
+        }
         // The chat screen draws the focused chat itself; F1 hides the rest.
         if show_hud && self.screen != Screen::Chat {
             self.gui_layer("minecraft:chat", &mut batch, |g, batch| g.draw_chat(batch));
