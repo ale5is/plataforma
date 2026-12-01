@@ -820,5 +820,6 @@
   "A DualSense's light changes with the dimension you're in.": "A DualSense's light changes with the dimension you're in.",
   "A DualSense keeps its own light.": "A DualSense keeps its own light.",
   "horizon.controller.action.hotbar_previous": "Previous Hotbar Slot",
-  "horizon.controller.action.hotbar_next": "Next Hotbar Slot"
+  "horizon.controller.action.hotbar_next": "Next Hotbar Slot",
+  "Show button prompts while the controller is driving the game.": "Show button prompts while the controller is driving the game."
 }
