@@ -4759,12 +4759,8 @@ impl OptionsUi {
     }
     pub fn back(&mut self, s: &mut Settings) -> Vec<Event> {
         let mut events = Vec::new();
-        // A pack's screen goes back to the one that opened it.
-        if self.page() == Page::ShaderOptions
-            && let Some(options) = &mut s.shader_options
-            && options.path.pop().is_some()
-        {
-            self.scroll = 0.0;
+        // A nested pack screen returns to the screen that opened it before leaving Shader Packs.
+        if Self::shader_page(self.page()).is_some() && self.shader.back() {
             return events;
         }
         let page = self.stack.pop().unwrap_or(Page::Main);
@@ -4780,7 +4776,7 @@ impl OptionsUi {
         self.language_search.focused = false;
         self.can_change_value = false;
         match page {
-            Page::ShaderOptions => {
+            Page::ShaderPacks | Page::ShaderOptions => {
                 if s.shader_options.as_ref().is_some_and(|o| o.changed) {
                     events.push(Event::ShaderOptions);
                 } else {
@@ -5014,6 +5010,15 @@ impl OptionsUi {
             let (actions, _) = self.controller.key_modifiers(s, key, text, shift, size, fb);
             let mut events = self.controller_events(s, actions);
             if key == K::Escape {
+                events.extend(self.back(s));
+            }
+            return events;
+        }
+        if Self::shader_page(self.page()).is_some() {
+            let size = (self.size.0.max(480.0), self.size.1.max(240.0));
+            let (actions, handled) = self.shader.key_modifiers(s, key, text, shift, size);
+            let mut events = self.shader_events(s, actions);
+            if key == K::Escape && !handled {
                 events.extend(self.back(s));
             }
             return events;
