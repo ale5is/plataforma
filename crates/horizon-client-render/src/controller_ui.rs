@@ -126,10 +126,16 @@ pub fn rows() -> Vec<(Page, Vec<(&'static str, Vec<Setting>)>)> {
             vec![
                 (
                     "Controller",
-                    vec![option(
-                        Opt::PadEnabled,
-                        "Off, the game ignores every controller for this player.",
-                    )],
+                    vec![
+                        option(
+                            Opt::PadEnabled,
+                            "Off, the game ignores every controller for this player.",
+                        ),
+                        option(
+                            Opt::PadHud,
+                            "Show button prompts while the controller is driving the game.",
+                        ),
+                    ],
                 ),
                 (
                     "Look",
@@ -1291,6 +1297,7 @@ mod tests {
         // Every setting the old page had is still here.
         for opt in [
             Opt::PadEnabled,
+            Opt::PadHud,
             Opt::PadVibration,
             Opt::PadAdaptiveTriggers,
             Opt::PadLightbar,
