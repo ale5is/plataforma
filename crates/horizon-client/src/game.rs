@@ -9055,12 +9055,7 @@ impl Game<'_> {
             && self.settings.controller.hud
             && self.pad.in_use
         {
-            const PROMPTS: [&str; 4] = [
-                "key.jump",
-                "key.sneak",
-                "key.sprint",
-                "key.inventory",
-            ];
+            const PROMPTS: [&str; 4] = ["key.jump", "key.sneak", "key.sprint", "key.inventory"];
             let style = self.settings.controller.glyphs.resolve(self.pad.style);
             let mut y = 6.0;
             for action in PROMPTS {
