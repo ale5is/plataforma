@@ -68,6 +68,7 @@ jobs:
           cargo test --locked -p horizon-client-render --lib shader_pack_list::tests
           cargo test --locked -p horizon-client-render --lib shader_options::tests
           cargo test --locked -p horizon-client-render --lib options_ui::tests
+          cargo test --locked -p horizon-client-render --lib shader_ui::tests
 
       - name: Test controller UI, glyph art and input settings
         run: |
