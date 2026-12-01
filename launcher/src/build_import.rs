@@ -182,6 +182,12 @@ pub fn about(version: &str) -> Option<About> {
     })
 }
 
+/// The original game installation used by an imported client, whether PavoHorizon or a player
+/// import. Keeping these bases allows rollback and future imports to reuse their exact files.
+pub fn base_version(version: &str) -> Option<String> {
+    pavo_base(version).or_else(|| about(version).map(|about| about.base))
+}
+
 /// A version Horizon published and signed: a release or a Nightly.
 fn official(version: &str) -> bool {
     backend::is_game_tag(version) || crate::nightly::date_of(version).is_some()
