@@ -1,6 +1,15 @@
 name: Check and release PavoHorizon client
 
 on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "crates/horizon-client-render/**"
+      - "crates/horizon-client/**"
+      - "third_party/wgpu-hal/src/dx12/**"
+      - ".github/workflows/check-resource-pack-textures.yml"
+      - "Cargo.toml"
+      - "Cargo.lock"
   push:
     branches: [main, fix/resource-pack-textures, fix/launcher-responsive-hud-pavohorizon]
     paths:
