@@ -60,8 +60,14 @@ jobs:
       - name: Cache Rust build
         uses: Swatinem/rust-cache@v2
 
-      - name: Test client render UI and shader screens
-        run: cargo test --locked -p horizon-client-render --lib
+      - name: Test graphics settings UI
+        run: cargo test --locked -p horizon-client-render --lib graphics_ui::tests
+
+      - name: Test shader pack screens and options
+        run: |
+          cargo test --locked -p horizon-client-render --lib shader_pack_list::tests
+          cargo test --locked -p horizon-client-render --lib shader_options::tests
+          cargo test --locked -p horizon-client-render --lib options_ui::tests
 
       - name: Check full client integration
         run: cargo check --locked -p horizon-client --no-default-features
