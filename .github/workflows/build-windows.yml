@@ -60,6 +60,9 @@ jobs:
       - name: Test atomic PavoHorizon import metadata
         run: cargo test --locked pavo_
 
+      - name: Test imported executable tag collision protection
+        run: cargo test --locked import_tag_collision
+
       - name: Test rollback-safe version publication
         run: cargo test --locked version_publish
 
