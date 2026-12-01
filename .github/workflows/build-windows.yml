@@ -58,7 +58,7 @@ jobs:
         run: cargo test --locked local_
 
       - name: Test atomic PavoHorizon import metadata
-        run: cargo test --locked pavo_metadata_
+        run: cargo test --locked pavo_
 
       - name: Test rollback-safe version publication
         run: cargo test --locked version_publish
