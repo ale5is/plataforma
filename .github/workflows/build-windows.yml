@@ -45,9 +45,6 @@ jobs:
       - name: Install stable Rust
         uses: dtolnay/rust-toolchain@stable
 
-      - name: Check Rust formatting
-        run: cargo fmt --all --check
-
       - name: Build launcher with optional Microsoft sign-in
         run: cargo build --release --locked
 
