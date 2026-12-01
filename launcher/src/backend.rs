@@ -4064,6 +4064,8 @@ pub enum Msg {
     Imported(Result<String, String>),
     /// Latest PavoHorizon client release metadata.
     PavoRelease(Result<crate::build_import::RemoteRelease, String>),
+    /// Download progress for the PavoHorizon client archive (0.0 to 1.0).
+    PavoProgress(f32),
     /// The downloaded PavoHorizon client archive is ready to install on prepared game files.
     PavoDownloaded(Result<PathBuf, String>),
     /// Base releases fetched when no compatible installed base exists.
