@@ -1316,44 +1316,83 @@ pub(crate) fn install_as(
         .ok_or_else(|| format!("{tag} has no build for this platform."))?;
     let root = versions_dir();
     let partial = root.join(format!(".{tag}.partial"));
+    let result = (|| -> Result<(), String> {
+        // A failed or interrupted previous attempt is never considered an installation.
+        let _ = fs::remove_dir_all(&partial);
+        fs::create_dir_all(&partial).map_err(|e| e.to_string())?;
+        let archive = partial.join("download");
+        download(&url, size, sha256, &archive, &progress)?;
+        let unpacked = partial.join("unpacked");
+        unpack(&archive, &url, &unpacked)?;
+        progress(0.97);
+
+        // The archives hold one top folder (horizon-linux-x86_64/...); the version folder is its contents.
+        let entries: Vec<_> = fs::read_dir(&unpacked)
+            .map_err(|e| e.to_string())?
+            .flatten()
+            .collect();
+        let top = match entries.as_slice() {
+            [only] if only.path().is_dir() => only.path(),
+            _ => unpacked.clone(),
+        };
+        if !top.join(CLIENT).is_file() {
+            return Err(format!("The download has no {CLIENT}"));
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(top.join(CLIENT), fs::Permissions::from_mode(0o755))
+                .map_err(|e| e.to_string())?;
+        }
+        if let (Some(requested), Some(binary)) =
+            (requested_architecture, architecture_for_asset(&url))
+        {
+            fs::write(
+                top.join(GAME_BUILD_ARCHITECTURE),
+                serde_json::to_vec(&InstalledGameArchitecture { requested, binary })
+                    .map_err(|e| e.to_string())?,
+            )
+            .map_err(|e| e.to_string())?;
+        }
+
+        // Publish the completion marker inside the staged tree. A version is never visible as
+        // installed while its contents are still being copied or finalized.
+        fs::write(top.join(COMPLETE), "").map_err(|e| e.to_string())?;
+        let target = version_dir(tag);
+        static REPLACEMENTS: std::sync::atomic::AtomicUsize =
+            std::sync::atomic::AtomicUsize::new(0);
+        let backup = root.join(format!(
+            ".{tag}.previous-{}-{}",
+            std::process::id(),
+            REPLACEMENTS.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        ));
+        let had_target = target.exists();
+        if had_target {
+            fs::rename(&target, &backup).map_err(|e| {
+                format!("Could not preserve the existing {tag} installation: {e}")
+            })?;
+        }
+        if let Err(error) = fs::rename(&top, &target) {
+            if had_target {
+                if let Err(restore) = fs::rename(&backup, &target) {
+                    return Err(format!(
+                        "Could not publish {tag}: {error}; restoring the previous installation also failed: {restore}. Previous files remain at {}",
+                        backup.display()
+                    ));
+                }
+            }
+            return Err(format!("Could not publish {tag}: {error}"));
+        }
+        if had_target {
+            // The new installation is complete and published; only now discard the backup.
+            let _ = fs::remove_dir_all(&backup);
+        }
+        Ok(())
+    })();
+
+    // Download, signature, unpack and publish failures must not accumulate partial folders.
     let _ = fs::remove_dir_all(&partial);
-    fs::create_dir_all(&partial).map_err(|e| e.to_string())?;
-    let archive = partial.join("download");
-    download(&url, size, sha256, &archive, &progress)?;
-    let unpacked = partial.join("unpacked");
-    unpack(&archive, &url, &unpacked)?;
-    progress(0.97);
-    // The archives hold one top folder (horizon-linux-x86_64/...); the version folder is its contents.
-    let entries: Vec<_> = fs::read_dir(&unpacked)
-        .map_err(|e| e.to_string())?
-        .flatten()
-        .collect();
-    let top = match entries.as_slice() {
-        [only] if only.path().is_dir() => only.path(),
-        _ => unpacked.clone(),
-    };
-    if !top.join(CLIENT).exists() {
-        return Err(format!("The download has no {CLIENT}"));
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = fs::set_permissions(top.join(CLIENT), fs::Permissions::from_mode(0o755));
-    }
-    if let (Some(requested), Some(binary)) = (requested_architecture, architecture_for_asset(&url))
-    {
-        fs::write(
-            top.join(GAME_BUILD_ARCHITECTURE),
-            serde_json::to_vec(&InstalledGameArchitecture { requested, binary })
-                .map_err(|e| e.to_string())?,
-        )
-        .map_err(|e| e.to_string())?;
-    }
-    let target = version_dir(tag);
-    let _ = fs::remove_dir_all(&target);
-    fs::rename(&top, &target).map_err(|e| e.to_string())?;
-    fs::write(target.join(COMPLETE), "").map_err(|e| e.to_string())?;
-    let _ = fs::remove_dir_all(&partial);
+    result?;
     reuse_prepared_for(tag);
     progress(1.0);
     Ok(())
