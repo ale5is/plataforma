@@ -1,0 +1,67 @@
+name: Check PavoHorizon client UI
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - "crates/horizon-client-render/**"
+      - "crates/horizon-client/src/**"
+      - "crates/horizon-client-input/**"
+      - "crates/horizon-client/assets/horizon/lang/**"
+      - "crates/horizon-shaders/**"
+      - "crates/horizon-shader-api/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - ".github/workflows/check-client-ui.yml"
+  push:
+    branches: [main, fix/launcher-responsive-hud-pavohorizon]
+    paths:
+      - "crates/horizon-client-render/**"
+      - "crates/horizon-client/src/**"
+      - "crates/horizon-client-input/**"
+      - "crates/horizon-client/assets/horizon/lang/**"
+      - "crates/horizon-shaders/**"
+      - "crates/horizon-shader-api/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - ".github/workflows/check-client-ui.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pavohorizon-client-ui-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  client-ui:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install native build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libasound2-dev \
+            libegl1-mesa-dev \
+            libgl1-mesa-dev \
+            libwayland-dev \
+            libx11-dev \
+            libxcursor-dev \
+            libxkbcommon-dev \
+            libxrandr-dev
+
+      - name: Install stable Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+
+      - name: Test client render UI and shader screens
+        run: cargo test --locked -p horizon-client-render --lib
+
+      - name: Check full client integration
+        run: cargo check --locked -p horizon-client --no-default-features
