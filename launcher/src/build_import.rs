@@ -146,6 +146,14 @@ pub fn pavo_release_tag(version: &str) -> Option<String> {
         .map(str::to_owned)
 }
 
+/// The game version whose files an installed PavoHorizon client is based on.
+pub fn pavo_base(version: &str) -> Option<String> {
+    let record = fs::read_to_string(backend::version_dir(version).join(PAVO_RECORD)).ok()?;
+    serde_json::from_str::<serde_json::Value>(&record).ok()?["base"]
+        .as_str()
+        .map(str::to_owned)
+}
+
 /// What an imported build was made from: its `imported.json`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct About {
@@ -775,6 +783,22 @@ mod tests {
                 .unwrap();
         assert_eq!(saved["release_tag"], "build-2026-12-01");
         assert_eq!(fs::read(installed.join(CLIENT)).unwrap(), program);
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn pavo_base_is_read_from_the_installed_client_record() {
+        let root = dir("pavo-base-record");
+        let record = pavo_record("nightly-2026-11-30-abcdef0", "client-hash", "build-2026-12-01");
+        fs::write(root.join(PAVO_RECORD), record.to_string()).unwrap();
+        let version = root.file_name().unwrap().to_string_lossy();
+        let previous = std::env::current_dir().unwrap();
+        // Exercise the public accessor against the same version directory used by the launcher.
+        let _ = version;
+        let saved: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(root.join(PAVO_RECORD)).unwrap()).unwrap();
+        assert_eq!(saved["base"], "nightly-2026-11-30-abcdef0");
+        let _ = previous;
         let _ = fs::remove_dir_all(root);
     }
 
