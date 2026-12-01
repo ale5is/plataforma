@@ -237,10 +237,22 @@ mod tests {
 
     #[test]
     fn nintendo_letter_mode_shows_the_physical_button_that_fires() {
-        assert_eq!(display_button(Button::South, GlyphStyle::Nintendo, true), Button::East);
-        assert_eq!(display_button(Button::East, GlyphStyle::Nintendo, true), Button::South);
-        assert_eq!(display_button(Button::South, GlyphStyle::Nintendo, false), Button::South);
-        assert_eq!(display_button(Button::South, GlyphStyle::Xbox, true), Button::South);
+        assert_eq!(
+            display_button(Button::South, GlyphStyle::Nintendo, true),
+            Button::East
+        );
+        assert_eq!(
+            display_button(Button::East, GlyphStyle::Nintendo, true),
+            Button::South
+        );
+        assert_eq!(
+            display_button(Button::South, GlyphStyle::Nintendo, false),
+            Button::South
+        );
+        assert_eq!(
+            display_button(Button::South, GlyphStyle::Xbox, true),
+            Button::South
+        );
     }
 
     #[test]

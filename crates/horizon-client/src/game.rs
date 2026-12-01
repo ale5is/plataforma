@@ -9056,55 +9056,106 @@ impl Game<'_> {
             && self.pad.in_use
         {
             const COMPACT_PROMPTS: [&str; 8] = [
-                "key.jump", "key.attack", "key.use", "key.inventory",
-                "key.drop", "key.swapOffhand", "key.sprint", "key.sneak",
+                "key.jump",
+                "key.attack",
+                "key.use",
+                "key.inventory",
+                "key.drop",
+                "key.swapOffhand",
+                "key.sprint",
+                "key.sneak",
             ];
             const FULL_PROMPTS: [&str; 10] = [
-                "key.jump", "key.attack", "key.use", "key.inventory", "key.drop",
-                "key.swapOffhand", "key.sprint", "key.sneak",
+                "key.jump",
+                "key.attack",
+                "key.use",
+                "key.inventory",
+                "key.drop",
+                "key.swapOffhand",
+                "key.sprint",
+                "key.sneak",
                 horizon_client_render::gamepad::HOTBAR_PREVIOUS,
                 horizon_client_render::gamepad::HOTBAR_NEXT,
             ];
             let style = self.settings.controller.glyphs.resolve(self.pad.style);
-            let prompts: &[&str] = if h < 260.0 { &COMPACT_PROMPTS } else { &FULL_PROMPTS };
-            let visible: Vec<_> = prompts.iter().filter_map(|action| {
-                self.settings.controller.binding(action).map(|button| {
-                    let button = horizon_client_render::pad_glyph::display_button(
-                        button, style, self.settings.controller.nintendo_letters,
-                    );
-                    (button, *action)
+            let prompts: &[&str] = if h < 260.0 {
+                &COMPACT_PROMPTS
+            } else {
+                &FULL_PROMPTS
+            };
+            let visible: Vec<_> = prompts
+                .iter()
+                .filter_map(|action| {
+                    self.settings
+                        .controller
+                        .binding(action)
+                        .map(|button| {
+                            let button = horizon_client_render::pad_glyph::display_button(
+                                button,
+                                style,
+                                self.settings.controller.nintendo_letters,
+                            );
+                            (button, *action)
+                        })
                 })
-            }).collect();
+                .collect();
             if !visible.is_empty() {
                 let columns = if w >= 340.0 { 2 } else { 1 };
                 let rows = visible.len().div_ceil(columns);
-                let panel_width = (w - 16.0).max(96.0).min(288.0);
+                let panel_width = (w - 16.0).clamp(96.0, 288.0);
                 let panel_height = rows as f32 * 18.0 + 8.0;
                 let left = (w - panel_width - 8.0).max(4.0);
                 let top = (h - panel_height - 82.0).max(4.0);
                 let column_width = (panel_width - 12.0) / columns as f32;
                 batch.fill(atlas, left, top, panel_width, panel_height, 0xB820252C);
                 if columns == 2 {
-                    batch.fill(atlas, left + panel_width / 2.0, top + 4.0, 1.0, panel_height - 8.0, 0x60404852);
+                    batch.fill(
+                        atlas,
+                        left + panel_width / 2.0,
+                        top + 4.0,
+                        1.0,
+                        panel_height - 8.0,
+                        0x60404852,
+                    );
                 }
                 for (i, (button, action)) in visible.into_iter().enumerate() {
                     let column = i / rows;
                     let row = i % rows;
                     let cell_left = left + 6.0 + column as f32 * column_width;
                     let y = top + 4.0 + row as f32 * 18.0;
-                    let glyph_width = horizon_client_render::pad_glyph::width(atlas, button, style);
+                    let glyph_width =
+                        horizon_client_render::pad_glyph::width(atlas, button, style);
                     horizon_client_render::pad_glyph::draw(
-                        &mut batch, atlas, button, style,
-                        cell_left + (26.0 - glyph_width) / 2.0, y + 4.0,
+                        &mut batch,
+                        atlas,
+                        button,
+                        style,
+                        cell_left + (26.0 - glyph_width) / 2.0,
+                        y + 4.0,
                     );
                     let label = match action {
-                        horizon_client_render::gamepad::HOTBAR_PREVIOUS =>
-                            horizon_client_render::text::Text::translate("horizon.controller.action.hotbar_previous", &[]),
-                        horizon_client_render::gamepad::HOTBAR_NEXT =>
-                            horizon_client_render::text::Text::translate("horizon.controller.action.hotbar_next", &[]),
+                        horizon_client_render::gamepad::HOTBAR_PREVIOUS => {
+                            horizon_client_render::text::Text::translate(
+                                "horizon.controller.action.hotbar_previous",
+                                &[],
+                            )
+                        }
+                        horizon_client_render::gamepad::HOTBAR_NEXT => {
+                            horizon_client_render::text::Text::translate(
+                                "horizon.controller.action.hotbar_next",
+                                &[],
+                            )
+                        }
                         _ => horizon_client_render::text::Text::translate(action, &[]),
                     };
-                    batch.text_styled(atlas, &label, cell_left + 30.0, y + 4.0, u32::MAX, true);
+                    batch.text_styled(
+                        atlas,
+                        &label,
+                        cell_left + 30.0,
+                        y + 4.0,
+                        u32::MAX,
+                        true,
+                    );
                 }
             }
         }
