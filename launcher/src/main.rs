@@ -585,8 +585,8 @@ impl Launcher {
             .max()
         {
             settings.selected = Some(pavo.clone());
-            // Never let the upstream Nightly updater overwrite the PavoHorizon executable.
-            settings.install_new_versions = Some(false);
+            // Imported builds remain selected when upstream releases are installed; preserve
+            // the player's independent automatic-update preference.
             let _ = settings.save();
         }
         // Pin the window's chrome (macOS title bar) to the choice before the theme reads
@@ -1411,9 +1411,6 @@ impl Launcher {
                         Ok(tag) => {
                             self.settings.selected = Some(tag.clone());
                             if build_import::is_pavo(&tag) {
-                                self.settings.install_new_versions = Some(false);
-                                self.save_settings();
-
                                 // PavoHorizon is the only client version we keep. Its base
                                 // folder may itself have been a Nightly; never remove that folder.
                                 // Remove every other installed Nightly after the replacement
@@ -1823,8 +1820,6 @@ impl Launcher {
         let release = release.clone();
         self.importing_build = true;
         self.import_error = None;
-        self.settings.install_new_versions = Some(false);
-        self.save_settings();
         let tx = self.tx.clone();
         std::thread::spawn(move || {
             let result = build_import::download_remote_release(&release, |_| {});
