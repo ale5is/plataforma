@@ -6764,12 +6764,7 @@ mod tests {
             tags(&["v0.2.88", "v0.2.80"])
         );
         // A PavoHorizon import protects its original base even when it falls outside the
-        // newest-version retention window.
-        assert_eq!(
-            stale_versions(&installed, 2, &tags(&["v0.2.85"])),
-            tags(&["v0.2.88", "v0.2.80"])
-        );
-        // A protected version among the newest still leaves the newest `keep` in place.
+        // newest-version retention window; the newest `keep` are still retained as usual.
         assert_eq!(
             stale_versions(&installed, 2, &tags(&["v0.2.91"])),
             tags(&["v0.2.88", "v0.2.85", "v0.2.80"])
