@@ -2147,6 +2147,20 @@ mod tests {
     }
 
     #[test]
+    fn picture_extras_toggle_without_changing_the_graphics_preset() {
+        let mut s = Settings::default();
+        s.horizon.preset = Preset::Balanced;
+        let item = Item::Extra(crate::extras::Item::DynamicLights);
+        assert_eq!(item.switch(&s), Some(false));
+        let mut ui = GraphicsUi::default();
+        let rect = row(&mut ui, &s, item);
+        let actions = press(&mut ui, &mut s, (rect[0] + 4.0, rect[1] + 4.0));
+        assert_eq!(actions, [Action::ButtonClick, Action::Changed]);
+        assert!(s.extras.dynamic_lights);
+        assert_eq!(s.horizon.preset, Preset::Balanced);
+    }
+
+    #[test]
     fn a_picked_page_shows_alone_in_its_groups_from_the_top() {
         let mut s = Settings::default();
         let mut ui = GraphicsUi::default();
