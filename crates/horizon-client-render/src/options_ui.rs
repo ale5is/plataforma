@@ -2325,7 +2325,11 @@ impl OptionsUi {
         events
     }
     /// Actions emitted by the Nightly shader pack screen.
-    fn shader_events(&mut self, s: &mut Settings, actions: Vec<crate::shader_ui::Action>) -> Vec<Event> {
+    fn shader_events(
+        &mut self,
+        s: &mut Settings,
+        actions: Vec<crate::shader_ui::Action>,
+    ) -> Vec<Event> {
         use crate::shader_ui::Action;
         let mut events = Vec::new();
         for action in actions {
@@ -5658,7 +5662,10 @@ mod tests {
             [Event::ButtonClick, Event::ListShaderPacks, Event::OpenShaderOptions]
         );
         assert_eq!(ui.page(), Page::ShaderPacks);
-        assert_eq!(OptionsUi::shader_page(ui.page()), Some(crate::shader_ui::Tab::Packs));
+        assert_eq!(
+            OptionsUi::shader_page(ui.page()),
+            Some(crate::shader_ui::Tab::Packs)
+        );
     }
 
     #[test]
