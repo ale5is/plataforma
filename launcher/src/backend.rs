@@ -2990,14 +2990,23 @@ pub fn prune_old_versions() -> Vec<String> {
     if !settings.auto_prune() {
         return Vec::new();
     }
+    let installed = installed();
     let mut protected: Vec<String> = settings.selected.iter().cloned().collect();
     protected.extend(
         crate::instances::list()
             .into_iter()
             .filter_map(|i| i.version),
     );
+    // Imported PavoHorizon builds are independent copies, but retain their source installation
+    // for rollback and for another import based on the same game version.
+    protected.extend(
+        installed
+            .iter()
+            .filter(|tag| crate::build_import::is_pavo(tag))
+            .filter_map(|tag| crate::build_import::pavo_base(tag)),
+    );
     let mut gone = Vec::new();
-    for tag in stale_versions(&installed(), settings.keep_newest(), &protected) {
+    for tag in stale_versions(&installed, settings.keep_newest(), &protected) {
         if in_use(&tag) {
             eprintln!("Keeping old version {tag}: the game is running from it.");
             continue;
@@ -6750,6 +6759,12 @@ mod tests {
         let installed = tags(&[
             "v0.2.91", "v0.2.90", "v0.2.88", "v0.2.85", "v0.2.80", "nightly",
         ]);
+        assert_eq!(
+            stale_versions(&installed, 2, &tags(&["v0.2.85"])),
+            tags(&["v0.2.88", "v0.2.80"])
+        );
+        // A PavoHorizon import protects its original base even when it falls outside the
+        // newest-version retention window.
         assert_eq!(
             stale_versions(&installed, 2, &tags(&["v0.2.85"])),
             tags(&["v0.2.88", "v0.2.80"])
