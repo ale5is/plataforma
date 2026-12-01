@@ -666,10 +666,15 @@ fn install_in_with_pavo(
         .flatten()
         .find_map(|e| {
             let name = e.file_name().into_string().ok()?;
-            (is_imported(&name)
-                && name.ends_with(&format!("-{short}"))
-                && e.path().join(".installed").exists())
-            .then_some(name)
+            if !is_imported(&name)
+                || !name.ends_with(&format!("-{short}"))
+                || !e.path().join(".installed").exists()
+            {
+                return None;
+            }
+            let saved = fs::read_to_string(e.path().join(RECORD)).ok()?;
+            let saved: serde_json::Value = serde_json::from_str(&saved).ok()?;
+            (saved["sha256"].as_str() == Some(&sha256)).then_some(name)
         });
     if let Some(tag) = made {
         return Ok(tag);
@@ -719,7 +724,21 @@ fn finish(
     }
     fs::write(partial.join(".installed"), "")?;
     retried(|| match fs::rename(partial, dir) {
-        Err(_) if dir.join(".installed").exists() => Ok(()),
+        Err(_) if dir.join(".installed").exists() => {
+            // A concurrent import of the same executable is harmless; a seven-digit tag
+            // collision is not. Never report success for a different executable in that folder.
+            let saved = fs::read_to_string(dir.join(RECORD))?;
+            let saved: serde_json::Value = serde_json::from_str(&saved)
+                .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
+            if saved["sha256"] == record["sha256"] {
+                Ok(())
+            } else {
+                Err(std::io::Error::new(
+                    std::io::ErrorKind::AlreadyExists,
+                    "an imported version with the same short tag contains a different executable",
+                ))
+            }
+        }
         Err(e) => {
             // No mark: not a version, but what a removal left while its game still ran.
             let _ = fs::remove_dir_all(dir);
@@ -895,6 +914,29 @@ mod tests {
         assert_eq!(again.unwrap(), tag);
         assert_eq!(listed(&versions), 2);
         let _ = fs::remove_dir_all(versions);
+    }
+
+    #[test]
+    fn an_import_tag_collision_never_reuses_a_different_executable() {
+        let root = dir("import-tag-collision");
+        let partial = root.join(".importing/partial");
+        let installed = root.join("imported-2026-12-01-abcdef0");
+        fs::create_dir_all(&partial).unwrap();
+        fs::create_dir_all(&installed).unwrap();
+        fs::write(installed.join(".installed"), "").unwrap();
+        fs::write(
+            installed.join(RECORD),
+            serde_json::json!({ "sha256": "different-executable" }).to_string(),
+        )
+        .unwrap();
+        let program = program(b"new executable");
+        let record = serde_json::json!({ "sha256": "new-executable" });
+        assert!(finish(&partial, &installed, &program, &record, None).is_err());
+        let saved: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(installed.join(RECORD)).unwrap()).unwrap();
+        assert_eq!(saved["sha256"], "different-executable");
+        assert!(installed.join(".installed").is_file());
+        let _ = fs::remove_dir_all(root);
     }
 
     #[test]
