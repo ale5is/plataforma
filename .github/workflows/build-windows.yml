@@ -60,6 +60,9 @@ jobs:
       - name: Test atomic PavoHorizon import metadata
         run: cargo test --locked pavo_metadata_
 
+      - name: Test rollback-safe version publication
+        run: cargo test --locked version_publish
+
       - name: Build Windows installer
         run: |
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
