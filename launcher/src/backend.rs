@@ -2962,7 +2962,7 @@ fn stale_versions(installed: &[String], keep: usize, protected: &[String]) -> Ve
 /// their program and `--resources` from it. Windows refuses to delete a running program's files,
 /// so there the delete itself fails. With no answer from `ps` the version counts as running.
 #[cfg(unix)]
-pub(crate) fn in_use(tag: &str) -> bool {
+pub fn in_use(tag: &str) -> bool {
     let dir = format!("{}/", version_dir(tag).display());
     Command::new("ps")
         .args(["-A", "-ww", "-o", "args="])
@@ -2972,12 +2972,12 @@ pub(crate) fn in_use(tag: &str) -> bool {
 }
 
 #[cfg(windows)]
-pub(crate) fn in_use(tag: &str) -> bool {
+pub fn in_use(tag: &str) -> bool {
     crate::windows_runtime::in_use(&version_dir(tag))
 }
 
 #[cfg(not(any(unix, windows)))]
-pub(crate) fn in_use(_tag: &str) -> bool {
+pub fn in_use(_tag: &str) -> bool {
     false
 }
 
