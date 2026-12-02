@@ -1,10 +1,6 @@
-//! The Versions page in the glass look: the mockup's `VersionsView`. Each Nightly on its own glass
-//! card (its name, Latest on the first, when it came out and which instances play it), Install
-//! or a bin on the right, and Install new versions automatically by the page's title.
-//!
-//! Not in the mockup, kept in its patterns: Use and In use (the version instances without their
-//! own play), the space versions take, Import a game build, the native and imported builds,
-//! install progress and errors, the confirmation before a removal.
+//! PavoHorizon's published client release and locally installed builds. The default install
+//! catalog is deliberately separate from upstream game releases: imported builds may still use
+//! any compatible source version, while Nightly is never offered as a default installation.
 
 use super::*;
 use crate::glass_ui::{self as ui, Tone};
@@ -49,7 +45,6 @@ fn badge(tone: Tone, label: &str) -> Div {
         .child(ui::dot(tone))
         .child(ui::text(13., FontWeight::NORMAL, ink::BODY).child(tr(label).to_string()))
 }
-
 
 impl Launcher {
     /// The glass Versions page; `on_disk` and `used` as `versions_page` measured them.
