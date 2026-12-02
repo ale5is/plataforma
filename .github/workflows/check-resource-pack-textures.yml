@@ -6,6 +6,14 @@ on:
     paths:
       - "crates/horizon-client-render/**"
       - "crates/horizon-client/**"
+      - "crates/horizon-client-core/**"
+      - "crates/horizon-client-input/**"
+      - "crates/horizon-client-lib/**"
+      - "crates/horizon-client/assets/horizon/lang/**"
+      - "crates/horizon-shaders/**"
+      - "crates/horizon-shader-api/**"
+      - "crates/horizon-world/**"
+      - "crates/horizon-protocol/**"
       - "third_party/wgpu-hal/src/dx12/**"
       - ".github/workflows/check-resource-pack-textures.yml"
       - "Cargo.toml"
@@ -43,16 +51,9 @@ jobs:
         id: filter
         shell: bash
         run: |
-          if [[ "${GITHUB_EVENT_NAME}" == "pull_request" && "${{ github.event.action }}" == "synchronize" ]]; then
-            files="$(git diff --name-only HEAD^ HEAD)"
-            if printf '%s\n' "$files" | grep -Eq '^(crates/horizon-client-render/|crates/horizon-client/|third_party/wgpu-hal/src/dx12/|Cargo.toml$|Cargo.lock$|\.github/workflows/check-resource-pack-textures\.yml$)'; then
-              echo "client=true" >> "$GITHUB_OUTPUT"
-            else
-              echo "client=false" >> "$GITHUB_OUTPUT"
-            fi
-          else
-            echo "client=true" >> "$GITHUB_OUTPUT"
-          fi
+          # The pull_request path filter evaluates every changed PR file. Do not inspect
+          # only HEAD^..HEAD: a later launcher-only commit must not skip earlier client changes.
+          echo "client=true" >> "$GITHUB_OUTPUT"
 
   check:
     needs: detect-latest-change
