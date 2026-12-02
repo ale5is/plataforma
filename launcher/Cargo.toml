@@ -1,6 +1,6 @@
 [package]
 name = "horizon-launcher"
-version = "1.4.4"
+version = "1.0.0"
 edition = "2021"
 license = "MIT"
 description = "PavoHorizon: Horizon launcher with offline play and direct Mojang downloads"
