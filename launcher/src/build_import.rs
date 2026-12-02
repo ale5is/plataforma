@@ -789,6 +789,13 @@ fn gone(path: &Path) -> std::io::Result<()> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn imported_versions_list_includes_external_game_releases() {
+        assert!(is_visible_imported_version("imported-20261202-abcdef0"));
+        assert!(is_visible_imported_version("v0.2.97"));
+        assert!(!is_visible_imported_version("launcher@1.2.3"));
+    }
+
     fn dir(name: &str) -> std::path::PathBuf {
         let d = std::env::temp_dir().join(format!("horizon-import-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&d);
