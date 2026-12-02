@@ -4168,8 +4168,6 @@ pub enum Msg {
     PavoDownloaded(Result<PathBuf, String>),
     /// Skin image fetched from Ely.by for an offline player name.
     ElySkinDownloaded(String, Result<Vec<u8>, String>),
-    /// Base releases fetched when no compatible installed base exists.
-    PavoBaseReleases(PathBuf, Result<Vec<Release>, String>),
     /// A Java instance's game is ready to start (`java_game`, wrapped): the instance's id and
     /// game folder, and the command or why not.
     /// A Java instance's game ready to start, and its variables for the post-exit command.
