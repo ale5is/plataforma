@@ -90,3 +90,30 @@ jobs:
             --title "PavoHorizon Windows x64 ${tag}" \
             --notes "Compilación automática de PavoHorizon. Incluye únicamente el cliente Windows x64; requiere los archivos del juego ya instalados." \
             --prerelease
+
+  publish-prerelease:
+    needs: check
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/fix/launcher-responsive-hud-pavohorizon' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Download the verified Windows client
+        uses: actions/download-artifact@v4
+        with:
+          name: PavoHorizon-client-windows-x64
+          path: dist
+
+      - name: Publish launcher-installable prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="build-${GITHUB_RUN_NUMBER}"
+          gh release create "$tag" "dist/PavoHorizon-client-windows-x64.zip" \
+            --repo "${GITHUB_REPOSITORY}" \
+            --target "${GITHUB_SHA}" \
+            --title "PavoHorizon Windows x64 ${tag}" \
+            --notes "Pre-release de prueba del cliente Windows x64 de PavoHorizon. El launcher puede descargarlo e instalarlo sobre los archivos de juego preparados." \
+            --prerelease
