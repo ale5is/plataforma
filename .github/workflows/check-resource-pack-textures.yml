@@ -134,7 +134,7 @@ jobs:
 
       - name: Publish launcher-installable prerelease
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.PAVOHORIZON_RELEASE_TOKEN || github.token }}
         run: |
           set -euo pipefail
           tag="build-${GITHUB_RUN_NUMBER}"
