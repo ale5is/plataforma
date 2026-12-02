@@ -141,6 +141,10 @@ jobs:
           name: PavoHorizon-client-windows-x64
           path: dist
 
+      - name: Verify downloaded client package
+        shell: bash
+        run: test -s dist/PavoHorizon-client-windows-x64.zip
+
       - name: Publish launcher-installable prerelease
         env:
           GH_TOKEN: ${{ secrets.PAVOHORIZON_RELEASE_TOKEN || github.token }}
