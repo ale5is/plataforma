@@ -16,10 +16,12 @@ pub const REFUSAL: &str = "AI features are off: turn off No AI in the launcher's
 
 /// Whether `text` (an extras file) says No AI.
 pub fn parse(text: &str) -> bool {
-    text.lines().any(|line| {
+    // Only an explicit `noAi:false` opts in. A missing or malformed value remains disabled.
+    let setting = text.lines().filter_map(|line| {
         line.split_once(':')
-            .is_some_and(|(k, v)| k.trim() == KEY && v.trim() == "true")
-    })
+            .and_then(|(k, v)| (k.trim() == KEY).then_some(v.trim()))
+    }).last();
+    !matches!(setting, Some("false"))
 }
 
 /// Whether No AI is on for the game whose home is `home`.
@@ -63,9 +65,11 @@ mod tests {
 
     #[test]
     fn reads_and_writes_the_extras_line_keeping_the_others() {
-        assert!(!parse(""));
+        assert!(parse(""), "a missing key disables AI");
         assert!(!parse("noAi:false\nzoom:true\n"));
         assert!(parse("zoom:true\nnoAi: true\n"));
+        assert!(parse("zoom:true\n"), "other settings do not opt in to AI");
+        assert!(parse("noAi:maybe\n"), "malformed values fail closed");
         assert_eq!(
             with("zoom:true\nnoAi:false\nfps:true", true),
             "zoom:true\nfps:true\nnoAi:true\n"
