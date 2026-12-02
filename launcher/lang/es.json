@@ -1184,5 +1184,7 @@
   "Getting skin from Ely.by…": "Obteniendo skin de Ely.by…",
   "{name}'s skin was downloaded from Ely.by.": "Se descargó la skin de {name} desde Ely.by.",
   "Could not download skin from Ely.by: {error}": "No se pudo descargar la skin desde Ely.by: {error}",
-  "Ely.by skin": "Skin de Ely.by"
+  "Ely.by skin": "Skin de Ely.by",
+  "Retry game files": "Reintentar archivos del juego",
+  "No signed game base is published in PavoHorizon releases yet.": "Todavía no hay una base del juego firmada publicada en los Releases de PavoHorizon."
 }
