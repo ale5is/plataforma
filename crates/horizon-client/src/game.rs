@@ -22158,9 +22158,6 @@ pub fn run_with() -> Result<()> {
         if let Err(e) = horizon_client::multiplayer::add_official_server(&player_dir) {
             log::warn!("could not add the official server to servers.dat: {e}");
         }
-        if let Err(e) = horizon_client::multiplayer::add_partner_servers(&player_dir) {
-            log::warn!("could not add the partner servers to servers.dat: {e}");
-        }
     }
     mods::register_components(&vanilla_root)?;
     mods::register_standalone_models();
