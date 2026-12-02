@@ -1,5 +1,5 @@
 //! The Versions page in the glass look: the mockup's `VersionsView`. Each Nightly on its own glass
-//! card (its name, Newest on the first, when it came out and which instances play it), Install
+//! card (its name, Latest on the first, when it came out and which instances play it), Install
 //! or a bin on the right, and Install new versions automatically by the page's title.
 //!
 //! Not in the mockup, kept in its patterns: Use and In use (the version instances without their
@@ -39,7 +39,7 @@ pub(super) fn published(date: &str, time: &str) -> String {
     }
 }
 
-/// A version's state beside its name: a dot and a word, 13 px at 70 % (`Newest`).
+/// A version's state beside its name: a dot and a word, 13 px at 70 % (`Latest`).
 fn badge(tone: Tone, label: &str) -> Div {
     div()
         .flex()
@@ -48,6 +48,25 @@ fn badge(tone: Tone, label: &str) -> Div {
         .gap(px(6.))
         .child(ui::dot(tone))
         .child(ui::text(13., FontWeight::NORMAL, ink::BODY).child(tr(label).to_string()))
+}
+
+/// The compact title and commit line for a published Nightly.
+///
+/// The release title from GitHub is an implementation-facing ISO date and commit. Players need
+/// the date first, with the short commit kept as the secondary detail so the newest build is easy
+/// to recognize at a glance.
+fn nightly_card_text(release: &Release) -> Option<(String, String)> {
+    release.nightly.as_ref()?;
+    let date = published(&release.date, "");
+    let title = format!("{} · {date}", tr("Nightly"));
+    let commit = horizon_launcher::nightly::label(&release.tag)
+        .and_then(|label| {
+            label
+                .split_once(" · ")
+                .map(|(_, commit)| commit.chars().take(7).collect())
+        })
+        .unwrap_or_default();
+    Some((title, commit))
 }
 
 impl Launcher {
@@ -59,21 +78,57 @@ impl Launcher {
         cx: &mut Context<Self>,
     ) -> Div {
         let t = self.theme;
-        let head = div()
+        let auto = switch("versions-auto-install", self.settings.auto_install(), &t).on_click(
+            cx.listener(|this, _: &ClickEvent, _, cx| {
+                this.settings.install_new_versions = Some(!this.settings.auto_install());
+                this.save_settings();
+                if this.settings.auto_install() {
+                    this.install_update();
+                }
+                cx.notify();
+            }),
+        );
+        let wide = self.window_width >= crate::glass_home::SIDE_BY_SIDE;
+        let page_title = ui::page_head(
+            tr("Versions"),
+            tr(
+                "Horizon's Nightly builds, newest first. Your worlds live in the game \
+                folder, so removing a version never touches them.",
+            ),
+        )
+        .mb_0();
+        let auto_switch = div()
             .flex()
-            .items_end()
-            .mb(px(28.))
+            .flex_none()
+            .items_center()
+            .gap(px(12.))
             .child(
-                ui::page_head(
-                    tr("Versions"),
-                    tr(
-                        "Install and update the latest PavoHorizon client. Game resources stay in the base folder.",
-                    ),
-                )
-                .mb_0(),
-            );
-        // Keep the reference launcher's single import action and its native/imported
-        // version groups. The picker runs the existing import pipeline; no second importer.
+                ui::text(14., FontWeight::NORMAL, 0.85)
+                    .child(tr("Install new versions automatically")),
+            )
+            .child(auto);
+        let head = if wide {
+            div()
+                .flex()
+                .flex_row()
+                .items_end()
+                .justify_between()
+                .gap(px(20.))
+                .child(page_title)
+                .child(auto_switch)
+                .mb(px(28.))
+        } else {
+            div()
+                .flex()
+                .flex_col()
+                .items_start()
+                .gap(px(16.))
+                .child(page_title.w_full())
+                .child(auto_switch)
+                .mb(px(28.))
+        };
+        // The space they take and Import a game build (not in the mockup): a quiet line above
+        // the list.
         let import: AnyElement = if self.importing_build {
             div()
                 .flex()
@@ -88,29 +143,50 @@ impl Launcher {
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.import_build(cx)))
                 .into_any_element()
         };
-        let mut page = div()
-            .flex()
-            .flex_col()
-            .child(head)
-            .child(self.pavo_build_panel(cx))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .gap(px(16.))
-                    .mb(px(10.))
-                    .child(
-                        ui::text(13., FontWeight::NORMAL, ink::QUIET)
-                            .when(used > 0, |d| {
-                                d.child(trf(
-                                    "Installed versions use {size}.",
-                                    &[("size", &megabytes(used))],
-                                ))
-                            }),
-                    )
-                    .child(import),
-            );
+        let sponsor = (!self.links.sponsor.is_empty()).then(|| {
+            let url = self.links.sponsor.clone();
+            crate::glass::plate(radius::PANEL)
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap(px(16.))
+                .p(px(24.))
+                .mb(px(24.))
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(4.))
+                        .child(
+                            ui::text(16., FontWeight::SEMIBOLD, ink::FULL)
+                                .child(tr("Support the work below")),
+                        )
+                        .child(ui::text(14., FontWeight::NORMAL, ink::BODY).child(tr(
+                            "Horizon is built in the open. Sponsors fund the next release.",
+                        ))),
+                )
+                .child(
+                    ui::quiet_icon("sponsor", Some("github"), tr("Sponsor on GitHub"), 36., &t)
+                        .on_click(move |_: &ClickEvent, _, cx| cx.open_url(&url)),
+                )
+        });
+        let mut page = div().flex().flex_col().child(head).child(self.pavo_build_panel(cx)).children(sponsor).child(
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap(px(16.))
+                .mb(px(10.))
+                .child(
+                    ui::text(13., FontWeight::NORMAL, ink::QUIET).when(used > 0, |d| {
+                        d.child(trf(
+                            "Installed versions use {size}.",
+                            &[("size", &megabytes(used))],
+                        ))
+                    }),
+                )
+                .child(import),
+        );
         page = page
             .children(self.import_error.clone().map(|e| notice(e, &t).mb(px(10.))))
             .children(self.glass_local_builds(
@@ -124,7 +200,8 @@ impl Launcher {
                 "Imported builds",
                 build_import::is_imported,
                 Some(tr(
-                    "Unsigned: you picked these programs yourself, and Horizon can't check where they came from. Updates never replace them.",
+                    "Unsigned: you picked these programs yourself, and Horizon can't \
+                    check where they came from. Updates never replace them.",
                 )),
                 on_disk,
                 cx,
@@ -136,7 +213,76 @@ impl Launcher {
                 on_disk,
                 cx,
             ));
-        page
+        let releases = match &self.releases {
+            Load::Loading => return page.child(centered(tr("Loading releases…"), &t)),
+            Load::Failed(e) => {
+                return page.child(
+                    centered(&trf("Couldn't load releases. {error}", &[("error", e)]), &t).child(
+                        button("retry", "Try again", Kind::Secondary, &t).on_click(cx.listener(
+                            |this, _: &ClickEvent, _, cx| {
+                                this.fetch_releases();
+                                cx.notify();
+                            },
+                        )),
+                    ),
+                )
+            }
+            Load::Ready(r) if r.is_empty() => {
+                return page.child(centered(tr("No releases yet."), &t));
+            }
+            Load::Ready(r) => r,
+        };
+        let keep = |i: usize| {
+            let tag = &releases[i].tag;
+            self.installing.as_ref().is_some_and(|(t, _)| t == tag)
+                || self.install_error.as_ref().is_some_and(|(t, _)| t == tag)
+                || self.confirm_remove.as_ref() == Some(tag)
+                || self.removing.contains(tag)
+        };
+        let list = self.long_list.clone().column(
+            &self.content_scroll.handle,
+            releases.len(),
+            10.,
+            keep,
+            |i| {
+                let release = releases[i].clone();
+                let (title, mut line) = nightly_card_text(&release).unwrap_or_else(|| {
+                    let title = release
+                        .name
+                        .split_once(": ")
+                        .map(|(_, rest)| rest.to_string())
+                        .unwrap_or_else(|| release.name.clone());
+                    let title = if title.is_empty() {
+                        release.tag.clone()
+                    } else {
+                        title
+                    };
+                    (title, published(&release.date, &release.time))
+                });
+                if line.is_empty() {
+                    line = published(&release.date, &release.time);
+                }
+                let right = self.glass_release_action(&release, cx);
+                let notes = self.notes_section(&release, cx);
+                let card = self
+                    .glass_version_card(&release.tag, title, &mut line, i == 0, on_disk, right)
+                    .child(notes);
+                if i == 1 {
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(10.))
+                        .child(
+                            ui::text(13., FontWeight::NORMAL, ink::QUIET)
+                                .child(tr("Older versions kept")),
+                        )
+                        .child(card)
+                } else {
+                    card
+                }
+            },
+        );
+        page.child(list)
     }
 
     /// One version's card: its name (Newest on the first, In use on the one in use), `line`
