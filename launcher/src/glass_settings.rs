@@ -13,8 +13,8 @@ use super::*;
 use crate::glass_ui::{self as ui, white};
 use horizon_theme::glass::{fill, ink, radius};
 
-/// The list's entries: name and icon. The mockup's seven, then data collection.
-const SECTIONS: [(&str, &str); 8] = [
+/// The list's entries: name and icon.
+const SECTIONS: [(&str, &str); 7] = [
     ("Account", "user"),
     ("Updates", "refresh"),
     ("Launcher", "computer"),
@@ -22,7 +22,6 @@ const SECTIONS: [(&str, &str); 8] = [
     ("Game", "game-controller-01"),
     ("AI", "ai-chat-02"),
     ("About", "information-circle"),
-    ("Data collection", "view"),
 ];
 
 /// What `settings_page` builds before it knows which look draws it.
@@ -506,8 +505,7 @@ impl Launcher {
                 ))
             })
             .children(self.dev_options_section(cx));
-        let data = card().child(self.collection_section(cx));
-        vec![account, updates, launcher, network, game, ai, about, data]
+        vec![account, updates, launcher, network, game, ai, about]
     }
 }
 
@@ -515,9 +513,8 @@ impl Launcher {
 mod tests {
     use super::spy;
 
-    /// A 600 px pane over the mockup's eight cards: tall ones, then About and Data collection,
-    /// too short for their tops ever to reach 30 % of the pane.
-    const TOPS: [f32; 8] = [0., 420., 700., 1000., 1300., 1600., 1900., 2100.];
+    /// A 600 px pane over the mockup's seven cards; the About card remains last.
+    const TOPS: [f32; 7] = [0., 420., 700., 1000., 1300., 1600., 1900.];
     const HEIGHT: f32 = 600.;
     const MAX: f32 = 2300. - HEIGHT;
 
