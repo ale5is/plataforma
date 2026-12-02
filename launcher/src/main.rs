@@ -1930,48 +1930,24 @@ impl Launcher {
             }
             return;
         }
-        let tx = self.tx.clone();
-        std::thread::spawn(move || {
-            let _ = tx.send(Msg::PavoBaseReleases(path, backend::releases()));
-        });
+        // Never fetch or install a game release from ger daroot/Horizon-Offline-Launcher as a
+        // hidden dependency. PavoHorizon client updates require an existing or explicitly imported
+        // game base; a missing base is reported rather than silently downloaded.
+        self.pavo_fail(
+            Some(path),
+            "No compatible game version is installed. Import a game build first; PavoHorizon will not install versions from Horizon Offline Launcher releases.".into(),
+        );
     }
 
     fn install_pavo_base(
         &mut self,
         path: std::path::PathBuf,
-        releases: Result<Vec<Release>, String>,
+        _releases: Result<Vec<Release>, String>,
     ) {
-        if self.installing.is_some() || self.preparing {
-            self.pavo_fail(
-                Some(path),
-                "Wait for the current installation or preparation to finish, then try again."
-                    .into(),
-            );
-            return;
-        }
-        let releases = match releases {
-            Ok(releases) => releases,
-            Err(error) => {
-                self.pavo_fail(Some(path), error);
-                return;
-            }
-        };
-        // PavoHorizon may only bootstrap from a published stable game release.
-        // Never silently substitute an upstream Nightly when no stable base is available.
-        let Some(release) = releases.into_iter().find(|release| {
-            release.asset.is_some()
-                && release.nightly.is_none()
-                && !release.prerelease
-                && backend::is_game_tag(&release.tag)
-        }) else {
-            self.pavo_fail(
-                Some(path),
-                "No published stable game release is available as a PavoHorizon base for this computer. Nightly builds are not installed automatically.".into(),
-            );
-            return;
-        };
-        self.pavo_after_install = Some(path);
-        self.install(&release);
+        self.pavo_fail(
+            Some(path),
+            "Automatic game-version installation is disabled. Import a game build first.".into(),
+        );
     }
 
     fn start_pavo_import(
