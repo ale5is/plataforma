@@ -1898,8 +1898,7 @@ impl Launcher {
             .iter()
             .filter(|tag| build_import::is_pavo(tag))
             .filter_map(|tag| build_import::pavo_base(tag))
-            .find(|base| stable(base) && installed.contains(base))
-            .cloned();
+            .find(|base| stable(base) && installed.contains(base));
         let base = selected_stable
             .clone()
             .or(existing_stable_base)
