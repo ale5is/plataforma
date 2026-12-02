@@ -1229,6 +1229,22 @@ fn unpack(archive: &Path, url: &str, to: &Path) -> Result<(), String> {
 /// Downloads one release, checks it against its signed checksums and unpacks it; `progress` gets
 /// the fraction done.
 pub fn install(release: &Release, progress: impl Fn(f32)) -> Result<(), String> {
+    // PavoHorizon must never bootstrap or update its game from the upstream launcher releases.
+    // Those builds are not PavoHorizon game releases; only explicitly imported local builds may
+    // use an already-installed game directory as their base.
+    let source = release
+        .asset
+        .as_ref()
+        .map(|(url, _)| url.as_str())
+        .unwrap_or_default();
+    if source.starts_with(
+        "https://github.com/gerdaroot/Horizon-Offline-Launcher/releases/download/",
+    ) {
+        return Err(
+            "Installing game versions from Horizon Offline Launcher releases is disabled. Import a game build or use an already installed game version instead."
+                .into(),
+        );
+    }
     let tag = release.tag.as_str();
     let settings = Settings::load();
     let assets = game_assets_for(
