@@ -43,7 +43,8 @@ jobs:
             exit 0
           fi
 
-          if [[ "${GITHUB_EVENT_NAME}" == "pull_request" && "${{ github.event.action }}" != "synchronize" ]]; then
+          if [[ "${GITHUB_EVENT_NAME}" == "pull_request" ]]; then
+            # The PR path filter already checks the full PR diff, not just its last commit.
             echo "launcher=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
