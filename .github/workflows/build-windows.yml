@@ -9,6 +9,7 @@ on:
       - "packaging/windows/**"
       - "crates/horizon-prepare/**"
       - "crates/horizon-core/**"
+      - "crates/horizon-release-sign/**"
       - ".github/workflows/build-windows.yml"
 
 permissions:
