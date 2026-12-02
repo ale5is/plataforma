@@ -1881,46 +1881,35 @@ impl Launcher {
             return;
         }
         let installed = backend::installed();
-        let official = |tag: &str| {
-            backend::is_game_tag(tag) || horizon_launcher::nightly::date_of(tag).is_some()
-        };
-        let selected = self
+        // Updating PavoHorizon must use stable game resources, not whichever Nightly happens
+        // to sort first in the shared versions directory. Keep the current Pavo base only when
+        // it is a still-installed stable release; otherwise honor the user's stable selection,
+        // then another installed stable release. If none exists, install the newest stable base
+        // through install_pavo_base below.
+        let stable = |tag: &str| backend::is_game_tag(tag);
+        let selected_stable = self
             .settings
             .selected
-            .clone()
-            .filter(|tag| {
-                installed.contains(tag) && (official(tag) || build_import::is_imported(tag))
-            });
-        let base = installed
+            .as_deref()
+            .filter(|tag| installed.iter().any(|installed| installed == *tag))
+            .filter(|tag| stable(tag))
+            .map(str::to_owned);
+        let existing_stable_base = installed
             .iter()
-            .find(|tag| build_import::is_pavo(tag))
-            .cloned()
+            .filter(|tag| build_import::is_pavo(tag))
+            .filter_map(|tag| build_import::pavo_base(tag))
+            .find(|base| stable(base) && installed.contains(base))
+            .cloned();
+        let base = existing_stable_base
+            .or(selected_stable.clone())
             .or_else(|| {
                 installed
                     .iter()
-                    .find(|tag| horizon_launcher::nightly::date_of(tag).is_some())
+                    .find(|tag| stable(tag) && backend::is_prepared(tag))
                     .cloned()
             })
-            .or_else(|| {
-                selected
-                    .as_ref()
-                    .filter(|tag| official(tag) && backend::is_prepared(tag))
-                    .cloned()
-            })
-            .or_else(|| {
-                installed
-                    .iter()
-                    .find(|tag| official(tag) && backend::is_prepared(tag))
-                    .cloned()
-            })
-            .or_else(|| {
-                installed
-                    .iter()
-                    .find(|tag| build_import::is_imported(tag) && backend::is_prepared(tag))
-                    .cloned()
-            })
-            .or_else(|| selected.filter(|tag| official(tag)))
-            .or_else(|| installed.iter().find(|tag| official(tag)).cloned());
+            .or(selected_stable)
+            .or_else(|| installed.iter().find(|tag| stable(tag)).cloned());
         if let Some(base) = base {
             if backend::is_prepared(&base) {
                 self.start_pavo_import(path, base, cx);
