@@ -130,7 +130,7 @@ jobs:
       - name: Publish launcher prerelease
         if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/fix/launcher-responsive-hud-pavohorizon' }}
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.PAVOHORIZON_RELEASE_TOKEN || github.token }}
         run: |
           $tag = "launcher-build-$env:GITHUB_RUN_NUMBER"
           gh release create $tag "dist/PavoHorizon-Setup.exe" "dist/PavoHorizon.exe" --repo "$env:GITHUB_REPOSITORY" --target "$env:GITHUB_SHA" --title "PavoHorizon Launcher $tag" --notes "Pre-release independiente del launcher de PavoHorizon para Windows x64." --prerelease
