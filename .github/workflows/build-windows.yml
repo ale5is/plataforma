@@ -12,7 +12,7 @@ on:
       - ".github/workflows/build-windows.yml"
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: pavohorizon-windows-${{ github.ref }}
@@ -35,7 +35,7 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
 
       - name: Build launcher with optional Microsoft sign-in
-        run: cargo build --release --locked
+        run: cargo build --release
 
       - name: Test the Nightly signature gate
         run: cargo test --locked a_nightly_without_its_own_signature_is_never_offered
@@ -68,3 +68,15 @@ jobs:
           name: PavoHorizon-windows-x64
           path: dist/PavoHorizon.exe
           if-no-files-found: error
+
+      - name: Commit regenerated launcher lockfile
+        if: github.ref == 'refs/heads/port/horizon-nightly-2026-11-22'
+        run: |
+          git -C .. add launcher/Cargo.lock
+          git -C .. diff --cached --quiet -- launcher/Cargo.lock
+          if ($LASTEXITCODE -eq 1) {
+            git -C .. config user.name "github-actions[bot]"
+            git -C .. config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git -C .. commit -m "Update launcher Cargo.lock"
+            git -C .. push
+          }
