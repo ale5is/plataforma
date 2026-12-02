@@ -49,7 +49,7 @@ jobs:
           fi
 
           files="$(git diff --name-only HEAD^ HEAD)"
-          if printf '%s\n' "$files" | grep -Eq '^(launcher/|packaging/windows/|\\.github/workflows/build-windows\\.yml$)'; then
+          if printf '%s\n' "$files" | grep -Eq '^(launcher/|packaging/windows/|[.]github/workflows/build-windows[.]yml$)'; then
             echo "launcher=true" >> "$GITHUB_OUTPUT"
           else
             echo "launcher=false" >> "$GITHUB_OUTPUT"
