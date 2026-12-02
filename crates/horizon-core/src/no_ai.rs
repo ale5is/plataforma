@@ -23,7 +23,7 @@ pub fn parse(text: &str) -> bool {
 
 /// Whether No AI is on for the game whose home is `home`.
 pub fn is_on(home: &Path) -> bool {
-    fs::read_to_string(home.join(FILE)).is_ok_and(|text| parse(&text))
+    fs::read_to_string(home.join(FILE)).map_or(true, |text| parse(&text))
 }
 
 /// `text` with its `noAi` line set to `on`, every other line kept as it was.
@@ -38,17 +38,12 @@ pub fn with(text: &str, on: bool) -> String {
 }
 
 /// Turns No AI on or off for the game in `home`, keeping the file's other settings. Turning it
-/// off where there is no file writes nothing (off is the default).
+/// missing files default to on, so either choice is written explicitly.
 pub fn set(home: &Path, on: bool) -> io::Result<()> {
     let path = home.join(FILE);
     let text = match fs::read_to_string(&path) {
         Ok(text) => text,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => {
-            if !on {
-                return Ok(());
-            }
-            String::new()
-        }
+        Err(e) if e.kind() == io::ErrorKind::NotFound => String::new(),
         Err(e) => return Err(e),
     };
     fs::create_dir_all(home)?;
@@ -80,8 +75,10 @@ mod tests {
     fn set_writes_only_when_needed() {
         let home = std::env::temp_dir().join(format!("horizon-no-ai-{}", std::process::id()));
         let _ = fs::remove_dir_all(&home);
+        assert!(is_on(&home), "a missing setting disables AI by default");
+        assert_eq!(check(&home), Err(REFUSAL));
         set(&home, false).unwrap();
-        assert!(!home.join(FILE).exists(), "off needs no file");
+        assert!(home.join(FILE).exists(), "the explicit opt-out must persist");
         assert!(check(&home).is_ok());
         set(&home, true).unwrap();
         assert!(is_on(&home));
