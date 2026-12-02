@@ -8,6 +8,7 @@ on:
     paths:
       - "launcher/**"
       - "packaging/windows/**"
+      - ".github/workflows/build-windows.yml"
   push:
     branches: [main, port/horizon-nightly-2026-11-22, fix/resource-pack-textures, fix/launcher-responsive-hud-pavohorizon]
     paths:
@@ -53,7 +54,7 @@ jobs:
           fi
 
           files="$(git diff --name-only HEAD^ HEAD)"
-          if printf '%s\n' "$files" | grep -Eq '^(launcher/|packaging/windows/|crates/horizon-prepare/|crates/horizon-core/|crates/horizon-client/src/game/pad/|crates/horizon-client-render/src/controller_ui\.rs$|crates/horizon-client/assets/horizon/lang/es_es\.json$)'; then
+          if printf '%s\n' "$files" | grep -Eq '^(launcher/|packaging/windows/|crates/horizon-prepare/|crates/horizon-core/|crates/horizon-client/src/game/pad/|crates/horizon-client-render/src/controller_ui\.rs$|crates/horizon-client/assets/horizon/lang/es_es\.json$|\.github/workflows/build-windows\.yml$)'; then
             echo "launcher=true" >> "$GITHUB_OUTPUT"
           else
             echo "launcher=false" >> "$GITHUB_OUTPUT"
