@@ -5334,8 +5334,6 @@ impl Render for Launcher {
         if let Some(palette) = self.palette_overlay(window, cx) {
             root = root.child(palette);
         }
-        if self.asking_consent() {
-        }
         if self.asking_owner() {
             root = root.child(self.owner_screen(cx));
         }
