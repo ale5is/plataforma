@@ -9,6 +9,10 @@ on:
       - "crates/horizon-client/src/**"
       - "crates/horizon-client-input/**"
       - "crates/horizon-client/assets/horizon/lang/**"
+      - "crates/horizon-client-core/**"
+      - "crates/horizon-client-lib/**"
+      - "crates/horizon-world/**"
+      - "crates/horizon-protocol/**"
       - "crates/horizon-shaders/**"
       - "crates/horizon-shader-api/**"
       - "Cargo.toml"
@@ -31,7 +35,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: pavohorizon-client-ui-${{ github.ref }}
+  group: pavohorizon-client-ui-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: true
 
 jobs:
@@ -49,16 +53,9 @@ jobs:
         id: filter
         shell: bash
         run: |
-          if [[ "${GITHUB_EVENT_NAME}" == "pull_request" && "${{ github.event.action }}" == "synchronize" ]]; then
-            files="$(git diff --name-only HEAD^ HEAD)"
-            if printf '%s\n' "$files" | grep -Eq '^(crates/horizon-client-render/|crates/horizon-client/src/|crates/horizon-client-input/|crates/horizon-client/assets/horizon/lang/|crates/horizon-shaders/|crates/horizon-shader-api/|Cargo.toml$|Cargo.lock$|\.github/workflows/check-client-ui\.yml$)'; then
-              echo "client=true" >> "$GITHUB_OUTPUT"
-            else
-              echo "client=false" >> "$GITHUB_OUTPUT"
-            fi
-          else
-            echo "client=true" >> "$GITHUB_OUTPUT"
-          fi
+          # The pull_request path filter evaluates the full PR diff; keep client checks
+          # enabled even when the newest commit itself only touches launcher files.
+          echo "client=true" >> "$GITHUB_OUTPUT"
 
   client-ui:
     needs: detect-latest-change
