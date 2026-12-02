@@ -1226,6 +1226,13 @@ fn unpack(archive: &Path, url: &str, to: &Path) -> Result<(), String> {
     }
 }
 
+/// Whether an asset belongs to the upstream launcher's game-release downloads.
+pub(crate) fn is_upstream_game_release_url(url: &str) -> bool {
+    url.starts_with(
+        "https://github.com/gerdaroot/Horizon-Offline-Launcher/releases/download/",
+    )
+}
+
 /// Downloads one release, checks it against its signed checksums and unpacks it; `progress` gets
 /// the fraction done.
 pub fn install(release: &Release, progress: impl Fn(f32)) -> Result<(), String> {
@@ -1237,9 +1244,7 @@ pub fn install(release: &Release, progress: impl Fn(f32)) -> Result<(), String> 
         .as_ref()
         .map(|(url, _)| url.as_str())
         .unwrap_or_default();
-    if source.starts_with(
-        "https://github.com/gerdaroot/Horizon-Offline-Launcher/releases/download/",
-    ) {
+    if is_upstream_game_release_url(source) {
         return Err(
             "Installing game versions from Horizon Offline Launcher releases is disabled. Import a game build or use an already installed game version instead."
                 .into(),
