@@ -875,7 +875,9 @@ fn newest_launcher_tags(refs: &serde_json::Value) -> Vec<String> {
 
 /// The newest Horizon release that has a build for this platform.
 pub fn latest(releases: &[Release]) -> Option<&Release> {
-    releases.iter().find(|r| r.asset.is_some())
+    // First-install bootstrap must never pick an unsigned Nightly or an older hand-installed
+    // prerelease. The current signed Nightly and stable releases have prerelease == false.
+    releases.iter().find(|r| r.asset.is_some() && !r.prerelease)
 }
 
 /// The releases a launcher installs by itself: every one that is published as a release, so
@@ -4648,6 +4650,39 @@ mod tests {
     use super::*;
     use std::cmp::Ordering::*;
     use std::ffi::OsStr;
+
+    #[test]
+    fn latest_base_release_skips_unsigned_or_historical_prereleases() {
+        let release = |tag: &str, prerelease: bool| Release {
+            tag: tag.into(),
+            name: tag.into(),
+            body: String::new(),
+            date: String::new(),
+            time: String::new(),
+            asset: Some((format!("https://example.test/{tag}.zip"), 1)),
+            prerelease,
+            nightly: None,
+        };
+        let releases = [
+            release("nightly-2026-12-01-abcdef0", true),
+            release("nightly", false),
+            release("v2026.11.01", false),
+        ];
+        assert_eq!(latest(&releases).map(|r| r.tag.as_str()), Some("nightly"));
+    }
+
+    #[test]
+    fn pavo_game_base_urls_are_confined_to_our_repository() {
+        assert!(is_pavo_game_release_url(
+            "https://github.com/ale5is/plataforma/releases/download/nightly/horizon-windows-x64.zip"
+        ));
+        assert!(!is_pavo_game_release_url(
+            "https://github.com/gerdaroot/Horizon-Offline-Launcher/releases/download/nightly/horizon-windows-x64.zip"
+        ));
+        assert!(is_upstream_release_url(
+            "https://github.com/gerdaroot/Horizon-Offline-Launcher/releases/download/nightly/horizon-windows-x64.zip"
+        ));
+    }
 
     fn pe_architecture(bytes: &[u8]) -> Option<GameArchitecture> {
         if bytes.get(..2)? != b"MZ" {
