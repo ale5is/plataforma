@@ -143,9 +143,24 @@ pub fn is_pavo(version: &str) -> bool {
     backend::version_dir(version).join(PAVO_RECORD).is_file()
 }
 
-/// The installed PavoHorizon version's visible name.
+/// The visible name of a PavoHorizon client or a manually imported build.
 pub fn label(version: &str) -> Option<String> {
-    is_pavo(version).then(|| "PavoHorizon 1.0".to_string())
+    if is_pavo(version) {
+        return Some("PavoHorizon 1.0".to_string());
+    }
+    let date = version.strip_prefix(PREFIX)?.get(..10)?;
+    if date.len() == 10
+        && date.as_bytes()[4] == b'-'
+        && date.as_bytes()[7] == b'-'
+        && date
+            .bytes()
+            .enumerate()
+            .all(|(i, byte)| i == 4 || i == 7 || byte.is_ascii_digit())
+    {
+        Some(trf("Imported · {date}", &[("date", date)]))
+    } else {
+        None
+    }
 }
 
 /// The upstream release identifier recorded in an installed PavoHorizon folder.
