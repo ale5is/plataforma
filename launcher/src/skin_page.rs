@@ -90,7 +90,7 @@ impl Launcher {
             if let Some(panel) = &mut self.skin {
                 panel.note = Some(Err(tr(
                     "Ely.by skin lookup requires a valid Minecraft player name (1–16 letters, numbers or underscores).",
-                )));
+                ).to_string()));
             }
             return;
         }
@@ -102,7 +102,7 @@ impl Launcher {
             return;
         }
         if let Some(panel) = &mut self.skin {
-            panel.note = Some(Ok(tr("Getting skin from Ely.by…")));
+            panel.note = Some(Ok(tr("Getting skin from Ely.by…").to_string()));
         }
         let tx = self.tx.clone();
         std::thread::spawn(move || {
