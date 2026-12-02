@@ -1,3 +1,14 @@
+#[test]
+fn upstream_launcher_game_release_assets_are_never_installable() {
+    assert!(is_upstream_game_release_url(
+        "https://github.com/gerdaroot/Horizon-Offline-Launcher/releases/download/v0.2.97/game.zip"
+    ));
+    assert!(!is_upstream_game_release_url(
+        "https://github.com/ale5is/plataforma/releases/download/build-42/PavoHorizon-client-windows-x64.zip"
+    ));
+    assert!(!is_upstream_game_release_url("https://example.test/game.zip"));
+}
+
 use super::*;
 use std::cell::RefCell;
 use std::hint::black_box;
