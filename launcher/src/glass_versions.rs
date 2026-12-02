@@ -138,11 +138,10 @@ impl Launcher {
                 cx,
             ))
             .children(self.glass_local_builds(
-                "Imported builds",
-                build_import::is_imported,
+                "Imported versions",
+                build_import::is_visible_imported_version,
                 Some(tr(
-                    "Unsigned: you picked these programs yourself, and Horizon can't \
-                    check where they came from. Updates never replace them.",
+                    "Includes manually imported builds and game versions installed from external release catalogs. Select a version to use it, or remove it here.",
                 )),
                 on_disk,
                 cx,
