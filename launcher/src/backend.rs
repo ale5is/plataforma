@@ -12,6 +12,8 @@ use std::sync::{Arc, Mutex};
 /// Game and launcher releases come from this fork (signed with its own key, release-keys.txt),
 /// never from upstream's `horizon-rust/horizon`: those would bring the account gate back.
 pub const REPO: &str = "gerdaroot/Horizon-Offline-Launcher";
+/// PavoHorizon-owned mirror of signed game archives used only for the first-install base.
+pub const PAVO_GAME_REPO: &str = "ale5is/plataforma";
 /// Horizon's own repository: native mods' sources and commits this fork doesn't have come from it.
 pub const UPSTREAM_REPO: &str = "horizon-rust/horizon";
 pub const README_URL: &str =
@@ -688,6 +690,14 @@ fn release_list() -> Result<serde_json::Value, String> {
     ))
 }
 
+/// Signed game releases mirrored into PavoHorizon's own repository. The launcher never downloads
+/// its first-install game base directly from the upstream repository.
+fn pavo_game_release_list() -> Result<serde_json::Value, String> {
+    crate::github::json(&format!(
+        "https://api.github.com/repos/{PAVO_GAME_REPO}/releases?per_page=100"
+    ))
+}
+
 /// The releases in `list` whose tag passes `keep`, newest first, with the asset named `asset`.
 pub(crate) fn parse_releases(
     list: &serde_json::Value,
@@ -740,7 +750,7 @@ fn is_launcher_tag(tag: &str) -> bool {
 /// 2026-10-28, docs/release-flow.md), the last week's Nightlies, then the releases from before.
 /// Drafts never reach the anonymous API, and launcher releases are left out.
 pub fn releases() -> Result<Vec<Release>, String> {
-    Ok(game_releases(&release_list()?))
+    Ok(game_releases(&pavo_game_release_list()?))
 }
 
 /// The game's builds in `list`, newest first. A Nightly is listed under the version it installs as
@@ -1233,6 +1243,13 @@ pub(crate) fn is_upstream_release_url(url: &str) -> bool {
     )
 }
 
+/// Whether an asset is hosted by PavoHorizon's own signed game-release mirror.
+pub(crate) fn is_pavo_game_release_url(url: &str) -> bool {
+    url.starts_with(&format!(
+        "https://github.com/{PAVO_GAME_REPO}/releases/download/"
+    ))
+}
+
 /// Downloads one release, checks it against its signed checksums and unpacks it; `progress` gets
 /// the fraction done.
 pub fn install(release: &Release, progress: impl Fn(f32)) -> Result<(), String> {
@@ -1263,8 +1280,8 @@ fn install_with_source(
                 .into(),
         );
     }
-    if allow_upstream_base && !is_upstream_release_url(source) {
-        return Err("The PavoHorizon base must come from the official Horizon game release source.".into());
+    if allow_upstream_base && !is_pavo_game_release_url(source) {
+        return Err("The PavoHorizon base must come from a signed game release mirrored in ale5is/plataforma.".into());
     }
     let tag = release.tag.as_str();
     let settings = Settings::load();
@@ -1298,7 +1315,8 @@ fn install_with_source(
                         &[("title", &format!("{:?}", release.name))],
                     )
                 })?;
-            crate::signed::nightly_digest(
+            crate::signed::nightly_digest_from_repo(
+                if allow_upstream_base { PAVO_GAME_REPO } else { REPO },
                 github_tag,
                 &version,
                 asset,
@@ -1306,7 +1324,19 @@ fn install_with_source(
                 fetch_small,
             )?
         }
-        None if is_game_tag(tag) => signed_digest(tag, asset)?,
+        None if is_game_tag(tag) => {
+            if allow_upstream_base {
+                crate::signed::digest_from_repo(
+                    PAVO_GAME_REPO,
+                    tag,
+                    asset,
+                    &horizon_release_sign::trusted_keys(),
+                    fetch_small,
+                )?
+            } else {
+                signed_digest(tag, asset)?
+            }
+        },
         None => return Err(format!("{tag} is not a Horizon release.")),
     };
     install_as(
