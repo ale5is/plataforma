@@ -53,7 +53,7 @@ jobs:
           fi
 
           files="$(git diff --name-only HEAD^ HEAD)"
-          if printf '%s\n' "$files" | grep -Eq '^(launcher/|packaging/windows/)'; then
+          if printf '%s\n' "$files" | grep -Eq '^(launcher/|packaging/windows/|crates/horizon-prepare/|crates/horizon-core/|crates/horizon-client/src/game/pad/|crates/horizon-client-render/src/controller_ui\.rs$|crates/horizon-client/assets/horizon/lang/es_es\.json$)'; then
             echo "launcher=true" >> "$GITHUB_OUTPUT"
           else
             echo "launcher=false" >> "$GITHUB_OUTPUT"
