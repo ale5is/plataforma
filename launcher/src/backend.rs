@@ -3342,7 +3342,7 @@ pub fn releases_and_updates(
         }
     };
     let releases = game_releases(&game_list);
-    on_releases(releases.map_err(|error| error));
+    on_releases(Ok(releases));
     // These mirrored game archives are a private dependency of PavoHorizon, not a public game
     // update channel. Do not offer or auto-install them as separate Horizon versions.
     // A temporary outage of the upstream launcher-update feed must not block the Pavo base.
