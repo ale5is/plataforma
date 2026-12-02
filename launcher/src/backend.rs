@@ -1256,7 +1256,7 @@ pub fn install(release: &Release, progress: impl Fn(f32)) -> Result<(), String> 
     install_with_source(release, progress, false)
 }
 
-/// Installs the signed upstream game files required as PavoHorizon’s base on a clean setup.
+/// Installs the signed game files mirrored in PavoHorizon’s repository as the base on a clean setup.
 /// This is deliberately separate from the normal PavoHorizon version catalog: only the
 /// first-install bootstrap may call it, and the resulting game folder is then layered with
 /// the PavoHorizon client by build_import::import_pavo_remote.
@@ -1267,20 +1267,20 @@ pub fn install_pavo_base(release: &Release, progress: impl Fn(f32)) -> Result<()
 fn install_with_source(
     release: &Release,
     progress: impl Fn(f32),
-    allow_upstream_base: bool,
+    pavo_base: bool,
 ) -> Result<(), String> {
     let source = release
         .asset
         .as_ref()
         .map(|(url, _)| url.as_str())
         .unwrap_or_default();
-    if is_upstream_release_url(source) && !allow_upstream_base {
+    if is_upstream_release_url(source) && !pavo_base {
         return Err(
             "Installing game versions from Horizon Offline Launcher releases is disabled outside the PavoHorizon first-install bootstrap."
                 .into(),
         );
     }
-    if allow_upstream_base && !is_pavo_game_release_url(source) {
+    if pavo_base && !is_pavo_game_release_url(source) {
         return Err("The PavoHorizon base must come from a signed game release mirrored in ale5is/plataforma.".into());
     }
     let tag = release.tag.as_str();
@@ -1316,7 +1316,7 @@ fn install_with_source(
                     )
                 })?;
             crate::signed::nightly_digest_from_repo(
-                if allow_upstream_base { PAVO_GAME_REPO } else { REPO },
+                if pavo_base { PAVO_GAME_REPO } else { REPO },
                 github_tag,
                 &version,
                 asset,
@@ -1325,7 +1325,7 @@ fn install_with_source(
             )?
         }
         None if is_game_tag(tag) => {
-            if allow_upstream_base {
+            if pavo_base {
                 crate::signed::digest_from_repo(
                     PAVO_GAME_REPO,
                     tag,
