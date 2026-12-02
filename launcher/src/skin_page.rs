@@ -272,7 +272,7 @@ impl Launcher {
         }
         let ely_button = button(
             "skin-ely-by",
-            tr("Skin de Ely.by"),
+            tr("Ely.by skin"),
             Kind::Secondary,
             &t,
         )
