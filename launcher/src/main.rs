@@ -1957,10 +1957,17 @@ impl Launcher {
                 return;
             }
         };
-        let Some(release) = releases.into_iter().find(|release| release.asset.is_some()) else {
+        // PavoHorizon may only bootstrap from a published stable game release.
+        // Never silently substitute an upstream Nightly when no stable base is available.
+        let Some(release) = releases.into_iter().find(|release| {
+            release.asset.is_some()
+                && release.nightly.is_none()
+                && !release.prerelease
+                && backend::is_game_tag(&release.tag)
+        }) else {
             self.pavo_fail(
                 Some(path),
-                "The base repository has no installable game version for this computer.".into(),
+                "No published stable game release is available as a PavoHorizon base for this computer. Nightly builds are not installed automatically.".into(),
             );
             return;
         };
