@@ -9,7 +9,6 @@
 use super::*;
 use crate::glass_ui::{self as ui, Tone};
 use horizon_theme::glass::{ink, radius};
-use gpui::ExternalPaths;
 
 /// A release's day as the mockup writes it ("Nov 1"), with its time in UTC when known.
 pub(super) fn published(date: &str, time: &str) -> String {
@@ -73,25 +72,63 @@ impl Launcher {
                 )
                 .mb_0(),
             );
-        // The space they take and Import a game build (not in the mockup): a quiet line above
-        // the list.
+        // Keep the reference launcher's single import action and its native/imported
+        // version groups. The picker runs the existing import pipeline; no second importer.
+        let import: AnyElement = if self.importing_build {
+            div()
+                .flex()
+                .items_center()
+                .gap(px(10.))
+                .w(px(180.))
+                .child(progress_bar(None, &t))
+                .child(ui::text(13., FontWeight::NORMAL, ink::QUIET).child(tr("Importing…")))
+                .into_any_element()
+        } else {
+            ui::quiet("import-build", tr("Import a game build…"), 36., &t)
+                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.import_build(cx)))
+                .into_any_element()
+        };
         let mut page = div()
             .flex()
             .flex_col()
             .child(head)
             .child(self.pavo_build_panel(cx))
-            .child(self.external_build_drop_target(cx))
             .child(
-                ui::text(13., FontWeight::NORMAL, ink::QUIET)
-                    .when(used > 0, |d| {
-                        d.child(trf(
-                            "Installed versions use {size}.",
-                            &[("size", &megabytes(used))],
-                        ))
-                    }),
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap(px(16.))
+                    .mb(px(10.))
+                    .child(
+                        ui::text(13., FontWeight::NORMAL, ink::QUIET)
+                            .when(used > 0, |d| {
+                                d.child(trf(
+                                    "Installed versions use {size}.",
+                                    &[("size", &megabytes(used))],
+                                ))
+                            }),
+                    )
+                    .child(import),
             );
         page = page
             .children(self.import_error.clone().map(|e| notice(e, &t).mb(px(10.))))
+            .children(self.glass_local_builds(
+                "Native mod builds",
+                native_mods::is_native,
+                None,
+                on_disk,
+                cx,
+            ))
+            .children(self.glass_local_builds(
+                "Imported builds",
+                build_import::is_imported,
+                Some(tr(
+                    "Unsigned: you picked these programs yourself, and Horizon can't check where they came from. Updates never replace them.",
+                )),
+                on_disk,
+                cx,
+            ))
             .children(self.glass_local_builds(
                 "PavoHorizon",
                 build_import::is_pavo,
@@ -100,43 +137,6 @@ impl Launcher {
                 cx,
             ));
         page
-    }
-
-    /// A visible target for importing a client executable or ZIP from outside the launcher.
-    /// The same import handler is also attached to the window root for drag-and-drop anywhere.
-    fn external_build_drop_target(&self, cx: &mut Context<Self>) -> Stateful<Div> {
-        let t = self.theme;
-        div()
-            .id("external-build-drop")
-            .w_full()
-            .p(px(16.))
-            .rounded(px(radius::PANEL))
-            .border_1()
-            .border_color(t.rule)
-            .bg(t.page)
-            .flex()
-            .items_center()
-            .gap(px(12.))
-            .child(blocks::icon("download", 20., t.accent))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex_col()
-                    .gap(px(3.))
-                    .child(
-                        ui::text(14., FontWeight::SEMIBOLD, ink::BODY)
-                            .child(tr("Import an external build")),
-                    )
-                    .child(
-                        ui::text(12., FontWeight::NORMAL, ink::QUIET)
-                            .child(tr("Drop a horizon-client.exe or a ZIP containing it here. The launcher will install it as a separate version using your prepared game files.")),
-                    ),
-            )
-            .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| {
-                this.import_dropped(paths.paths().to_vec(), cx);
-                cx.notify();
-            }))
     }
 
     /// One version's card: its name (Newest on the first, In use on the one in use), `line`
