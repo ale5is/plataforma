@@ -1236,19 +1236,35 @@ pub(crate) fn is_upstream_release_url(url: &str) -> bool {
 /// Downloads one release, checks it against its signed checksums and unpacks it; `progress` gets
 /// the fraction done.
 pub fn install(release: &Release, progress: impl Fn(f32)) -> Result<(), String> {
-    // PavoHorizon must never bootstrap or update its game from the upstream launcher releases.
-    // Those builds are not PavoHorizon game releases; only explicitly imported local builds may
-    // use an already-installed game directory as their base.
+    install_with_source(release, progress, false)
+}
+
+/// Installs the signed upstream game files required as PavoHorizon’s base on a clean setup.
+/// This is deliberately separate from the normal PavoHorizon version catalog: only the
+/// first-install bootstrap may call it, and the resulting game folder is then layered with
+/// the PavoHorizon client by build_import::import_pavo_remote.
+pub fn install_pavo_base(release: &Release, progress: impl Fn(f32)) -> Result<(), String> {
+    install_with_source(release, progress, true)
+}
+
+fn install_with_source(
+    release: &Release,
+    progress: impl Fn(f32),
+    allow_upstream_base: bool,
+) -> Result<(), String> {
     let source = release
         .asset
         .as_ref()
         .map(|(url, _)| url.as_str())
         .unwrap_or_default();
-    if is_upstream_release_url(source) {
+    if is_upstream_release_url(source) && !allow_upstream_base {
         return Err(
-            "Installing game versions from Horizon Offline Launcher releases is disabled. Import a game build or use an already installed game version instead."
+            "Installing game versions from Horizon Offline Launcher releases is disabled outside the PavoHorizon first-install bootstrap."
                 .into(),
         );
+    }
+    if allow_upstream_base && !is_upstream_release_url(source) {
+        return Err("The PavoHorizon base must come from the official Horizon game release source.".into());
     }
     let tag = release.tag.as_str();
     let settings = Settings::load();
