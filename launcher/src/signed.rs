@@ -114,6 +114,38 @@ mod tests {
     }
 
     #[test]
+    fn mirrored_game_release_signature_is_verified_at_our_repository() {
+        const TAG: &str = "v2099.01.01";
+        const REPO: &str = "ale5is/plataforma";
+        let (key, _) = SigningKey::generate().unwrap();
+        let sums = sums_file(&[("horizon-windows-x64.zip".into(), sha256_hex(b"game"))]);
+        let signature = key.sign(TAG, sums.as_bytes());
+        let fetch = |url: &str| -> Result<Option<Vec<u8>>, String> {
+            assert!(url.starts_with(&format!(
+                "https://github.com/{REPO}/releases/download/{TAG}/"
+            )));
+            Ok(Some(
+                if url.ends_with(SIGNATURE) {
+                    signature.clone()
+                } else {
+                    sums.clone()
+                }
+                .into_bytes(),
+            ))
+        };
+        assert_eq!(
+            digest_from_repo(
+                REPO,
+                TAG,
+                "horizon-windows-x64.zip",
+                &[key.public()],
+                fetch,
+            ),
+            Ok(sha256_hex(b"game"))
+        );
+    }
+
+    #[test]
     fn only_archives_signed_by_a_built_in_key_install() {
         let (key, _) = SigningKey::generate().unwrap();
         let sums = sums_file(&[("horizon.zip".into(), sha256_hex(b"game"))]);
