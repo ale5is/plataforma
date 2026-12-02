@@ -4,8 +4,7 @@
 //! `SettingRow`s ([`glass_ui::flat_rows`]).
 //!
 //! Not in the mockup, kept in its patterns: the appearance, the Home background, the logs folder
-//! and the applications menu (rows under About's tiles), the AI clients, data collection (its own
-//! entry in the list) and the hidden developer options. The mockup's Native mods switch is the
+//! and the applications menu (rows under About's tiles), the AI clients and hidden developer options. The mockup's Native mods switch is the
 //! native mods' build profile here: they are always on.
 
 use super::*;
