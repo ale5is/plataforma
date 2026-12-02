@@ -127,6 +127,17 @@ pub fn is_imported(version: &str) -> bool {
 
 const PAVO_RECORD: &str = "pavohorizon.json";
 
+/// Whether an installed game version belongs in the user's Imported versions list.
+/// This includes explicit program imports and ordinary game releases installed from an external
+/// catalog (including legacy Horizon Offline Launcher releases). PavoHorizon and native mod
+/// builds have their own sections.
+pub fn is_visible_imported_version(version: &str) -> bool {
+    is_imported(version)
+        || (backend::is_game_tag(version)
+            && !is_pavo(version)
+            && !native_mods::is_native(version))
+}
+
 /// Whether this installed game folder has the PavoHorizon client replacing its original program.
 pub fn is_pavo(version: &str) -> bool {
     backend::version_dir(version).join(PAVO_RECORD).is_file()
