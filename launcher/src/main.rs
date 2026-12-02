@@ -1884,8 +1884,7 @@ impl Launcher {
         // Updating PavoHorizon must use stable game resources, not whichever Nightly happens
         // to sort first in the shared versions directory. Keep the current Pavo base only when
         // it is a still-installed stable release; otherwise honor the user's stable selection,
-        // then another installed stable release. If none exists, install the newest stable base
-        // through install_pavo_base below.
+        // then another installed stable release. If none exists, stop and ask the player to import a game build.
         let stable = |tag: &str| backend::is_game_tag(tag);
         let selected_stable = self
             .settings
