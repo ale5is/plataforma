@@ -116,7 +116,7 @@ jobs:
       - name: Publish successful main build to GitHub Releases
         if: ${{ github.ref == 'refs/heads/main' && github.event_name == 'push' }}
         env:
-          GH_TOKEN: ${{ secrets.PAVOHORIZON_RELEASE_TOKEN || github.token }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           tag="build-${GITHUB_RUN_NUMBER}"
@@ -143,7 +143,7 @@ jobs:
 
       - name: Publish launcher-installable prerelease
         env:
-          GH_TOKEN: ${{ secrets.PAVOHORIZON_RELEASE_TOKEN || github.token }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           tag="build-${GITHUB_RUN_NUMBER}"
