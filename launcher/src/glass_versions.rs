@@ -156,7 +156,7 @@ impl Launcher {
             ));
         // Default installation is intentionally limited to the PavoHorizon release panel.
         // Upstream game releases (including Nightly) are only internal base resources or explicit imports.
-        page)
+        page
     }
 
     /// One version's card: its name (Newest on the first, In use on the one in use), `line`
