@@ -5351,8 +5351,7 @@ impl Launcher {
             ));
         page
     }
-
-
+}
 
 /// A thin bar. A known fraction eases from its previous value; an unknown one shuttles slowly.
 /// Progress: a plate-coloured track filling with the accent; work of unknown length shuttles.
