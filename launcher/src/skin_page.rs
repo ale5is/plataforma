@@ -88,7 +88,7 @@ impl Launcher {
             || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
         {
             if let Some(panel) = &mut self.skin {
-                panel.note = Some(Err("Ely.by skin lookup requires a valid Minecraft player name (1–16 letters, numbers or underscores).".into()));
+                panel.note = Some(Err(tr("Ely.by skin lookup requires a valid Minecraft player name (1–16 letters, numbers or underscores).")));
             }
             return;
         }
@@ -100,7 +100,7 @@ impl Launcher {
             return;
         }
         if let Some(panel) = &mut self.skin {
-            panel.note = Some(Ok("Getting skin from Ely.by…".into()));
+            panel.note = Some(Ok(tr("Getting skin from Ely.by…")));
         }
         let tx = self.tx.clone();
         std::thread::spawn(move || {
@@ -132,7 +132,9 @@ impl Launcher {
         });
         if let Some(panel) = &mut self.skin {
             panel.seen = None;
-            panel.note = Some(done.map(|()| trf("{name}'s skin was downloaded from Ely.by.", &[("name", name)])));
+            panel.note = Some(done
+                .map(|()| trf("{name}'s skin was downloaded from Ely.by.", &[("name", name)]))
+                .map_err(|error| trf("Could not import skin from Ely.by: {error}", &[("error", &error)])));
         }
     }
 
@@ -223,7 +225,7 @@ impl Launcher {
             .items_center()
             .justify_between()
             .gap(px(12.))
-            .child(text(theme::UI).text_color(t.ink).child("Slim arms"))
+            .child(text(theme::UI).text_color(t.ink).child(tr("Slim arms")))
             .child(
                 switch("skin-model-slim", look.model == Model::Slim, &t).on_click(
                     move |_, _, cx| {
@@ -261,16 +263,16 @@ impl Launcher {
         };
         let mut skin_buttons = div().flex().flex_wrap().gap(px(6.)).child(pick(
             "skin-choose",
-            "Choose a skin…",
+            tr("Choose a skin…"),
             false,
             cx,
         ));
         if look.skin {
-            skin_buttons = skin_buttons.child(drop("skin-remove", "Default skin", false, cx));
+            skin_buttons = skin_buttons.child(drop("skin-remove", tr("Default skin"), false, cx));
         }
         let ely_button = button(
             "skin-ely-by",
-            "Get skin from Ely.by",
+            tr("Skin de Ely.by"),
             Kind::Secondary,
             &t,
         )
@@ -278,14 +280,15 @@ impl Launcher {
             this.fetch_ely_skin();
             cx.notify();
         }));
+        let ely_buttons = div().flex().flex_wrap().gap(px(6.)).child(ely_button);
         let mut cape_buttons = div().flex().flex_wrap().gap(px(6.)).child(pick(
             "cape-choose",
-            "Choose a cape…",
+            tr("Choose a cape…"),
             true,
             cx,
         ));
         if look.cape {
-            cape_buttons = cape_buttons.child(drop("cape-remove", "No cape", true, cx));
+            cape_buttons = cape_buttons.child(drop("cape-remove", tr("No cape"), true, cx));
         }
         let note = self.skin.as_ref().and_then(|p| p.note.clone());
         Some(
@@ -315,7 +318,7 @@ impl Launcher {
                                         .text_color(t.muted),
                                 )
                                 .child(skin_buttons)
-                                .child(ely_button)
+                                .child(ely_buttons)
                                 .child(model)
                                 .child(cape_buttons)
                                 .children(note.map(|n| match n {
