@@ -3215,11 +3215,19 @@ pub struct Updates {
 /// no installed version is newer. Two Nightlies of one day compare equal: the one on GitHub is
 /// the update.
 pub fn horizon_update(releases: &[Release], installed: &[String]) -> Option<Release> {
-    let newest = latest(releases)?;
+    // Nightly remains available to explicit import workflows, never as the launcher's
+    // default update channel. Only published stable game releases may be offered automatically.
+    let newest = releases.iter().find(|release| {
+        release.asset.is_some()
+            && release.nightly.is_none()
+            && !release.prerelease
+            && is_game_tag(&release.tag)
+    })?;
     let newer = !installed.contains(&newest.tag)
         && installed
             .iter()
-            .all(|t| compare_versions(&newest.tag, t).is_ge());
+            .filter(|tag| is_game_tag(tag))
+            .all(|tag| compare_versions(&newest.tag, tag).is_ge());
     newer.then(|| newest.clone())
 }
 
@@ -3317,8 +3325,13 @@ pub fn install_tag(tag: &str, as_update: bool, progress: impl Fn(f32)) -> Result
     let release = if tag == "latest" {
         releases
             .iter()
-            .find(|r| r.asset.is_some() && !r.prerelease)
-            .ok_or("No release has a build for this platform yet.")?
+            .find(|r| {
+                r.asset.is_some()
+                    && !r.prerelease
+                    && r.nightly.is_none()
+                    && is_game_tag(&r.tag)
+            })
+            .ok_or("No published stable game release has a build for this platform yet.")?
     } else {
         releases
             .iter()
@@ -6012,10 +6025,9 @@ mod tests {
         ));
     }
 
-    /// The Nightly is the only build Horizon ships (docs/release-flow.md): every launcher takes the
-    /// current one as its update, over every release; the last week's are listed, never offered.
+    /// Nightly releases may be imported explicitly, but are never automatic updates.
     #[test]
-    fn every_launcher_updates_to_the_current_nightly() {
+    fn launchers_never_update_automatically_to_nightly() {
         let asset = ASSET.unwrap_or("horizon-linux-x86_64.tar.gz");
         let build = |url: &str| {
             serde_json::json!([
@@ -6059,11 +6071,11 @@ mod tests {
             let installed: Vec<String> = installed.iter().map(|t| t.to_string()).collect();
             horizon_update(&installable_updates(&releases), &installed).map(|r| r.tag)
         };
-        let current = Some("nightly-2026-10-28-9b772b2".to_string());
-        // A player of the release channel, a new player, one on an older Nightly of the same day.
-        assert_eq!(offered(&["v0.2.95", "v0.2.94"]), current);
-        assert_eq!(offered(&[]), current);
-        assert_eq!(offered(&["nightly-2026-10-28-83f15fa", "v0.2.95"]), current);
+        // No automatic install or update may select Nightly, even when it is the only
+        // signed/current upstream build. It remains present in the release data for imports.
+        assert_eq!(offered(&["v0.2.95", "v0.2.94"]), None);
+        assert_eq!(offered(&[]), None);
+        assert_eq!(offered(&["nightly-2026-10-28-83f15fa", "v0.2.95"]), None);
         assert_eq!(offered(&["nightly-2026-10-28-9b772b2"]), None);
         // Nightlies come after every release in every list.
         assert!(compare_versions("nightly-2026-10-27-7954902", "v0.2.95").is_gt());
