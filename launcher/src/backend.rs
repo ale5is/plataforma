@@ -3334,7 +3334,6 @@ pub fn releases_and_updates(
 ) -> Result<Updates, String> {
     // Game archives used by PavoHorizon come only from our own signed mirror. Launcher updates
     // remain sourced from the original launcher repository; the two catalogs are independent.
-    let launcher_list = release_list()?;
     let game_list = match pavo_game_release_list() {
         Ok(list) => list,
         Err(error) => {
@@ -3347,10 +3346,13 @@ pub fn releases_and_updates(
     let horizon = horizon_update(&installable_updates(&releases), &installed_versions)
         .or_else(|| architecture_update(&releases, &installed_versions));
     on_releases(Ok(releases));
-    Ok(Updates {
-        horizon,
-        launcher: launcher_update(&launcher_releases_in(&launcher_list)),
-    })
+    // A temporary outage of the upstream launcher-update feed must not block installation of
+    // the PavoHorizon game base, which is already read from our own repository.
+    let launcher = release_list()
+        .ok()
+        .map(|list| launcher_update(&launcher_releases_in(&list)))
+        .flatten();
+    Ok(Updates { horizon, launcher })
 }
 
 fn releases_and_updates_with(
