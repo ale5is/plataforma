@@ -1944,19 +1944,12 @@ impl Launcher {
             }
             return;
         }
-        // Match the original Horizon launcher's clean-install sequence: install its newest
-        // signed stable game base, prepare the game resources, then layer our PavoHorizon client
-        // over that base. Do not install Nightly here and do not expose it in PavoHorizon's
-        // default version catalog. The upstream release is only a private bootstrap dependency.
+        // Match the original Horizon launcher's clean-install sequence: install the newest
+        // signed game build (including the current Nightly), prepare its resources, then layer
+        // our PavoHorizon client over it. This is a private base dependency, not an entry in
+        // PavoHorizon's default install catalog; imported-version management still exposes it.
         let base_release = match &self.releases {
-            Load::Ready(releases) => releases
-                .iter()
-                .find(|release| {
-                    backend::is_game_tag(&release.tag)
-                        && !release.prerelease
-                        && release.asset.is_some()
-                })
-                .cloned(),
+            Load::Ready(releases) => backend::latest(releases).cloned(),
             _ => None,
         };
         if let Some(release) = base_release {
