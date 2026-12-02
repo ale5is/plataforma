@@ -556,14 +556,6 @@ impl Launcher {
             )
         };
         let mut links = div().flex().flex_col().mt(px(8.));
-        if !self.links.sponsor.is_empty() {
-            links = links.child(link(
-                "sponsor",
-                tr("Sponsor"),
-                "favourite",
-                self.links.sponsor.clone(),
-            ));
-        }
         if !self.links.website.is_empty() {
             links = links.child(link(
                 "website",
@@ -577,10 +569,7 @@ impl Launcher {
                 .id("launcher-version")
                 .px(px(8.))
                 .pt(px(8.))
-                .child(trf(
-                    "Offline launcher {version}",
-                    &[("version", backend::VERSION)],
-                ))
+.child("PavoHorizon")
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                     this.version_clicked();
                     cx.notify();
