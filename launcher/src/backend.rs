@@ -1226,8 +1226,8 @@ fn unpack(archive: &Path, url: &str, to: &Path) -> Result<(), String> {
     }
 }
 
-/// Whether an asset belongs to the upstream launcher's game-release downloads.
-pub(crate) fn is_upstream_game_release_url(url: &str) -> bool {
+/// Whether an asset belongs to any release download from the upstream launcher repository.
+pub(crate) fn is_upstream_release_url(url: &str) -> bool {
     url.starts_with(
         "https://github.com/gerdaroot/Horizon-Offline-Launcher/releases/download/",
     )
@@ -1244,7 +1244,7 @@ pub fn install(release: &Release, progress: impl Fn(f32)) -> Result<(), String> 
         .as_ref()
         .map(|(url, _)| url.as_str())
         .unwrap_or_default();
-    if is_upstream_game_release_url(source) {
+    if is_upstream_release_url(source) {
         return Err(
             "Installing game versions from Horizon Offline Launcher releases is disabled. Import a game build or use an already installed game version instead."
                 .into(),
@@ -3238,7 +3238,10 @@ pub fn horizon_update(releases: &[Release], installed: &[String]) -> Option<Rele
     // Nightly remains available to explicit import workflows, never as the launcher's
     // default update channel. Only published stable game releases may be offered automatically.
     let newest = releases.iter().find(|release| {
-        release.asset.is_some()
+        release
+            .asset
+            .as_ref()
+            .is_some_and(|(url, _)| !is_upstream_release_url(url))
             && release.nightly.is_none()
             && !release.prerelease
             && is_game_tag(&release.tag)
@@ -3266,7 +3269,11 @@ pub fn launcher_update(releases: &[Release]) -> Option<Release> {
 fn launcher_update_from(releases: &[Release], own: &str) -> Option<Release> {
     releases
         .iter()
-        .find(|r| r.asset.is_some())
+        .find(|r| {
+            r.asset
+                .as_ref()
+                .is_some_and(|(url, _)| !is_upstream_release_url(url))
+        })
         .filter(|r| compare_versions(&r.tag, own).is_gt())
         .cloned()
 }
@@ -3867,6 +3874,14 @@ pub fn self_update(release: &Release, progress: impl Fn(f32)) -> Result<(), Stri
 /// stage folder that no other launcher writes to. None when the file there already is that release
 /// or a newer one.
 pub fn stage_update(release: &Release, progress: impl Fn(f32)) -> Result<Option<Staged>, String> {
+    let source = release
+        .asset
+        .as_ref()
+        .map(|(url, _)| url.as_str())
+        .unwrap_or_default();
+    if is_upstream_release_url(source) {
+        return Err("Launcher updates from Horizon Offline Launcher releases are disabled.".into());
+    }
     let (url, size) = release
         .asset
         .clone()
