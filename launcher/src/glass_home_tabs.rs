@@ -7,6 +7,9 @@ use crate::glass_ui::{self as ui, white};
 use home_tabs::HomeTab;
 use horizon_theme::glass::{ink, radius};
 
+/// The tabbed panel's minimum body height.
+const BODY: f32 = 340.;
+
 /// The game log's lines in Overview: what its 200 px show (16 px around, 21 px a line).
 const OVERVIEW_LOG: usize = 8;
 
