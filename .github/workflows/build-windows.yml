@@ -128,7 +128,7 @@ jobs:
           if-no-files-found: error
 
       - name: Publish launcher prerelease
-        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/fix/launcher-responsive-hud-pavohorizon' }}
+        if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/fix/launcher-responsive-hud-pavohorizon' }}
         env:
           GH_TOKEN: ${{ secrets.PAVOHORIZON_RELEASE_TOKEN || github.token }}
         run: |
