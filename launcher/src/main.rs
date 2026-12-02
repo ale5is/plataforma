@@ -5079,6 +5079,7 @@ fn progress_bar(fraction: Option<(f32, f32)>, t: &Theme) -> Div {
         ),
     }
 }
+}
 
 impl Render for Launcher {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
