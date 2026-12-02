@@ -1417,6 +1417,13 @@ impl Launcher {
                                 // nothing rather than guessing which source folder is disposable.
                                 let installed = backend::installed();
                                 let protected_bases = build_import::base_versions(&installed);
+                                // Never remove a Nightly assigned to one of this launcher's
+                                // instances, even though PavoHorizon itself no longer needs its
+                                // source folder after the independent copy has completed.
+                                let instance_versions: Vec<String> = instances::list()
+                                    .into_iter()
+                                    .filter_map(|instance| instance.version)
+                                    .collect();
                                 let obsolete: Vec<String> = protected_bases.map_or_else(
                                     Vec::new,
                                     |bases| {
@@ -1425,6 +1432,7 @@ impl Launcher {
                                             .filter(|version| {
                                                 version != &tag
                                                     && !bases.contains(version)
+                                                    && !instance_versions.contains(version)
                                                     && !build_import::is_pavo(version)
                                                     && horizon_launcher::nightly::date_of(version)
                                                         .is_some()
