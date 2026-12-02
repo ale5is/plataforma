@@ -120,7 +120,7 @@ jobs:
 
   publish-prerelease:
     needs: check
-    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/fix/launcher-responsive-hud-pavohorizon' }}
+    if: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/fix/launcher-responsive-hud-pavohorizon') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'fix/launcher-responsive-hud-pavohorizon') }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -132,9 +132,18 @@ jobs:
           name: PavoHorizon-client-windows-x64
           path: dist
 
+      - name: Require the release credential
+        env:
+          RELEASE_TOKEN: ${{ secrets.PAVOHORIZON_RELEASE_TOKEN }}
+        run: |
+          if [[ -z "${RELEASE_TOKEN}" ]]; then
+            echo "::error::Configure the repository Actions secret PAVOHORIZON_RELEASE_TOKEN with a token that has Contents: write."
+            exit 1
+          fi
+
       - name: Publish launcher-installable prerelease
         env:
-          GH_TOKEN: ${{ secrets.PAVOHORIZON_RELEASE_TOKEN || github.token }}
+          GH_TOKEN: ${{ secrets.PAVOHORIZON_RELEASE_TOKEN }}
         run: |
           set -euo pipefail
           tag="build-${GITHUB_RUN_NUMBER}"
