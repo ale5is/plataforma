@@ -1468,9 +1468,6 @@ impl Launcher {
                 Msg::ElySkinDownloaded(name, result) => {
                     self.ely_skin_downloaded(&name, result);
                 },
-                Msg::PavoBaseReleases(path, releases) => {
-                    self.install_pavo_base(path, releases);
-                }
                 Msg::Pruned(gone) => {
                     if !gone.is_empty() {
                         self.installed = backend::installed();
@@ -1834,7 +1831,7 @@ impl Launcher {
     }
 
     /// Downloads the latest PavoHorizon client, then layers it onto an installed and prepared
-    /// base. If there is no base yet, the launcher's normal release installer and preparer run first.
+    /// base. If there is no base yet, the user must explicitly import or install one from a supported source.
     fn install_pavo_build(&mut self, cx: &mut Context<Self>) {
         if self.importing_build
             || self.installing.is_some()
@@ -1939,17 +1936,6 @@ impl Launcher {
         self.pavo_fail(
             Some(path),
             "No compatible game version is installed. Import a game build first; PavoHorizon will not install versions from Horizon Offline Launcher releases.".into(),
-        );
-    }
-
-    fn install_pavo_base(
-        &mut self,
-        path: std::path::PathBuf,
-        _releases: Result<Vec<Release>, String>,
-    ) {
-        self.pavo_fail(
-            Some(path),
-            "Automatic game-version installation is disabled. Import a game build first.".into(),
         );
     }
 
