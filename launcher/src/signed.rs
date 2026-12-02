@@ -9,7 +9,12 @@ use horizon_release_sign::{PublicKey, SIGNATURE, SIGNATURE_V2, SUMS};
 
 /// Where a release's attached file downloads from (GitHub's fixed address for it).
 pub fn asset_url(tag: &str, name: &str) -> String {
-    format!("https://github.com/{REPO}/releases/download/{tag}/{name}")
+    asset_url_from_repo(REPO, tag, name)
+}
+
+/// The fixed GitHub download URL for a release mirrored into another repository.
+pub fn asset_url_from_repo(repo: &str, tag: &str, name: &str) -> String {
+    format!("https://github.com/{repo}/releases/download/{tag}/{name}")
 }
 
 /// The signed SHA-256 of `asset` in release `tag`, fetching its SHA256SUMS and SHA256SUMS.sig
@@ -24,8 +29,22 @@ pub fn digest(
     if let Some(hex) = horizon_release_sign::legacy_digest(tag, asset) {
         return Ok(hex.to_owned());
     }
-    let sums = fetch(&asset_url(tag, SUMS))?;
-    let signature = fetch(&asset_url(tag, SIGNATURE))?
+    digest_from_repo(REPO, tag, asset, keys, fetch)
+}
+
+/// The signed SHA-256 for a release hosted in `repo`, including PavoHorizon's verified mirror.
+pub fn digest_from_repo(
+    repo: &str,
+    tag: &str,
+    asset: &str,
+    keys: &[PublicKey],
+    fetch: impl Fn(&str) -> Result<Option<Vec<u8>>, String>,
+) -> Result<String, String> {
+    if let Some(hex) = horizon_release_sign::legacy_digest(tag, asset) {
+        return Ok(hex.to_owned());
+    }
+    let sums = fetch(&asset_url_from_repo(repo, tag, SUMS))?;
+    let signature = fetch(&asset_url_from_repo(repo, tag, SIGNATURE))?
         .map(|bytes| String::from_utf8_lossy(&bytes).into_owned());
     horizon_release_sign::signed_digest(tag, asset, sums.as_deref(), signature.as_deref(), keys)
 }
@@ -42,8 +61,20 @@ pub fn nightly_digest(
     keys: &[PublicKey],
     fetch: impl Fn(&str) -> Result<Option<Vec<u8>>, String>,
 ) -> Result<String, String> {
-    let sums = fetch(&asset_url(tag, SUMS))?;
-    let signature = fetch(&asset_url(tag, SIGNATURE_V2))?
+    nightly_digest_from_repo(REPO, tag, version, asset, keys, fetch)
+}
+
+/// The signed SHA-256 for a Nightly whose original signed assets are mirrored in `repo`.
+pub fn nightly_digest_from_repo(
+    repo: &str,
+    tag: &str,
+    version: &str,
+    asset: &str,
+    keys: &[PublicKey],
+    fetch: impl Fn(&str) -> Result<Option<Vec<u8>>, String>,
+) -> Result<String, String> {
+    let sums = fetch(&asset_url_from_repo(repo, tag, SUMS))?;
+    let signature = fetch(&asset_url_from_repo(repo, tag, SIGNATURE_V2))?
         .map(|bytes| String::from_utf8_lossy(&bytes).into_owned());
     horizon_release_sign::nightly_digest(
         version,
