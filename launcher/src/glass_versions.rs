@@ -9,6 +9,7 @@
 use super::*;
 use crate::glass_ui::{self as ui, Tone};
 use horizon_theme::glass::{ink, radius};
+use gpui::ExternalPaths;
 
 /// A release's day as the mockup writes it ("Nov 1"), with its time in UTC when known.
 pub(super) fn published(date: &str, time: &str) -> String {
@@ -79,6 +80,7 @@ impl Launcher {
             .flex_col()
             .child(head)
             .child(self.pavo_build_panel(cx))
+            .child(self.external_build_drop_target(cx))
             .child(
                 ui::text(13., FontWeight::NORMAL, ink::QUIET)
                     .when(used > 0, |d| {
@@ -98,6 +100,43 @@ impl Launcher {
                 cx,
             ));
         page
+    }
+
+    /// A visible target for importing a client executable or ZIP from outside the launcher.
+    /// The same import handler is also attached to the window root for drag-and-drop anywhere.
+    fn external_build_drop_target(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+        let t = self.theme;
+        div()
+            .id("external-build-drop")
+            .w_full()
+            .p(px(16.))
+            .rounded(px(radius::PANEL))
+            .border_1()
+            .border_color(t.rule)
+            .bg(t.panel)
+            .flex()
+            .items_center()
+            .gap(px(12.))
+            .child(blocks::icon("download", 20., t.accent))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex_col()
+                    .gap(px(3.))
+                    .child(
+                        ui::text(14., FontWeight::SEMIBOLD, ink::BODY)
+                            .child(tr("Import an external build")),
+                    )
+                    .child(
+                        ui::text(12., FontWeight::NORMAL, ink::QUIET)
+                            .child(tr("Drop a horizon-client.exe or a ZIP containing it here. The launcher will install it as a separate version using your prepared game files.")),
+                    ),
+            )
+            .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| {
+                this.import_dropped(paths.paths().to_vec(), cx);
+                cx.notify();
+            }))
     }
 
     /// One version's card: its name (Newest on the first, In use on the one in use), `line`
