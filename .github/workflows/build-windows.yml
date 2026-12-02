@@ -76,6 +76,12 @@ jobs:
       - name: Install stable Rust
         uses: dtolnay/rust-toolchain@stable
 
+      - name: Check launcher formatting
+        run: cargo fmt --all --check
+
+      - name: Test the complete launcher suite
+        run: cargo test --locked
+
       - name: Build launcher with optional Microsoft sign-in
         run: cargo build --release --locked
 
