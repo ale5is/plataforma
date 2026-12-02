@@ -5792,11 +5792,15 @@ impl Render for Launcher {
             // The wordmark arrives letter by letter, then gives way to the launcher; a click or
             // a key skips ahead.
             let gone = 1. - ease_out_cubic(reveal / 0.6);
+            // PAVOHORIZON is longer than the upstream wordmark; scale it to the window
+            // so the full animated brand remains visible on compact displays.
+            let wordmark_size =
+                (theme::WORDMARK.px * 0.5).min(f32::from(window.viewport_size().width) / 8.5);
             let word = div()
                 .flex()
                 .font_family(theme::PIXEL)
-                .text_size(px(theme::WORDMARK.px * 0.5))
-                .line_height(px(theme::WORDMARK.px * 0.5))
+                .text_size(px(wordmark_size))
+                .line_height(px(wordmark_size))
                 .font_weight(FontWeight::BOLD)
                 .text_color(t.ink)
                 .children("PAVOHORIZON".chars().enumerate().map(|(i, c)| {
