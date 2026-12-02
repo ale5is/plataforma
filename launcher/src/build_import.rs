@@ -182,18 +182,22 @@ pub fn about(version: &str) -> Option<About> {
     })
 }
 
-/// The original game installation used by an imported client, whether PavoHorizon or a player
-/// import. Keeping these bases allows rollback and future imports to reuse their exact files.
+/// The original game installation used by a player-imported client. PavoHorizon installs
+/// are complete copies of the prepared base folder, so their source Nightly is not a runtime
+/// dependency and need not be kept installed after the copy succeeds.
 pub fn base_version(version: &str) -> Option<String> {
-    pavo_base(version).or_else(|| about(version).map(|about| about.base))
+    about(version).map(|about| about.base)
 }
 
-/// Source versions of every installed import. None means at least one import has unreadable
-/// metadata, so callers must not prune Nightlies based on an incomplete dependency list.
+/// Source versions needed by player-imported clients. PavoHorizon copies all carried-over game
+/// files into its own version folder; keeping its original Nightly installed only makes that
+/// unrelated Nightly appear in other launchers sharing the versions directory. None means at
+/// least one player import has unreadable metadata, so callers must not prune from an incomplete
+/// dependency list.
 pub fn base_versions(installed: &[String]) -> Option<Vec<String>> {
     installed
         .iter()
-        .filter(|version| is_imported(version) || is_pavo(version))
+        .filter(|version| is_imported(version) && !is_pavo(version))
         .map(|version| base_version(version))
         .collect()
 }
