@@ -50,24 +50,6 @@ fn badge(tone: Tone, label: &str) -> Div {
         .child(ui::text(13., FontWeight::NORMAL, ink::BODY).child(tr(label).to_string()))
 }
 
-/// The compact title and commit line for a published Nightly.
-///
-/// The release title from GitHub is an implementation-facing ISO date and commit. Players need
-/// the date first, with the short commit kept as the secondary detail so the newest build is easy
-/// to recognize at a glance.
-fn nightly_card_text(release: &Release) -> Option<(String, String)> {
-    release.nightly.as_ref()?;
-    let date = published(&release.date, "");
-    let title = format!("{} · {date}", tr("Nightly"));
-    let commit = horizon_launcher::nightly::label(&release.tag)
-        .and_then(|label| {
-            label
-                .split_once(" · ")
-                .map(|(_, commit)| commit.chars().take(7).collect())
-        })
-        .unwrap_or_default();
-    Some((title, commit))
-}
 
 impl Launcher {
     /// The glass Versions page; `on_disk` and `used` as `versions_page` measured them.
@@ -78,54 +60,18 @@ impl Launcher {
         cx: &mut Context<Self>,
     ) -> Div {
         let t = self.theme;
-        let auto = switch("versions-auto-install", self.settings.auto_install(), &t).on_click(
-            cx.listener(|this, _: &ClickEvent, _, cx| {
-                this.settings.install_new_versions = Some(!this.settings.auto_install());
-                this.save_settings();
-                if this.settings.auto_install() {
-                    this.install_update();
-                }
-                cx.notify();
-            }),
-        );
         let wide = self.window_width >= crate::glass_home::SIDE_BY_SIDE;
         let page_title = ui::page_head(
             tr("Versions"),
             tr(
-                "Horizon's Nightly builds, newest first. Your worlds live in the game \
-                folder, so removing a version never touches them.",
+                "Install and update the published PavoHorizon 1.0 client. Imported builds remain separate.",
             ),
         )
-        .mb_0();
-        let auto_switch = div()
-            .flex()
-            .flex_none()
-            .items_center()
-            .gap(px(12.))
-            .child(
-                ui::text(14., FontWeight::NORMAL, 0.85)
-                    .child(tr("Install new versions automatically")),
-            )
-            .child(auto);
+        .mb(px(28.));
         let head = if wide {
-            div()
-                .flex()
-                .flex_row()
-                .items_end()
-                .justify_between()
-                .gap(px(20.))
-                .child(page_title)
-                .child(auto_switch)
-                .mb(px(28.))
+            div().flex().flex_row().items_end().child(page_title)
         } else {
-            div()
-                .flex()
-                .flex_col()
-                .items_start()
-                .gap(px(16.))
-                .child(page_title.w_full())
-                .child(auto_switch)
-                .mb(px(28.))
+            div().flex().flex_col().items_start().child(page_title.w_full())
         };
         // The space they take and Import a game build (not in the mockup): a quiet line above
         // the list.
@@ -213,76 +159,9 @@ impl Launcher {
                 on_disk,
                 cx,
             ));
-        let releases = match &self.releases {
-            Load::Loading => return page.child(centered(tr("Loading releases…"), &t)),
-            Load::Failed(e) => {
-                return page.child(
-                    centered(&trf("Couldn't load releases. {error}", &[("error", e)]), &t).child(
-                        button("retry", "Try again", Kind::Secondary, &t).on_click(cx.listener(
-                            |this, _: &ClickEvent, _, cx| {
-                                this.fetch_releases();
-                                cx.notify();
-                            },
-                        )),
-                    ),
-                )
-            }
-            Load::Ready(r) if r.is_empty() => {
-                return page.child(centered(tr("No releases yet."), &t));
-            }
-            Load::Ready(r) => r,
-        };
-        let keep = |i: usize| {
-            let tag = &releases[i].tag;
-            self.installing.as_ref().is_some_and(|(t, _)| t == tag)
-                || self.install_error.as_ref().is_some_and(|(t, _)| t == tag)
-                || self.confirm_remove.as_ref() == Some(tag)
-                || self.removing.contains(tag)
-        };
-        let list = self.long_list.clone().column(
-            &self.content_scroll.handle,
-            releases.len(),
-            10.,
-            keep,
-            |i| {
-                let release = releases[i].clone();
-                let (title, mut line) = nightly_card_text(&release).unwrap_or_else(|| {
-                    let title = release
-                        .name
-                        .split_once(": ")
-                        .map(|(_, rest)| rest.to_string())
-                        .unwrap_or_else(|| release.name.clone());
-                    let title = if title.is_empty() {
-                        release.tag.clone()
-                    } else {
-                        title
-                    };
-                    (title, published(&release.date, &release.time))
-                });
-                if line.is_empty() {
-                    line = published(&release.date, &release.time);
-                }
-                let right = self.glass_release_action(&release, cx);
-                let notes = self.notes_section(&release, cx);
-                let card = self
-                    .glass_version_card(&release.tag, title, &mut line, i == 0, on_disk, right)
-                    .child(notes);
-                if i == 1 {
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap(px(10.))
-                        .child(
-                            ui::text(13., FontWeight::NORMAL, ink::QUIET)
-                                .child(tr("Older versions kept")),
-                        )
-                        .child(card)
-                } else {
-                    card
-                }
-            },
-        );
-        page.child(list)
+        // Default installation is intentionally limited to the PavoHorizon release panel.
+        // Upstream game releases (including Nightly) are only internal base resources or explicit imports.
+        page)
     }
 
     /// One version's card: its name (Newest on the first, In use on the one in use), `line`
