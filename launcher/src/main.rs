@@ -2035,6 +2035,18 @@ impl Launcher {
                 .into_any_element()
         } else {
             match &self.pavo_release {
+                Load::Ready(_) if matches!(&self.releases, Load::Loading) => div()
+                    .text_color(t.muted)
+                    .child("Checking compatible game files…")
+                    .into_any_element(),
+                Load::Ready(_) if matches!(&self.releases, Load::Failed(_)) => {
+                    button("retry-game-releases", "Retry game files", Kind::Secondary, &t)
+                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                            this.fetch_releases();
+                            cx.notify();
+                        }))
+                        .into_any_element()
+                }
                 Load::Ready(_) => {
                     let button = button(
                         "install-pavohorizon",
