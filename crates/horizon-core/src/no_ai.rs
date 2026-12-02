@@ -3,7 +3,8 @@
 //! launcher's). The launcher and the game both read and write it here, so they always agree.
 //!
 //! It is the `noAi` line of the game's `horizon-extras.txt`, in the game's home (the folder
-//! with `options.txt`). Missing means off: AI features are available. See docs/agent-control.md.
+//! with `options.txt`). Missing means on: AI features are disabled until the player opts in.
+//! See docs/agent-control.md.
 use std::{fs, io, path::Path};
 
 /// The game's extras file, beside `options.txt`.
@@ -23,7 +24,8 @@ pub fn parse(text: &str) -> bool {
 
 /// Whether No AI is on for the game whose home is `home`.
 pub fn is_on(home: &Path) -> bool {
-    fs::read_to_string(home.join(FILE)).is_ok_and(|text| parse(&text))
+    // Fail closed: a fresh install, missing file or unreadable setting must never enable AI.
+    fs::read_to_string(home.join(FILE)).map_or(true, |text| parse(&text))
 }
 
 /// `text` with its `noAi` line set to `on`, every other line kept as it was.
@@ -37,18 +39,13 @@ pub fn with(text: &str, on: bool) -> String {
     out
 }
 
-/// Turns No AI on or off for the game in `home`, keeping the file's other settings. Turning it
-/// off where there is no file writes nothing (off is the default).
+/// Turns No AI on or off for the game in `home`, keeping the file's other settings. Always writes
+/// the explicit choice: `noAi:false` is the player's opt-in on a fresh installation.
 pub fn set(home: &Path, on: bool) -> io::Result<()> {
     let path = home.join(FILE);
     let text = match fs::read_to_string(&path) {
         Ok(text) => text,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => {
-            if !on {
-                return Ok(());
-            }
-            String::new()
-        }
+        Err(e) if e.kind() == io::ErrorKind::NotFound => String::new(),
         Err(e) => return Err(e),
     };
     fs::create_dir_all(home)?;
@@ -77,11 +74,24 @@ mod tests {
     }
 
     #[test]
-    fn set_writes_only_when_needed() {
+    fn missing_setting_disables_ai_until_explicit_opt_in() {
+        let home = std::env::temp_dir().join(format!("horizon-no-ai-default-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&home);
+        assert!(is_on(&home), "a missing setting must disable AI by default");
+        assert_eq!(check(&home), Err(REFUSAL));
+        set(&home, false).unwrap();
+        assert!(!is_on(&home), "an explicit opt-in must enable AI");
+        assert_eq!(fs::read_to_string(home.join(FILE)).unwrap(), "noAi:false\\n");
+        let _ = fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn set_writes_explicit_defaults_and_preserves_other_lines() {
         let home = std::env::temp_dir().join(format!("horizon-no-ai-{}", std::process::id()));
         let _ = fs::remove_dir_all(&home);
+        assert!(is_on(&home), "a missing setting disables AI");
         set(&home, false).unwrap();
-        assert!(!home.join(FILE).exists(), "off needs no file");
+        assert_eq!(fs::read_to_string(home.join(FILE)).unwrap(), "noAi:false\\n");
         assert!(check(&home).is_ok());
         set(&home, true).unwrap();
         assert!(is_on(&home));

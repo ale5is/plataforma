@@ -154,12 +154,13 @@ passes on without checking it).
 ## No AI
 
 One switch hides and turns off every AI feature: `noAi:true` in `<game home>/horizon-extras.txt`.
-The game home is `HORIZON_HOME`, else the data dir's `horizon`. The game reads its extras from
-its working directory, which is that folder. `horizon_core::no_ai` reads and writes the switch:
+AI is disabled by default: a missing or unreadable extras file is treated as `noAi:true`. The player
+must explicitly turn **No AI** off in Settings > AI to opt in; this writes `noAi:false`. The game home
+is `HORIZON_HOME`, else the data dir's `horizon`. The game reads its extras from its working
+directory, which is that folder. `horizon_core::no_ai` reads and writes the switch:
 
-- `is_on(home)` and `check(home)` read it;
-- `set(home, on)` keeps the file's other lines, and writes no file to turn off a switch that was
-  never on;
+- `is_on(home)` and `check(home)` fail closed when the setting is missing or unreadable;
+- `set(home, on)` keeps the file's other lines and writes the explicit choice, including `noAi:false` on opt-in;
 - `REFUSAL` is the one line every surface prints.
 
 The switch is in three places: Settings > AI in the launcher, Horizon Settings in the game

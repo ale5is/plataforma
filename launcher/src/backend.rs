@@ -682,11 +682,11 @@ pub fn compare_versions(a: &str, b: &str) -> std::cmp::Ordering {
     release_order(a).cmp(&release_order(b))
 }
 
-/// Every published release of the repository, both kinds, as GitHub's JSON (kept on disk with its
-/// ETag, and read through Kira's mirror past GitHub's rate limit: [`crate::github`]).
+/// PavoHorizon's published releases, including its launcher builds (kept on disk with its ETag,
+/// and read through Kira's mirror past GitHub's rate limit: [`crate::github`]).
 fn release_list() -> Result<serde_json::Value, String> {
     crate::github::json(&format!(
-        "https://api.github.com/repos/{REPO}/releases?per_page=100"
+        "https://api.github.com/repos/{PAVO_GAME_REPO}/releases?per_page=100"
     ))
 }
 
@@ -834,7 +834,7 @@ fn launcher_releases_in_with(
     if found.iter().any(|r| r.asset.is_some()) {
         return found;
     }
-    let api = format!("https://api.github.com/repos/{REPO}");
+    let api = format!("https://api.github.com/repos/{PAVO_GAME_REPO}");
     let mut tags = Vec::new();
     for prefix in [LAUNCHER_TAG_PREFIX, OLD_LAUNCHER_TAG_PREFIX] {
         // Every `launcher@` tag is newer than every `launcher-v` one: those only when there is none.
@@ -3332,8 +3332,8 @@ fn launcher_update_from(releases: &[Release], own: &str) -> Option<Release> {
 pub fn releases_and_updates(
     on_releases: impl FnOnce(Result<Vec<Release>, String>),
 ) -> Result<Updates, String> {
-    // Game archives used by PavoHorizon come only from our own signed mirror. Launcher updates
-    // remain sourced from the original launcher repository; the two catalogs are independent.
+    // Both game and launcher catalogs belong to PavoHorizon. Never use the upstream launcher's
+    // releases as an update source for this branded client.
     let game_list = match pavo_game_release_list() {
         Ok(list) => list,
         Err(error) => {
