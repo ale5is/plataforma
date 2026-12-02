@@ -29,7 +29,34 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  detect-latest-change:
+    runs-on: ubuntu-latest
+    outputs:
+      client: ${{ steps.filter.outputs.client }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 2
+
+      - name: Detect client changes in this commit
+        id: filter
+        shell: bash
+        run: |
+          if [[ "${GITHUB_EVENT_NAME}" == "pull_request" && "${{ github.event.action }}" == "synchronize" ]]; then
+            files="$(git diff --name-only HEAD^ HEAD)"
+            if printf '%s\n' "$files" | grep -Eq '^(crates/horizon-client-render/|crates/horizon-client/|third_party/wgpu-hal/src/dx12/|Cargo.toml$|Cargo.lock$|\.github/workflows/check-resource-pack-textures\.yml$)'; then
+              echo "client=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "client=false" >> "$GITHUB_OUTPUT"
+            fi
+          else
+            echo "client=true" >> "$GITHUB_OUTPUT"
+          fi
+
   check:
+    needs: detect-latest-change
+    if: needs.detect-latest-change.outputs.client == 'true'
     runs-on: windows-latest
     timeout-minutes: 120
     defaults:
