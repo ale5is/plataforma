@@ -88,7 +88,9 @@ impl Launcher {
             || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
         {
             if let Some(panel) = &mut self.skin {
-                panel.note = Some(Err(tr("Ely.by skin lookup requires a valid Minecraft player name (1–16 letters, numbers or underscores).")));
+                panel.note = Some(Err(tr(
+                    "Ely.by skin lookup requires a valid Minecraft player name (1–16 letters, numbers or underscores).",
+                )));
             }
             return;
         }
@@ -132,9 +134,12 @@ impl Launcher {
         });
         if let Some(panel) = &mut self.skin {
             panel.seen = None;
-            panel.note = Some(done
-                .map(|()| trf("{name}'s skin was downloaded from Ely.by.", &[("name", name)]))
-                .map_err(|error| trf("Could not import skin from Ely.by: {error}", &[("error", &error)])));
+            panel.note = Some(
+                done.map(|()| trf("{name}'s skin was downloaded from Ely.by.", &[("name", name)]))
+                    .map_err(|error| {
+                        trf("Could not import skin from Ely.by: {error}", &[("error", &error)])
+                    }),
+            );
         }
     }
 
