@@ -1,5 +1,5 @@
 ; PavoHorizon's Windows installer (Inno Setup 6), built by .github/workflows/build-windows.yml:
-;   iscc /DAppVersion=1.2.0 /DSource=path\to\horizon-launcher.exe /Odist packaging\windows\setup.iss
+;   iscc /DAppVersion=1.0.0 /DSource=path\to\horizon-launcher.exe /Odist packaging\windows\setup.iss
 ; It installs for this user only, without administrator rights, in its own per-user install directory
 ; (%LOCALAPPDATA%\Programs\PavoHorizon), so it cannot replace the original launcher. Uninstalling
 ; keeps PavoHorizon game data in (%APPDATA%\pavohorizon) unless the user explicitly removes it.
@@ -30,7 +30,6 @@ PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputBaseFilename=PavoHorizon-Setup
-SetupIconFile=..\icons\horizon.ico
 UninstallDisplayIcon={app}\{#AppExe}
 UninstallDisplayName={#AppName}
 WizardStyle=modern
@@ -39,8 +38,6 @@ SolidCompression=yes
 CloseApplications=force
 
 [Languages]
-Name: "english"; MessagesFile: "compiler:Default.isl"
-Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl"
 Name: "spanish"; MessagesFile: "compiler:Languages\Spanish.isl"
 
 [Tasks]
