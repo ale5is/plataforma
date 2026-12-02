@@ -1465,6 +1465,9 @@ impl Launcher {
                     self.pavo_download_progress = Some(progress.clamp(0.0, 1.0));
                 }
                 Msg::PavoDownloaded(result) => self.pavo_downloaded(result, cx),
+                Msg::ElySkinDownloaded(name, result) => {
+                    self.ely_skin_downloaded(&name, result);
+                },
                 Msg::PavoBaseReleases(path, releases) => {
                     self.install_pavo_base(path, releases);
                 }
