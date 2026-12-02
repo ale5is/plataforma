@@ -1744,6 +1744,17 @@ impl Launcher {
     }
 
     fn install(&mut self, release: &Release) {
+        self.install_with(release, false);
+    }
+
+    /// The original Horizon first-run flow installs its signed game base before preparing it.
+    /// PavoHorizon does the same only when its own client is first installed, then replaces the
+    /// game's executable with the downloaded PavoHorizon client in an independent version folder.
+    fn install_pavo_base(&mut self, release: &Release) {
+        self.install_with(release, true);
+    }
+
+    fn install_with(&mut self, release: &Release, pavo_base: bool) {
         if release.asset.is_none() || self.removing.contains(&release.tag) {
             return;
         }
@@ -1757,7 +1768,11 @@ impl Launcher {
             let progress = |p| {
                 let _ = tx.send(Msg::Progress(tag.clone(), p));
             };
-            let result = backend::install(&release, progress);
+            let result = if pavo_base {
+                backend::install_pavo_base(&release, progress)
+            } else {
+                backend::install(&release, progress)
+            };
             let _ = tx.send(Msg::Installed(tag, result));
         });
     }
@@ -1929,12 +1944,29 @@ impl Launcher {
             }
             return;
         }
-        // Never fetch or install a game release from ger daroot/Horizon-Offline-Launcher as a
-        // hidden dependency. PavoHorizon client updates require an existing or explicitly imported
-        // game base; a missing base is reported rather than silently downloaded.
+        // Match the original Horizon launcher's clean-install sequence: install its newest
+        // signed stable game base, prepare the game resources, then layer our PavoHorizon client
+        // over that base. Do not install Nightly here and do not expose it in PavoHorizon's
+        // default version catalog. The upstream release is only a private bootstrap dependency.
+        let base_release = match &self.releases {
+            Load::Ready(releases) => releases
+                .iter()
+                .find(|release| {
+                    backend::is_game_tag(&release.tag)
+                        && !release.prerelease
+                        && release.asset.is_some()
+                })
+                .cloned(),
+            _ => None,
+        };
+        if let Some(release) = base_release {
+            self.pavo_after_install = Some(path);
+            self.install_pavo_base(&release);
+            return;
+        }
         self.pavo_fail(
             Some(path),
-            "No compatible game version is installed. Import a game build first; PavoHorizon will not install versions from Horizon Offline Launcher releases.".into(),
+            "No compatible signed Horizon game build is available for the initial PavoHorizon installation. Retry when the release list is available.".into(),
         );
     }
 
