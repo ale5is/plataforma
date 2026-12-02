@@ -82,10 +82,8 @@ mod tests {
 
     #[test]
     fn missing_setting_disables_ai_until_explicit_opt_in() {
-        let home = std::env::temp_dir().join(format!(
-            "horizon-no-ai-default-{}",
-            std::process::id()
-        ));
+        let home =
+            std::env::temp_dir().join(format!("horizon-no-ai-default-{}", std::process::id()));
         let _ = fs::remove_dir_all(&home);
         assert!(is_on(&home), "a missing setting must disable AI by default");
         assert_eq!(check(&home), Err(REFUSAL));
