@@ -113,7 +113,7 @@ impl Launcher {
             .rounded(px(radius::PANEL))
             .border_1()
             .border_color(t.rule)
-            .bg(t.panel)
+            .bg(t.page)
             .flex()
             .items_center()
             .gap(px(12.))
