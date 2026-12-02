@@ -3223,10 +3223,16 @@ pub fn horizon_update(releases: &[Release], installed: &[String]) -> Option<Rele
             && !release.prerelease
             && is_game_tag(&release.tag)
     })?;
+    let installed_game_versions: Vec<&String> =
+        installed.iter().filter(|tag| is_game_tag(tag)).collect();
+    // A fresh PavoHorizon installation must not bootstrap a separate upstream game release
+    // automatically. The PavoHorizon release panel owns the default installation flow.
+    if installed_game_versions.is_empty() {
+        return None;
+    }
     let newer = !installed.contains(&newest.tag)
-        && installed
+        && installed_game_versions
             .iter()
-            .filter(|tag| is_game_tag(tag))
             .all(|tag| compare_versions(&newest.tag, tag).is_ge());
     newer.then(|| newest.clone())
 }
@@ -5364,7 +5370,8 @@ mod tests {
             let installed: Vec<String> = installed.iter().map(|t| t.to_string()).collect();
             horizon_update(&installable_updates(releases), &installed).map(|r| r.tag)
         };
-        assert_eq!(offered(&releases, &[]), Some("v0.2.13".into()));
+        // A fresh install is not bootstrapped from the upstream game catalog.
+        assert_eq!(offered(&releases, &[]), None);
         assert_eq!(offered(&releases, &["v0.2.0"]), Some("v0.2.13".into()));
         assert_eq!(offered(&releases, &["v0.2.12"]), Some("v0.2.13".into()));
         assert_eq!(offered(&releases, &["v0.2.13"]), None);
