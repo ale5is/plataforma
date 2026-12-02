@@ -3342,17 +3342,17 @@ pub fn releases_and_updates(
         }
     };
     let releases = game_releases(&game_list);
-    let installed_versions = installed();
-    let horizon = horizon_update(&installable_updates(&releases), &installed_versions)
-        .or_else(|| architecture_update(&releases, &installed_versions));
-    on_releases(Ok(releases));
-    // A temporary outage of the upstream launcher-update feed must not block installation of
-    // the PavoHorizon game base, which is already read from our own repository.
+    on_releases(releases.map_err(|error| error));
+    // These mirrored game archives are a private dependency of PavoHorizon, not a public game
+    // update channel. Do not offer or auto-install them as separate Horizon versions.
+    // A temporary outage of the upstream launcher-update feed must not block the Pavo base.
     let launcher = release_list()
         .ok()
-        .map(|list| launcher_update(&launcher_releases_in(&list)))
-        .flatten();
-    Ok(Updates { horizon, launcher })
+        .and_then(|list| launcher_update(&launcher_releases_in(&list)));
+    Ok(Updates {
+        horizon: None,
+        launcher,
+    })
 }
 
 fn releases_and_updates_with(
