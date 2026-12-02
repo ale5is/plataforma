@@ -17,10 +17,13 @@ pub const REFUSAL: &str = "AI features are off: turn off No AI in the launcher's
 /// Whether `text` (an extras file) says No AI.
 pub fn parse(text: &str) -> bool {
     // Only an explicit `noAi:false` opts in. A missing or malformed value remains disabled.
-    let setting = text.lines().filter_map(|line| {
-        line.split_once(':')
-            .and_then(|(k, v)| (k.trim() == KEY).then_some(v.trim()))
-    }).last();
+    let setting = text
+        .lines()
+        .filter_map(|line| {
+            line.split_once(':')
+                .and_then(|(k, v)| (k.trim() == KEY).then_some(v.trim()))
+        })
+        .last();
     !matches!(setting, Some("false"))
 }
 
@@ -79,7 +82,10 @@ mod tests {
 
     #[test]
     fn missing_setting_disables_ai_until_explicit_opt_in() {
-        let home = std::env::temp_dir().join(format!("horizon-no-ai-default-{}", std::process::id()));
+        let home = std::env::temp_dir().join(format!(
+            "horizon-no-ai-default-{}",
+            std::process::id()
+        ));
         let _ = fs::remove_dir_all(&home);
         assert!(is_on(&home), "a missing setting must disable AI by default");
         assert_eq!(check(&home), Err(REFUSAL));
