@@ -4166,6 +4166,8 @@ pub enum Msg {
     PavoProgress(f32),
     /// The downloaded PavoHorizon client archive is ready to install on prepared game files.
     PavoDownloaded(Result<PathBuf, String>),
+    /// Skin image fetched from Ely.by for an offline player name.
+    ElySkinDownloaded(String, Result<Vec<u8>, String>),
     /// Base releases fetched when no compatible installed base exists.
     PavoBaseReleases(PathBuf, Result<Vec<Release>, String>),
     /// A Java instance's game is ready to start (`java_game`, wrapped): the instance's id and
