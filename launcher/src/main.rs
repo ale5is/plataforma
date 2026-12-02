@@ -2062,8 +2062,11 @@ impl Launcher {
                         }))
                         .into_any_element()
                 }
-                Load::Ready(releases)
-                    if backend::latest(releases).is_none() && !installed_stable_base =>
+                Load::Ready(_)
+                    if matches!(
+                        &self.releases,
+                        Load::Ready(releases) if backend::latest(releases).is_none()
+                    ) && !installed_stable_base =>
                 {
                     div()
                         .flex()
