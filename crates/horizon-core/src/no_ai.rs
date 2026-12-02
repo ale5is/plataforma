@@ -81,7 +81,7 @@ mod tests {
         assert_eq!(check(&home), Err(REFUSAL));
         set(&home, false).unwrap();
         assert!(!is_on(&home), "an explicit opt-in must enable AI");
-        assert_eq!(fs::read_to_string(home.join(FILE)).unwrap(), "noAi:false\\n");
+        assert_eq!(fs::read_to_string(home.join(FILE)).unwrap(), "noAi:false\n");
         let _ = fs::remove_dir_all(&home);
     }
 
@@ -91,7 +91,7 @@ mod tests {
         let _ = fs::remove_dir_all(&home);
         assert!(is_on(&home), "a missing setting disables AI");
         set(&home, false).unwrap();
-        assert_eq!(fs::read_to_string(home.join(FILE)).unwrap(), "noAi:false\\n");
+        assert_eq!(fs::read_to_string(home.join(FILE)).unwrap(), "noAi:false\n");
         assert!(check(&home).is_ok());
         set(&home, true).unwrap();
         assert!(is_on(&home));
