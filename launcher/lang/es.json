@@ -1187,5 +1187,6 @@
   "Ely.by skin": "Skin de Ely.by",
   "Retry game files": "Reintentar archivos del juego",
   "No signed game base is published in PavoHorizon releases yet.": "Todavía no hay una base del juego firmada publicada en los Releases de PavoHorizon.",
-  "Ely.by": "Ely.by"
+  "Ely.by": "Ely.by",
+  "Could not import skin from Ely.by: {error}": "No se pudo importar la skin desde Ely.by: {error}"
 }
