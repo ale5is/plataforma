@@ -55,14 +55,14 @@ fn report(panic: &str) -> String {
         .map(|h| format!("What to do: {h}\n\n"))
         .unwrap_or_default();
     format!(
-        "Horizon Offline Launcher {} crashed\n\
+        "PavoHorizon {} crashed\n\
          Time: {}\n\
          System: {} {}\n\n\
          {panic}\n\n\
          {hint}\
          Backtrace:\n{}\n\n\
          Please attach this file to an issue: \
-         https://github.com/gerdaroot/Horizon-Offline-Launcher/issues/new?template=crash.yml\n",
+         https://github.com/ale5is/plataforma/issues/new\n",
         backend::VERSION,
         chrono::Local::now().format("%Y-%m-%d %H:%M:%S"),
         std::env::consts::OS,
@@ -81,11 +81,11 @@ fn tell(file: &std::path::Path, hint: Option<&str>) {
     let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
     let hint = hint.map(|h| format!("{h}\n\n")).unwrap_or_default();
     let text = wide(&format!(
-        "Horizon Offline Launcher crashed.\n\n{hint}The report is in:\n{}\n\nPlease attach it to an \
-         issue on github.com/gerdaroot/Horizon-Offline-Launcher.",
+        "PavoHorizon crashed.\n\n{hint}The report is in:\n{}\n\nPlease attach it to an \
+         issue on github.com/ale5is/plataforma.",
         file.display()
     ));
-    let caption = wide("Horizon Offline Launcher");
+    let caption = wide("PavoHorizon");
     // MB_OK | MB_ICONERROR
     unsafe { MessageBoxW(0, text.as_ptr(), caption.as_ptr(), 0x10) };
 }

@@ -797,8 +797,6 @@ enum Cmd {
         #[arg(long, value_parser = ["performance", "dev", "release"])]
         profile: Option<String>,
     },
-    /// Show a release's patch notes (default: the newest)
-    Notes { tag: Option<String> },
     /// Show the Discord and website links
     Links,
     /// Microsoft accounts: list them (the default), sign in, sign out, or pick the one that plays
@@ -1524,22 +1522,6 @@ fn execute(command: Cmd, as_json: bool) -> Result<(), String> {
             let dir = backend::server_dir(dir);
             // The server inherits this terminal, so typed lines reach its console.
             attached(backend::server(&tag, &dir, accept_eula)?)?
-        }
-        Cmd::Notes { tag } => {
-            let r = backend::release_notes(tag.as_deref())?;
-            if as_json {
-                json(
-                    serde_json::json!({ "tag": r.tag, "name": r.name, "date": r.date, "notes": r.body }),
-                );
-            } else {
-                let title = if r.name.is_empty() { &r.tag } else { &r.name };
-                println!(
-                    "{title}\n{}  {}\n\n{}",
-                    r.tag,
-                    r.date,
-                    backend::markdown_to_text(&r.body)
-                );
-            }
         }
         Cmd::Account { action } => account_command(action.unwrap_or(AccountCmd::List), as_json)?,
         Cmd::Benchmark { repeats } => {

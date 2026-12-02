@@ -11,11 +11,11 @@ use std::sync::{Arc, Mutex};
 
 /// Game and launcher releases come from this fork (signed with its own key, release-keys.txt),
 /// never from upstream's `horizon-rust/horizon`: those would bring the account gate back.
-pub const REPO: &str = "gerdaroot/Horizon-Offline-Launcher";
+pub const REPO: &str = "ale5is/plataforma";
 /// Horizon's own repository: native mods' sources and commits this fork doesn't have come from it.
 pub const UPSTREAM_REPO: &str = "horizon-rust/horizon";
 pub const README_URL: &str =
-    "https://github.com/gerdaroot/Horizon-Offline-Launcher/blob/main/launcher/README.md";
+    "https://github.com/ale5is/plataforma/blob/main/README.md";
 /// The players' page on connecting an AI agent (the website's docs/agents.md).
 pub const AGENT_DOCS_URL: &str = "https://playhorizon.dev/docs/agents";
 /// This launcher's version: the release workflow sets `HORIZON_LAUNCHER_VERSION` from the
@@ -3052,21 +3052,6 @@ pub fn server(tag: &str, folder: &Path, accept_eula: bool) -> Result<Command, St
     Ok(server_command(tag, folder))
 }
 
-/// One release's notes: the tag given, or the newest.
-pub fn release_notes(tag: Option<&str>) -> Result<Release, String> {
-    let releases = releases()?;
-    match tag {
-        Some(tag) => releases
-            .into_iter()
-            .find(|r| r.tag == tag)
-            .ok_or_else(|| format!("No Horizon release is tagged {tag}.")),
-        None => releases
-            .into_iter()
-            .next()
-            .ok_or_else(|| "No release is published yet.".into()),
-    }
-}
-
 /// A process whose output is kept: the last `LOG_KEEP` lines, and its result once it ends.
 pub struct Logged {
     pub running: Running,
@@ -3989,20 +3974,6 @@ pub fn markdown_to_text(md: &str) -> String {
         }
     }
     out.trim_end().to_string() + "\n"
-}
-
-/// The first sentence-like line of a release's notes, for a one-line summary.
-pub fn notes_summary(body: &str) -> Option<String> {
-    let text = markdown_to_text(body);
-    let line = text
-        .lines()
-        .map(str::trim)
-        .find(|l| l.len() > 24 && !l.starts_with("---"))?;
-    let line = line.trim_start_matches("- ");
-    Some(match line.char_indices().nth(140) {
-        Some((i, _)) => format!("{}…", line[..i].trim_end()),
-        None => line.to_string(),
-    })
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]

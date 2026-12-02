@@ -212,20 +212,10 @@ impl Launcher {
             }))
     }
 
-    /// The card beside the hero, for a Horizon version: a line from a release's notes, and
-    /// joining a friend with their invite code.
+    /// The friend-invite card beside the selected game.
     pub(super) fn home_card(&self, tag: &str, cx: &mut Context<Self>) -> Div {
         let t = self.theme;
         let n = t.night;
-        let summary = match &self.releases {
-            Load::Ready(list) => list
-                .iter()
-                .find(|r| r.tag == tag)
-                // A Nightly's notes name its build, nothing a player reads for.
-                .filter(|r| r.nightly.is_none())
-                .and_then(|r| backend::notes_summary(&r.body)),
-            _ => None,
-        };
         let heading = |s: &str| {
             shell::text(night::CAPTION, c(n.muted))
                 .relative()
@@ -239,33 +229,6 @@ impl Launcher {
             .gap(px(8.))
             .w(px(360.))
             .p(px(20.));
-        if let Some(line) = summary {
-            card = card
-                .child(heading("What's new"))
-                .child(
-                    shell::text(night::UI, c(n.ink))
-                        .relative()
-                        .font_weight(FontWeight::BOLD)
-                        .child(
-                            horizon_launcher::nightly::label(tag)
-                                .or_else(|| horizon_launcher::build_import::label(tag))
-                                .unwrap_or_else(|| tag.trim_start_matches('v').to_string()),
-                        ),
-                )
-                .child(
-                    shell::text(night::CAPTION, c(n.ink_soft))
-                        .relative()
-                        .line_clamp(3)
-                        .child(line),
-                )
-                .child(
-                    div()
-                        .relative()
-                        .my(px(8.))
-                        .h(px(1.))
-                        .bg(alpha(n.stroke, n.rule_alpha)),
-                );
-        }
         card.child(heading("Join a friend"))
             .child(self.friend_box(self.can_start(tag), cx))
     }

@@ -1,7 +1,7 @@
 //! The benchmark report format, version 1 (docs/benchmark-report.md).
 //!
 //! One JSON file per run, the same for the game, the launcher and `tools/perf_bench.py`: the local log
-//! a player can attach, and, with consent, what the telemetry upload sends ([`Report::for_upload`]).
+//! a player can inspect or attach to a support request. Reports stay on this computer.
 //! It holds summaries and fixed-edge histogram counts, never raw frame streams.
 
 use std::collections::BTreeMap;
@@ -291,16 +291,6 @@ impl Report {
         Ok(report)
     }
 
-    /// The report without its local-only fields, dated to the day: what an upload sends.
-    pub fn for_upload(&self) -> Report {
-        let day = self.created.get(..10).unwrap_or_default();
-        Report {
-            label: None,
-            local: Vec::new(),
-            created: format!("{day}T00:00:00Z"),
-            ..self.clone()
-        }
-    }
 
     pub fn to_json(&self) -> String {
         serde_json::to_string_pretty(self).expect("a report always serializes")
@@ -406,33 +396,6 @@ mod tests {
         assert_eq!(Frames::of("x", 0, &[], &[], &[]), None);
     }
 
-    #[test]
-    fn round_trip_and_upload_strips_local_fields() {
-        let mut r = Report::new(
-            Kind::Game,
-            App {
-                name: "horizon-client".into(),
-                version: "0.1.0".into(),
-                ..App::default()
-            },
-        );
-        r.conditions.scenario = Some("flight".into());
-        r.metric("startup.title_ms", &[800.0, 820.0]);
-        r.frames
-            .extend(Frames::of("village", 0, &[2.0, 3.0], &[1.0], &[]));
-        r.label = Some("my run".into());
-        r.local.push("/home/someone/logs/latest.log".into());
-        let back = Report::parse(&r.to_json()).unwrap();
-        assert_eq!(back, r);
-        r.created = "2026-10-15T14:03:27Z".into();
-        let upload = r.for_upload();
-        assert_eq!(upload.created, "2026-10-15T00:00:00Z", "the day only");
-        let upload = upload.to_json();
-        assert!(
-            !upload.contains("my run") && !upload.contains("someone"),
-            "{upload}"
-        );
-    }
 
     #[test]
     fn rejects_other_formats_and_newer_versions() {
