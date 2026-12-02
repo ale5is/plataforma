@@ -25,7 +25,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: resource-pack-texture-check-${{ github.ref }}
+  group: resource-pack-texture-check-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: true
 
 jobs:
