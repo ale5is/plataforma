@@ -122,3 +122,17 @@ fn forgetting_a_name_drops_its_files() {
     forget(&dir, "Alex");
     std::fs::remove_dir_all(&root).unwrap();
 }
+
+#[test]
+fn provider_skin_bytes_are_validated_and_saved_for_the_player() {
+    let root = std::env::temp_dir().join(format!("horizon-skins-ely-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let valid = png(&mapped(64));
+    keep_bytes(&root, "Alex", &valid).unwrap();
+    let (skin, _) = files(&root, "alex");
+    assert_eq!(std::fs::read(&skin).unwrap(), valid);
+    assert!(keep_bytes(&root, "Alex", b"not a PNG").is_err());
+    assert_eq!(std::fs::read(&skin).unwrap(), valid, "invalid data must not replace the last skin");
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
