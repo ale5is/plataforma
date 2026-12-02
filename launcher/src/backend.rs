@@ -9,8 +9,8 @@ use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 
-/// Game and launcher releases come from this fork (signed with its own key, release-keys.txt),
-/// never from upstream's `horizon-rust/horizon`: those would bring the account gate back.
+/// Game and launcher releases are read from this fork, never from upstream's `horizon-rust/horizon`.
+/// PavoHorizon has no signing key configured yet, so signed downloads are refused until its own key exists.
 pub const REPO: &str = "ale5is/plataforma";
 /// Horizon's own repository: native mods' sources and commits this fork doesn't have come from it.
 pub const UPSTREAM_REPO: &str = "horizon-rust/horizon";

@@ -1,17 +1,10 @@
 //! Signed release checksums (docs/security.md, "Signed updates").
 //!
-//! Every release carries `SHA256SUMS` (`sha256sum`'s format, `<hex>  <file>` per line) and
-//! `SHA256SUMS.sig`: one base64 Ed25519 signature per line, each over `horizon release <tag>\n`
-//! followed by SHA256SUMS's bytes, so a signed list can't be passed off under another tag.
-//! release.yml and launcher.yml sign with the key(s) in the `release` environment's secrets
-//! (tools/ci/sign_release.sh, OpenSSL only); the launcher and `horizon-server update` check a
-//! download against the public keys built in from `release-keys.txt` before installing it, and
-//! refuse it otherwise.
-//!
-//! Releases published before signing began carry no SHA256SUMS. Their archives' SHA-256s are
-//! pinned in `legacy-releases.txt` (taken from GitHub when signing began, by
-//! tools/ci/legacy_releases.py), so they stay installable for a rollback without trusting
-//! whatever GitHub serves for them later.
+//! PavoHorizon verifies release archives against `SHA256SUMS` and Ed25519 signatures.
+//! Its `release-keys.txt` and `legacy-releases.txt` intentionally contain no trusted upstream
+//! keys or hashes: until PavoHorizon creates its own signing key and verifies its own archives,
+//! signed and legacy release downloads are refused. Imported client builds remain a separate,
+//! explicitly unsigned flow in the launcher.
 
 use base64::{Engine, engine::general_purpose::STANDARD};
 use ring::signature::{ED25519, Ed25519KeyPair, KeyPair, UnparsedPublicKey};
