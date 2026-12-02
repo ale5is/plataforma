@@ -85,6 +85,9 @@ jobs:
       - name: Check renderer and game client
         run: cargo check --locked -p horizon-client-render -p horizon-client
 
+      - name: Test AI-off default and explicit opt-in
+        run: cargo test --locked -p horizon-core no_ai::tests
+
       - name: Build Windows game executable
         env:
           RUSTFLAGS: -C target-feature=+crt-static
