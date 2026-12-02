@@ -3211,9 +3211,8 @@ pub struct Updates {
     pub launcher: Option<Release>,
 }
 
-/// The newest Horizon build with a build here (the current Nightly), if it isn't installed and
-/// no installed version is newer. Two Nightlies of one day compare equal: the one on GitHub is
-/// the update.
+/// The newest published stable Horizon game build, only when a stable game version is already
+/// installed and the release is newer. Nightly is reserved for explicit import/selection flows.
 pub fn horizon_update(releases: &[Release], installed: &[String]) -> Option<Release> {
     // Nightly remains available to explicit import workflows, never as the launcher's
     // default update channel. Only published stable game releases may be offered automatically.
@@ -3324,7 +3323,7 @@ pub fn select_after_update(selected: Option<&str>, installed_before: &[String]) 
     }
 }
 
-/// Installs `tag` (or with "latest" the newest release, pre-releases left out), then updates the selection as
+/// Installs `tag` (or with "latest" the newest published stable game release), then updates the selection as
 /// `select_after_update` says when `as_update`, or always selects it otherwise.
 pub fn install_tag(tag: &str, as_update: bool, progress: impl Fn(f32)) -> Result<String, String> {
     let releases = releases()?;
