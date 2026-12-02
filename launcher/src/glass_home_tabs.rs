@@ -1,14 +1,12 @@
 //! Home's tabbed panel in the glass look (the mockup's `TabbedPanel` and `Overview`,
 //! `launcher-views.tsx`): one glass plate whose top-left corner is the tab strip, and under it
-//! the open tab. Overview shows the instance's last screenshots beside the newest patch log,
-//! then what Play still needs (the launcher's rows). Dark appearance only.
+//! the open tab. Overview shows the instance's last screenshots, then what Play still needs
+//! (the launcher's rows). Dark appearance only.
 use super::*;
 use crate::glass_ui::{self as ui, white};
 use home_tabs::HomeTab;
 use horizon_theme::glass::{ink, radius};
 
-/// The tabbed panel's own body is at least this tall (`min-h-[340px]`).
-const BODY: f32 = 340.;
 /// The game log's lines in Overview: what its 200 px show (16 px around, 21 px a line).
 const OVERVIEW_LOG: usize = 8;
 
@@ -269,129 +267,4 @@ impl Launcher {
 /// A card's title (`CARD_TITLE`): 16 px semibold.
 fn card_title(label: impl Into<SharedString>) -> Div {
     ui::text(16., FontWeight::SEMIBOLD, ink::FULL).child(label.into())
-}
-
-/// A release's changes by section ("### New", "### Fixed"), each line without its pull request
-/// numbers; the contributors' thanks and what follows the notes are left out.
-fn patch_sections(body: &str) -> Sections {
-    let mut out: Sections = Vec::new();
-    for line in body.lines() {
-        let line = line.trim();
-        if let Some(name) = line.strip_prefix("### ") {
-            out.push((name.trim().to_string(), Vec::new()));
-        } else if line == "---" || line.starts_with("Your launcher updates itself") {
-            break;
-        } else if let (Some(item), Some((section, items))) =
-            (line.strip_prefix("- "), out.last_mut())
-        {
-            if section.as_str() != "Contributors" {
-                items.push(strip_refs(item));
-            }
-        }
-    }
-    out.retain(|(name, items)| name != "Contributors" && !items.is_empty());
-    out
-}
-
-/// "Fix the picker (#6389, fixes #6342)" → "Fix the picker".
-fn strip_refs(item: &str) -> String {
-    let mut s = item.trim();
-    while let Some(open) = s.rfind(" (") {
-        let tail = &s[open..];
-        if tail.ends_with(')') && tail.contains('#') {
-            s = s[..open].trim_end();
-        } else {
-            break;
-        }
-    }
-    s.to_string()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_release_body_becomes_its_sections_without_refs_or_thanks() {
-        let body = "### New\n- Native mods: export a headless engine (#6462)\n\n### Fixed\n- Play with friends: any port (#6363, fixes #6342)\n- Keep (this) aside\n\n### Contributors\nThanks to @a.\n\nYour launcher updates itself. New here?\n\n---\nNot an official Minecraft product.";
-        assert_eq!(
-            patch_sections(body),
-            vec![
-                (
-                    "New".to_string(),
-                    vec!["Native mods: export a headless engine".to_string()]
-                ),
-                (
-                    "Fixed".to_string(),
-                    vec![
-                        "Play with friends: any port".to_string(),
-                        "Keep (this) aside".to_string()
-                    ]
-                ),
-            ]
-        );
-    }
-
-    fn release(tag: &str, name: &str, date: &str, nightly: bool, body: &str) -> Release {
-        Release {
-            tag: tag.into(),
-            name: name.into(),
-            body: body.into(),
-            date: date.into(),
-            time: String::new(),
-            asset: None,
-            prerelease: false,
-            nightly: nightly.then(|| "nightly".to_string()),
-        }
-    }
-
-    #[test]
-    fn the_patch_log_shows_the_played_nightly_else_the_newest_else_the_launcher() {
-        let releases = [
-            release(
-                "nightly-2026-11-03-2944480",
-                "Nightly 2026-11-03 · 2944480",
-                "2026-11-03",
-                true,
-                "### Fixed\n- Newest fix (#2)",
-            ),
-            release(
-                "nightly-2026-11-01-4aa6854",
-                "Nightly 2026-11-01 · 4aa6854",
-                "2026-11-01",
-                true,
-                "### New\n- Older change (#1)",
-            ),
-            release(
-                "nightly-2026-10-30-0c02067",
-                "Nightly 2026-10-30 · 0c02067",
-                "2026-10-30",
-                true,
-                "No list.",
-            ),
-            release(
-                "launcher@0.2.37",
-                "Horizon launcher 0.2.37",
-                "2026-11-02",
-                false,
-                "### Fixed\n- Launcher fix",
-            ),
-        ];
-        let (note, sections) = patch_source(&releases, Some("nightly-2026-11-01-4aa6854")).unwrap();
-        assert_eq!(note, "Nightly 2026-11-01 · 4aa6854 · Nov 1");
-        assert_eq!(
-            sections,
-            vec![("New".to_string(), vec!["Older change".to_string()])]
-        );
-        // A version that lists no changes: the newest Nightly's.
-        let (note, _) = patch_source(&releases, Some("nightly-2026-10-30-0c02067")).unwrap();
-        assert_eq!(note, "Nightly 2026-11-03 · 2944480 · Nov 3");
-        // A Java instance: the launcher's.
-        let (note, sections) = patch_source(&releases, None).unwrap();
-        assert_eq!(note, "Launcher 0.2.37 · Nov 2");
-        assert_eq!(
-            sections,
-            vec![("Fixed".to_string(), vec!["Launcher fix".to_string()])]
-        );
-    }
 }
