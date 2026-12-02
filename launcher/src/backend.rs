@@ -4463,10 +4463,7 @@ pub struct Settings {
     /// one now (the owner gate's screen).
     #[serde(default)]
     pub owner_notice_seen: bool,
-    /// Seconds a partner banner (the sidebar's card or the Servers page's banner) has been on
-    /// screen, over every start, up to `partner::SEEN_BEFORE_HIDE`: only then can the player hide it.
     #[serde(default)]
-    /// The player hid a partner banner: the sidebar's card and the Servers page's banner are both gone for good.
     #[serde(default)]
     /// What the window does while the game runs. Stays by default.
     #[serde(default)]
@@ -6311,10 +6308,9 @@ mod tests {
             }
         );
         assert_eq!(
-            Links::parse(r#"{"discord": "", "sponsor": " "}"#),
+            Links::parse(r#"{"discord": ""}"#),
             Links {
                 discord: String::new(),
-                sponsor: String::new(),
                 ..defaults.clone()
             }
         );
