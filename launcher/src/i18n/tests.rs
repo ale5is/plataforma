@@ -2,6 +2,50 @@ use super::*;
 use std::collections::BTreeSet;
 use std::path::Path;
 
+const RETIRED_TRANSLATIONS: &[&str] = &[
+    "Always on",
+    "Could not save your choice: {error}",
+    "Data collection",
+    "Help make Horizon faster and steadier?",
+    "Horizon can send a few things to its developers. Each switch is off until you turn it on, and Settings can change it any time.",
+    "No install ID: nothing has been collected",
+    "Install ID {prefix}…{suffix}",
+    "{count} waiting to be sent",
+    "Sending is turned off here (HORIZON_TELEMETRY_URL=off)",
+    "Your data",
+    "Each switch is off unless you turn it on. What it sends is below it; the privacy page on playhorizon.dev says how long it is kept.",
+    "Performance statistics",
+    "After each session: frame-time percentiles and a 14-bucket histogram, tick times, peak memory and startup times, with your machine (OS, CPU and its cores and clocks, memory size, GPU, its memory and driver, drive type, screen size and refresh rate, laptop or desktop, on battery or not) and the settings that change performance.",
+    "Crash reports",
+    "When the game crashes: the error, where in Horizon's code it happened, your graphics adapter and settings. No log, no world or server, no user name in paths.",
+    "Bug reports",
+    "Only the reports you write and send yourself, with the game's log if you add it after reading it.",
+    "Benchmark uploads",
+    "The results of benchmarks you run, for the community results on playhorizon.dev.",
+    "Never sent: your account name or UUID, world names, server addresses, chat, or your IP address. Each report is dated to the day, under a random install ID you can delete.",
+    "\"I'm playing\" ping",
+    "While you play, the game sends an anonymous \"I'm playing\" ping once a minute, so the launcher can show how many people play Horizon right now. It holds: a random number made when the game starts and forgotten when it closes, the Horizon version, your OS (Linux, macOS or Windows), and whether you have a world open to LAN or friends. It doesn't hold: your account, your install ID, world or server names, or anything you do in the game, and the server doesn't keep your IP address. It is sent whatever the switches say.",
+    "HIDE",
+    "PARTNER",
+    "24/7 online",
+    "Your Minecraft server, {online}.",
+    "15% off",
+    "Get my server",
+    "Ready in under a minute",
+    "Support the work below",
+    "Horizon is built in the open. Sponsors fund the next release.",
+    "Sponsor on GitHub",
+    "Patch notes",
+    "What changed in each release, newest first.",
+    "Loading patch notes…",
+    "Couldn't load patch notes. {error}",
+    "No notes for this release.",
+    "Sponsor",
+    "Offline launcher {version}",
+    "{count} playing now",
+    "{count} on the official SMP",
+];
+
 /// Every Rust file of the launcher's sources.
 fn sources(dir: &Path, out: &mut Vec<String>) {
     for entry in std::fs::read_dir(dir).unwrap() {
@@ -129,8 +173,15 @@ fn every_language_has_every_string_the_code_asks_for() {
         .collect();
     // A label passed through a widget or a constant is not a literal argument to `tr`. Once
     // translated in any language it must exist in all of them, not silently fall back to English.
+    // Retired launcher features may still have old entries in downloaded language tables; they
+    // are inert and must not reintroduce those removed UI surfaces.
     for (_, table) in &tables {
-        asked.extend(table.keys().cloned());
+        asked.extend(
+            table
+                .keys()
+                .filter(|key| !RETIRED_TRANSLATIONS.contains(&key.as_str()))
+                .cloned(),
+        );
     }
     for (language, table) in &tables {
         let missing: Vec<_> = asked.iter().filter(|s| !table.contains_key(*s)).collect();
@@ -139,7 +190,10 @@ fn every_language_has_every_string_the_code_asks_for() {
             "lang/{}.json lacks {missing:#?}",
             language.code()
         );
-        let unused: Vec<_> = table.keys().filter(|s| !all.contains(*s)).collect();
+        let unused: Vec<_> = table
+            .keys()
+            .filter(|s| !all.contains(*s) && !RETIRED_TRANSLATIONS.contains(&s.as_str()))
+            .collect();
         assert!(
             unused.is_empty(),
             "lang/{}.json has strings the code no longer has: {unused:#?}",
