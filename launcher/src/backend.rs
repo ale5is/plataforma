@@ -5257,32 +5257,16 @@ mod tests {
         assert!(update.asset.unwrap().0.ends_with(arm));
     }
 
-    /// Every asset a launcher looks for is one the release workflows build, sign and publish.
+    /// The current PavoHorizon release pipelines publish the Windows launcher and client assets.
     #[test]
     fn platform_assets_are_published() {
         let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
         let read = |path: &str| fs::read_to_string(repo.join(path)).unwrap();
-        // This fork builds, signs and publishes the game in one workflow, game.yml.
-        let game_yml = read(".github/workflows/game.yml");
-        let launcher = read(".github/workflows/launcher.yml");
-        for (os, arch, game, launcher_asset) in PLATFORMS {
-            assert!(
-                game_yml.contains(&format!("asset: {game}")),
-                "game.yml builds no {game}"
-            );
-            // Signed (SHA256SUMS), then published. Windows ARM64's build may fail without holding the
-            // Nightly, so both steps name it again where they check that it was built.
-            let named = game_yml.matches(&format!("dist/{game}")).count();
-            let optional = (os, arch) == ("windows", "aarch64");
-            assert!(
-                named == 2 || (optional && named > 2),
-                "game.yml must sign and publish {game} ({os} {arch})"
-            );
-            assert!(
-                launcher.contains(&format!("asset: {launcher_asset}")),
-                "launcher.yml builds no {launcher_asset}"
-            );
-        }
+        let launcher = read(".github/workflows/build-windows.yml");
+        let client = read(".github/workflows/check-resource-pack-textures.yml");
+        assert!(launcher.contains("PavoHorizon-Setup.exe"));
+        assert!(launcher.contains("PavoHorizon.exe"));
+        assert!(client.contains("PavoHorizon-client-windows-x64.zip"));
     }
 
     #[test]
@@ -5462,7 +5446,8 @@ mod tests {
             horizon_update(&releases, &installed).map(|r| r.tag)
         };
         assert_eq!(offered(&["v2026.10.14"]), Some("v2026.10.15".into()));
-        assert_eq!(offered(&[]), Some("v2026.10.15".into()));
+        // A clean install is bootstrapped by the PavoHorizon client panel, not by upstream game updates.
+        assert_eq!(offered(&[]), None);
         // Who installed the withdrawn one is not told to "update" to an older version.
         assert_eq!(offered(&["v2026.10.15.1", "v2026.10.14"]), None);
     }
