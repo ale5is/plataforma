@@ -133,7 +133,7 @@ const PAVO_RECORD: &str = "pavohorizon.json";
 /// builds have their own sections.
 pub fn is_visible_imported_version(version: &str) -> bool {
     is_imported(version)
-        || (backend::is_game_tag(version)
+        || ((backend::is_game_tag(version) || crate::nightly::date_of(version).is_some())
             && !is_pavo(version)
             && !native_mods::is_native(version))
 }
@@ -1113,6 +1113,15 @@ mod tests {
             assert!(asked(b).is_err(), "{b}");
         }
     }
+    #[test]
+    fn externally_installed_nightlies_are_listed_as_imported_versions() {
+        assert!(is_visible_imported_version("nightly-2026-11-30-1234567"));
+        assert!(is_visible_imported_version("v0.2.97"));
+        assert!(is_visible_imported_version("imported-2026-11-30-abcdef0"));
+        assert!(!is_visible_imported_version("launcher@1.0.0"));
+        assert!(!is_visible_imported_version("native-abcdef0-0123456789ab"));
+    }
+
     #[test]
     fn remote_download_filename_keeps_the_full_release_tag() {
         assert_eq!(
