@@ -3,7 +3,7 @@
 //! launcher's). The launcher and the game both read and write it here, so they always agree.
 //!
 //! It is the `noAi` line of the game's `horizon-extras.txt`, in the game's home (the folder
-//! with `options.txt`). Missing means off: AI features are available. See docs/agent-control.md.
+//! with `options.txt`). Missing means on: AI features are disabled until the player explicitly turns them off. See docs/agent-control.md.
 use std::{fs, io, path::Path};
 
 /// The game's extras file, beside `options.txt`.
@@ -37,8 +37,8 @@ pub fn with(text: &str, on: bool) -> String {
     out
 }
 
-/// Turns No AI on or off for the game in `home`, keeping the file's other settings. Turning it
-/// missing files default to on, so either choice is written explicitly.
+/// Turns No AI on or off for the game in `home`, keeping the file's other settings.
+/// Missing files default to on, so either choice is written explicitly.
 pub fn set(home: &Path, on: bool) -> io::Result<()> {
     let path = home.join(FILE);
     let text = match fs::read_to_string(&path) {
@@ -72,7 +72,7 @@ mod tests {
     }
 
     #[test]
-    fn set_writes_only_when_needed() {
+    fn set_persists_the_explicit_choice_from_the_default() {
         let home = std::env::temp_dir().join(format!("horizon-no-ai-{}", std::process::id()));
         let _ = fs::remove_dir_all(&home);
         assert!(is_on(&home), "a missing setting disables AI by default");
