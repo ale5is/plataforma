@@ -8,7 +8,6 @@ on:
     paths:
       - "launcher/**"
       - "packaging/windows/**"
-      - ".github/workflows/build-windows.yml"
   push:
     branches: [main, port/horizon-nightly-2026-11-22, fix/resource-pack-textures, fix/launcher-responsive-hud-pavohorizon]
     paths:
@@ -29,7 +28,40 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  detect-latest-change:
+    runs-on: ubuntu-latest
+    outputs:
+      launcher: ${{ steps.filter.outputs.launcher }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 2
+
+      - name: Detect launcher changes in the latest commit
+        id: filter
+        shell: bash
+        run: |
+          if [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" ]]; then
+            echo "launcher=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [[ "${GITHUB_EVENT_NAME}" == "pull_request" && "${{ github.event.action }}" != "synchronize" ]]; then
+            echo "launcher=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          files="$(git diff --name-only HEAD^ HEAD)"
+          if printf '%s\n' "$files" | grep -Eq '^(launcher/|packaging/windows/)'; then
+            echo "launcher=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "launcher=false" >> "$GITHUB_OUTPUT"
+          fi
+
   build-windows:
+    needs: detect-latest-change
+    if: needs.detect-latest-change.outputs.launcher == 'true'
     runs-on: windows-latest
     timeout-minutes: 60
     defaults:
