@@ -5035,7 +5035,7 @@ impl Launcher {
 
 /// A thin bar. A known fraction eases from its previous value; an unknown one shuttles slowly.
 /// Progress: a plate-coloured track filling with the accent; work of unknown length shuttles.
-fn progress_bar(fraction: Option<(f32, f32)>, t: &Theme) -> Div {
+pub(crate) fn progress_bar(fraction: Option<(f32, f32)>, t: &Theme) -> Div {
     // Night: a thin accent line on a plate's colour, square like the art. Glass: the mockup's
     // `Bar`, 4 px and round, in the accent's soft shade on white at 12 %.
     let n = t.night;
