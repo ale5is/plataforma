@@ -79,6 +79,63 @@ impl Launcher {
         .detach();
     }
 
+    pub(super) fn fetch_ely_skin(&mut self) {
+        let Some(name) = self.skin.as_ref().map(|p| p.name.clone()) else {
+            return;
+        };
+        if name.is_empty()
+            || name.len() > 16
+            || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+        {
+            if let Some(panel) = &mut self.skin {
+                panel.note = Some(Err("Ely.by skin lookup requires a valid Minecraft player name (1–16 letters, numbers or underscores).".into()));
+            }
+            return;
+        }
+        if !Accounts::load()
+            .offline
+            .iter()
+            .any(|n| n.eq_ignore_ascii_case(&name))
+        {
+            return;
+        }
+        if let Some(panel) = &mut self.skin {
+            panel.note = Some(Ok("Getting skin from Ely.by…".into()));
+        }
+        let tx = self.tx.clone();
+        std::thread::spawn(move || {
+            let url = format!("https://skinsystem.ely.by/skins/{name}.png");
+            let result = backend::get_bytes(&url);
+            let _ = tx.send(Msg::ElySkinDownloaded(name, result));
+        });
+    }
+
+    pub(super) fn ely_skin_downloaded(
+        &mut self,
+        name: &str,
+        result: Result<Vec<u8>, String>,
+    ) {
+        let Some(current) = self.skin.as_ref().map(|p| p.name.clone()) else {
+            return;
+        };
+        if !current.eq_ignore_ascii_case(name)
+            || !Accounts::load()
+                .offline
+                .iter()
+                .any(|n| n.eq_ignore_ascii_case(name))
+        {
+            return;
+        }
+        let done = result.and_then(|bytes| {
+            skins::keep_bytes(&skins::dir(), name, &bytes)?;
+            self.save_look(|look| look.skin = true)
+        });
+        if let Some(panel) = &mut self.skin {
+            panel.seen = None;
+            panel.note = Some(done.map(|()| trf("{name}'s skin was downloaded from Ely.by.", &[("name", name)])));
+        }
+    }
+
     pub(super) fn take_look_file(&mut self, path: PathBuf, cape: bool) {
         let Some(name) = self.skin.as_ref().map(|p| p.name.clone()) else {
             return;
@@ -211,6 +268,16 @@ impl Launcher {
         if look.skin {
             skin_buttons = skin_buttons.child(drop("skin-remove", "Default skin", false, cx));
         }
+        let ely_button = button(
+            "skin-ely-by",
+            "Get skin from Ely.by",
+            Kind::Secondary,
+            &t,
+        )
+        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+            this.fetch_ely_skin();
+            cx.notify();
+        }));
         let mut cape_buttons = div().flex().flex_wrap().gap(px(6.)).child(pick(
             "cape-choose",
             "Choose a cape…",
@@ -248,6 +315,7 @@ impl Launcher {
                                         .text_color(t.muted),
                                 )
                                 .child(skin_buttons)
+                                .child(ely_button)
                                 .child(model)
                                 .child(cape_buttons)
                                 .children(note.map(|n| match n {
