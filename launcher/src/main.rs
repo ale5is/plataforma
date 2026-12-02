@@ -1953,8 +1953,29 @@ impl Launcher {
             _ => None,
         };
         if let Some(release) = base_release {
-            self.pavo_after_install = Some(path);
-            self.install_pavo_base(&release);
+            let base = release.tag.clone();
+            if installed.contains(&base) {
+                if backend::is_prepared(&base) {
+                    self.start_pavo_import(path, base, cx);
+                } else {
+                    self.pavo_after_prepare = Some((path, base.clone()));
+                    self.settings.selected = Some(base);
+                    if !self.save_settings() {
+                        let error = self
+                            .settings_save_error
+                            .clone()
+                            .unwrap_or_else(|| "Could not select the installed base version.".into());
+                        if let Some((path, _)) = self.pavo_after_prepare.take() {
+                            self.pavo_fail(Some(path), error);
+                        }
+                        return;
+                    }
+                    self.prepare(backend::MinecraftFrom::Mojang);
+                }
+            } else {
+                self.pavo_after_install = Some(path);
+                self.install_pavo_base(&release);
+            }
             return;
         }
         self.pavo_fail(
