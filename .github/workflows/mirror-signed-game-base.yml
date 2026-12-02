@@ -70,6 +70,13 @@ jobs:
           shopt -s nullglob
           assets=(mirror/*)
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            existing="$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')"
+            while IFS= read -r old_asset; do
+              [[ -z "$old_asset" ]] && continue
+              if [[ ! -f "mirror/$old_asset" ]]; then
+                gh release delete-asset "$tag" "$old_asset" --repo "$GITHUB_REPOSITORY" --yes
+              fi
+            done <<< "$existing"
             gh release upload "$tag" "${assets[@]}" --repo "$GITHUB_REPOSITORY" --clobber
             gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --title "$title" --notes-file release-notes.md
           else
