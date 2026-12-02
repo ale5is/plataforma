@@ -5033,6 +5033,8 @@ impl Launcher {
         page.child(list)
     }
 
+}
+
 /// A thin bar. A known fraction eases from its previous value; an unknown one shuttles slowly.
 /// Progress: a plate-coloured track filling with the accent; work of unknown length shuttles.
 pub(crate) fn progress_bar(fraction: Option<(f32, f32)>, t: &Theme) -> Div {
@@ -5078,7 +5080,6 @@ pub(crate) fn progress_bar(fraction: Option<(f32, f32)>, t: &Theme) -> Div {
             ),
         ),
     }
-}
 }
 
 impl Render for Launcher {
