@@ -24,7 +24,7 @@ jobs:
         run: |
           set -euo pipefail
           gh api "repos/gerdaroot/Horizon-Offline-Launcher/releases?per_page=100" > releases.json
-          release="$(jq -c '[.[] | select(.draft == false) | select((.tag_name == "nightly" or (.tag_name | test("^v[0-9]"))) and any(.assets[]; .name == "horizon-windows-x64.zip"))] | sort_by(.published_at) | last' releases.json)"
+          release="$(jq -c '[.[] | select(.draft == false) | select(any(.assets[]; .name == "horizon-windows-x64.zip")) | select((.tag_name == "nightly" and any(.assets[]; .name == "SHA256SUMS.v2.sig")) or ((.tag_name | test("^v[0-9]")) and any(.assets[]; .name == "SHA256SUMS.sig")))] | sort_by(.published_at) | last' releases.json)"
           if [[ -z "$release" || "$release" == "null" ]]; then
             echo "::error::No signed upstream game release with a Windows x64 archive was found."
             exit 1
