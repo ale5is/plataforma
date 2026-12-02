@@ -3330,7 +3330,25 @@ fn launcher_update_from(releases: &[Release], own: &str) -> Option<Release> {
 pub fn releases_and_updates(
     on_releases: impl FnOnce(Result<Vec<Release>, String>),
 ) -> Result<Updates, String> {
-    releases_and_updates_with(release_list, installed, launcher_releases_in, on_releases)
+    // Game archives used by PavoHorizon come only from our own signed mirror. Launcher updates
+    // remain sourced from the original launcher repository; the two catalogs are independent.
+    let launcher_list = release_list()?;
+    let game_list = match pavo_game_release_list() {
+        Ok(list) => list,
+        Err(error) => {
+            on_releases(Err(error.clone()));
+            return Err(error);
+        }
+    };
+    let releases = game_releases(&game_list);
+    let installed_versions = installed();
+    let horizon = horizon_update(&installable_updates(&releases), &installed_versions)
+        .or_else(|| architecture_update(&releases, &installed_versions));
+    on_releases(Ok(releases));
+    Ok(Updates {
+        horizon,
+        launcher: launcher_update(&launcher_releases_in(&launcher_list)),
+    })
 }
 
 fn releases_and_updates_with(
