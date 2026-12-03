@@ -1,4 +1,4 @@
 # PavoHorizon launcher signing keys: one base64 Ed25519 public key per line.
 # Keep this separate from release-keys.txt. Upstream game keys must never authorize launcher updates.
 # Matching private key: GitHub Actions secret PAVOHORIZON_LAUNCHER_SIGNING_KEY (base64 PKCS#8 v1).
-d3c+A3hfbrqpjBs62J/GCtWVsc5KneT4T9ICe4QH2s4=
+agdqgJKgh+Gem9fIrYoYcMxUpb0Li+YTNEEi9lKdJp4=
