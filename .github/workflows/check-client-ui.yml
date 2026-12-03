@@ -67,6 +67,12 @@ jobs:
       - name: Cache Rust build
         uses: Swatinem/rust-cache@v2
 
+      - name: Regenerate workspace lockfile before client validation
+        run: cargo generate-lockfile
+
+      - name: Check workspace formatting
+        run: cargo fmt --all --check
+
       - name: Test graphics settings UI
         run: cargo test --locked -p horizon-client-render --lib graphics_ui::tests
 
