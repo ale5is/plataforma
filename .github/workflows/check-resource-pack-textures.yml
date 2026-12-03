@@ -175,10 +175,10 @@ jobs:
             if [[ "$derived_public_key" == "$trusted_public_key" ]]; then
               if RELEASE_SIGNING_KEY="$RELEASE_SIGNING_KEY" bash tools/ci/sign_release.sh "$tag" dist/PavoHorizon-client-windows-x64.zip &&
                  test -s dist/SHA256SUMS.sig; then
-                printf '\\x30\\x2a\\x30\\x05\\x06\\x03\\x2b\\x65\\x70\\x03\\x21\\x00' > "$pub_der"
+                printf '\x30\x2a\x30\x05\x06\x03\x2b\x65\x70\x03\x21\x00' > "$pub_der"
                 printf '%s' "$trusted_public_key" | base64 --decode >> "$pub_der"
                 openssl pkey -inform DER -pubin -in "$pub_der" -out "$pub_pem"
-                printf 'horizon release %s\\n' "$tag" > "$message"
+                printf 'horizon release %s\n' "$tag" > "$message"
                 cat dist/SHA256SUMS >> "$message"
                 sed -n '1p' dist/SHA256SUMS.sig | base64 --decode > "$signature"
                 if openssl pkeyutl -verify -rawin -pubin -inkey "$pub_pem" -in "$message" -sigfile "$signature"; then
@@ -234,10 +234,10 @@ jobs:
             if [[ "$derived_public_key" == "$trusted_public_key" ]]; then
               if RELEASE_SIGNING_KEY="$RELEASE_SIGNING_KEY" bash tools/ci/sign_release.sh "$tag" dist/PavoHorizon-client-windows-x64.zip &&
                  test -s dist/SHA256SUMS.sig; then
-                printf '\\x30\\x2a\\x30\\x05\\x06\\x03\\x2b\\x65\\x70\\x03\\x21\\x00' > "$pub_der"
+                printf '\x30\x2a\x30\x05\x06\x03\x2b\x65\x70\x03\x21\x00' > "$pub_der"
                 printf '%s' "$trusted_public_key" | base64 --decode >> "$pub_der"
                 openssl pkey -inform DER -pubin -in "$pub_der" -out "$pub_pem"
-                printf 'horizon release %s\\n' "$tag" > "$message"
+                printf 'horizon release %s\n' "$tag" > "$message"
                 cat dist/SHA256SUMS >> "$message"
                 sed -n '1p' dist/SHA256SUMS.sig | base64 --decode > "$signature"
                 if openssl pkeyutl -verify -rawin -pubin -inkey "$pub_pem" -in "$message" -sigfile "$signature"; then
