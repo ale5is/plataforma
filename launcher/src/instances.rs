@@ -447,7 +447,7 @@ pub fn select(query: &str) -> Result<Instance, String> {
 }
 
 /// What a copy of a game folder leaves out: other instances and packs, logs and crash reports,
-/// caches, data collection's state, and sign-in sessions (a session never leaves its folder).
+/// caches and sign-in sessions (a session never leaves its folder).
 const NOT_COPIED: &[&str] = &[
     OWN,
     "ports",
@@ -455,7 +455,6 @@ const NOT_COPIED: &[&str] = &[
     "logs",
     "crash-reports",
     "sessions",
-    "telemetry",
     "mod-browser",
     ".horizon-cache",
     // Far terrain's copies of what servers sent, rebuilt as the instance plays.
