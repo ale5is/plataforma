@@ -1097,16 +1097,15 @@ impl Launcher {
                     self.pavo_release = result.map_or_else(Load::Failed, Load::Ready);
                     // A clean launcher gets the official PavoHorizon client automatically.
                     // External builds are not used as a base or prerequisite.
-                    if matches!(&self.pavo_release, Load::Ready(_))
-                        && !self.importing_build
+                    if !self.importing_build
                         && self.installing.is_none()
                         && !self.preparing
                         && self.removing.is_empty()
                     {
                         // Recover a first-run preparation interrupted by closing the launcher:
                         // the complete PavoHorizon package may already be installed even though
-                        // its Minecraft resources are not. Resume preparation from Mojang without
-                        // switching away from a player's explicit external-version selection.
+                        // its Minecraft resources are not. This uses the local signed package and
+                        // Mojang files, so a temporary GitHub API outage cannot block recovery.
                         let installed_pavo = self
                             .installed
                             .iter()
@@ -1125,7 +1124,9 @@ impl Launcher {
                             self.settings.selected = Some(tag.clone());
                             let _ = self.save_settings();
                             self.prepare_version(tag, backend::MinecraftFrom::Mojang);
-                        } else if !self.installed.iter().any(|tag| build_import::is_pavo(tag)) {
+                        } else if matches!(&self.pavo_release, Load::Ready(_))
+                            && !self.installed.iter().any(|tag| build_import::is_pavo(tag))
+                        {
                             self.install_pavo_build(cx);
                         }
                     }
