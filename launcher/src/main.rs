@@ -5272,6 +5272,7 @@ impl Launcher {
                     }),
             )
             .children(self.import_error.clone().map(|e| notice(e, &t)))
+            // Keep the external game-base catalog visible but separate from PavoHorizon client builds.
             .children(self.local_builds(
                 "PavoHorizon",
                 build_import::is_pavo,
