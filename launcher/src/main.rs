@@ -5251,6 +5251,13 @@ impl Launcher {
                 None,
                 &on_disk,
                 cx,
+            ))
+            .children(self.local_builds(
+                "Imported",
+                build_import::is_visible_imported_version,
+                None,
+                &on_disk,
+                cx,
             ));
         page
     }
