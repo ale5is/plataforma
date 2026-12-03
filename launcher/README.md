@@ -1,6 +1,6 @@
 # PavoHorizon Launcher
 
-A desktop app for installing a signed PavoHorizon 1.0 game base when published, importing compatible external builds, preparing them from your own copy of Minecraft
+A desktop app for installing PavoHorizon 1.0 client builds, importing compatible external builds, preparing their signed Horizon game base from your own copy of Minecraft
 (a launcher's folder, or a `.jar` you pick with "Choose jar…"), and starting the client or a
 dedicated server, with or without a Microsoft account. It is based on the Horizon launcher;
 the repository README describes the PavoHorizon-specific changes. Built with
