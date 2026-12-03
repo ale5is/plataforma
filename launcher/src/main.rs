@@ -1779,7 +1779,10 @@ impl Launcher {
     /// Whether a build may be imported now. A removal still running could take
     /// the folder of the same program imported again.
     fn can_import_build(&self) -> bool {
-        !self.importing_build && self.removing.is_empty()
+        !self.importing_build
+            && self.installing.is_none()
+            && !self.preparing
+            && self.removing.is_empty()
     }
     /// Starts importing the build at `path` on a thread, as the picker does.
     /// Separate from [`Self::import_build`] so a file dropped on the window can
