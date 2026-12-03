@@ -750,8 +750,7 @@ pub fn releases() -> Result<Vec<Release>, String> {
     Ok(game_releases(&pavo_game_release_list()?))
 }
 
-/// The game's builds in `list`, newest first. A Nightly is listed under the version it installs as
-/// ([`crate::nightly::version_of`]); only the current one (`nightly`) is an update.
+/// Stable game releases in `list`, newest first. Nightly tags are deliberately excluded.
 pub(crate) fn game_releases(list: &serde_json::Value) -> Vec<Release> {
     let settings = Settings::load();
     let assets = game_assets_for(
@@ -773,7 +772,7 @@ fn game_releases_with(
     asset: Option<&str>,
     fallback: Option<&str>,
 ) -> Vec<Release> {
-    let keep = |tag: &str| is_game_tag(tag) || horizon_release_sign::is_nightly(tag);
+    let keep = |tag: &str| is_game_tag(tag);
     let mut out = parse_releases(list, asset, keep);
     if fallback.is_some() {
         // The same releases in the same order: only the asset looked for differs.
@@ -6077,9 +6076,9 @@ mod tests {
         ));
     }
 
-    /// Nightly releases may be imported explicitly, but are never automatic updates.
+    /// Nightly releases are excluded from every official game-install catalog.
     #[test]
-    fn launchers_never_update_automatically_to_nightly() {
+    fn nightlies_are_not_in_the_official_game_catalog() {
         let asset = ASSET.unwrap_or("horizon-linux-x86_64.tar.gz");
         let build = |url: &str| {
             serde_json::json!([
@@ -6098,48 +6097,13 @@ mod tests {
              "published_at": "2026-10-28T00:15:40Z", "assets": build("e")},
         ]);
         let releases = game_releases(&list);
-        let listed: Vec<_> = releases
-            .iter()
-            .map(|r| (r.tag.as_str(), r.nightly.as_deref(), r.prerelease))
-            .collect();
-        assert_eq!(
-            listed,
-            [
-                ("nightly-2026-10-28-9b772b2", Some("nightly"), false),
-                (
-                    "nightly-2026-10-28-83f15fa",
-                    Some("nightly-2026-10-28"),
-                    true
-                ),
-                (
-                    "nightly-2026-10-27-7954902",
-                    Some("nightly-2026-10-27"),
-                    true
-                ),
-                ("v0.2.95", None, false),
-            ]
-        );
-        let offered = |installed: &[&str]| {
-            let installed: Vec<String> = installed.iter().map(|t| t.to_string()).collect();
-            horizon_update(&installable_updates(&releases), &installed).map(|r| r.tag)
-        };
-        // No automatic install or update may select Nightly, even when it is the only
-        // signed/current upstream build. It remains present in the release data for imports.
-        assert_eq!(offered(&["v0.2.95", "v0.2.94"]), None);
-        assert_eq!(offered(&[]), None);
-        assert_eq!(offered(&["nightly-2026-10-28-83f15fa", "v0.2.95"]), None);
-        assert_eq!(offered(&["nightly-2026-10-28-9b772b2"]), None);
-        // Nightlies come after every release in every list.
-        assert!(compare_versions("nightly-2026-10-27-7954902", "v0.2.95").is_gt());
-        assert!(
-            compare_versions("nightly-2026-10-28-9b772b2", "nightly-2026-10-27-7954902").is_gt()
-        );
+        assert_eq!(releases.iter().map(|r| r.tag.as_str()).collect::<Vec<_>>(), ["v0.2.95"]);
+        assert!(releases.iter().all(|release| release.nightly.is_none() && !release.prerelease));
+        assert_eq!(horizon_update(&installable_updates(&releases), &[]).map(|r| r.tag), None);
     }
 
-    /// A Nightly without the signature for its own version remains visible but is not installable
-    /// as an automatic update.
     #[test]
-    fn a_nightly_without_its_own_signature_is_never_offered() {
+    fn a_nightly_without_its_own_signature_is_not_in_the_install_catalog() {
         let asset = ASSET.unwrap_or("horizon-linux-x86_64.tar.gz");
         let list = serde_json::json!([
             {"tag_name": "nightly", "name": "Nightly 2026-11-01 · 6f3d7b2", "prerelease": true,
@@ -6150,14 +6114,8 @@ mod tests {
              "assets": [{"name": asset, "browser_download_url": "r", "size": 1}]},
         ]);
         let releases = game_releases(&list);
-        let nightly = &releases[0];
-        assert_eq!(nightly.nightly.as_deref(), Some("nightly"));
-        assert!(nightly.prerelease, "listed, never an update");
-        let installed = ["v0.2.97.1".to_string()];
-        assert_eq!(
-            horizon_update(&installable_updates(&releases), &installed).map(|r| r.tag),
-            None
-        );
+        assert_eq!(releases.iter().map(|r| r.tag.as_str()).collect::<Vec<_>>(), ["v0.2.97.1"]);
+        assert!(releases[0].nightly.is_none());
     }
 
     /// Players move to the Nightly at their next check: whoever was on the newest release, on a
