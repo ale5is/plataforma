@@ -100,7 +100,7 @@ mod tests {
         assert!(report.contains("Backtrace:"));
         assert!(report.contains("PavoHorizon Launcher"));
         assert!(report.contains("stored locally"));
-        assert!(!report.contains("gerdaroot/Horizon-Offline-Launcher"));
+        assert!(!report.contains("Please attach this file to an issue"));
         assert!(!report.contains("What to do"));
     }
 
