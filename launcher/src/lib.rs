@@ -49,7 +49,6 @@ pub mod signed;
 pub mod skins;
 pub mod sources;
 pub mod tailscale;
-pub mod telemetry;
 pub mod themes;
 pub mod uninstall_aside;
 pub mod update_handoff;
