@@ -1111,10 +1111,12 @@ impl Launcher {
                             .installed
                             .iter()
                             .filter(|tag| build_import::is_pavo(tag))
-                            .max_by(|a, b| backend::compare_versions(
-                                &build_import::pavo_release_tag(a).unwrap_or_default(),
-                                &build_import::pavo_release_tag(b).unwrap_or_default(),
-                            ))
+                            .max_by(|a, b| {
+                                backend::compare_versions(
+                                    &build_import::pavo_release_tag(a).unwrap_or_default(),
+                                    &build_import::pavo_release_tag(b).unwrap_or_default(),
+                                )
+                            })
                             .cloned();
                         if let Some(tag) = installed_pavo.filter(|tag| {
                             !backend::is_prepared(tag)
