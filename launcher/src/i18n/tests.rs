@@ -99,7 +99,7 @@ const ENGLISH_FALLBACK_TRANSLATIONS: &[&str] = &[
     "Installing local mod…",
     "Local bundle: {id} {version}.",
     "Minecraft {version} (Java Edition). The launcher downloads it from Mojang the first time, then prepares it with the required Java runtime.",
-    "Native mods run with full access to this computer.",
+    "Native mods run with full access to this computer. Only install a file you trust.",
     "No install selected. You can download Minecraft directly from Mojang or choose an existing game folder.",
     "No signed game base is published in PavoHorizon releases yet.",
     "Not installed",
