@@ -1,6 +1,10 @@
 name: Build PavoHorizon launcher (Windows)
 
 on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main, fix/launcher-responsive-hud-pavohorizon]
   workflow_dispatch:
 
 permissions:
@@ -111,7 +115,8 @@ jobs:
           Compress-Archive -LiteralPath (Join-Path $stage "horizon-launcher.exe") -DestinationPath ..\dist\PavoHorizon-windows-x64.zip -CompressionLevel Optimal -Force
           if ((Get-Item ..\dist\PavoHorizon-windows-x64.zip).Length -le 0) { throw "Launcher update ZIP is empty" }
 
-      - name: Sign PavoHorizon launcher update archive when its dedicated key is configured
+      - name: Sign PavoHorizon launcher update archive on protected main-branch pushes only
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         id: sign-update
         shell: bash
         env:
