@@ -26,7 +26,7 @@ const MAX_PROGRAM: u64 = 1 << 30;
 const REMOTE_REPO: &str = "ale5is/plataforma";
 const REMOTE_ASSET: &str = "PavoHorizon-client-windows-x64.zip";
 
-/// The latest PavoHorizon client published by this fork.
+/// The latest PavoHorizon client release signed by this fork's client-only key.
 #[derive(Clone, Debug)]
 pub struct RemoteRelease {
     pub tag: String,
@@ -345,7 +345,27 @@ pub fn import_remote(path: &Path, requested: Option<&str>) -> Result<String, Str
 pub fn import_pavo_remote(path: &Path, requested: Option<&str>) -> Result<String, String> {
     let release_tag = remote_tag_from_path(path)
         .ok_or("The downloaded PavoHorizon release has no valid version tag.")?;
+    verify_remote_archive(path, &release_tag)?;
     import_inner(path, requested, true, Some(&release_tag))
+}
+
+/// Re-check the tag-bound signature and archive digest at the installation boundary. This
+/// protects callers other than the normal download button too, and closes a temp-file swap gap.
+fn verify_remote_archive(path: &Path, tag: &str) -> Result<(), String> {
+    let expected = crate::signed::client_digest(tag, REMOTE_ASSET, backend::fetch_small)?;
+    verify_archive_sha256(path, &expected)
+}
+
+fn verify_archive_sha256(path: &Path, expected: &str) -> Result<(), String> {
+    let bytes = fs::read(path).map_err(|error| format!("Could not read the client archive: {error}"))?;
+    let actual: String = Sha256::digest(&bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    if actual != expected {
+        return Err("The PavoHorizon client archive does not match its signed SHA-256 digest.".into());
+    }
+    Ok(())
 }
 
 fn pavo_record(base: &str, sha256: &str, release_tag: &str) -> serde_json::Value {
@@ -1212,6 +1232,20 @@ mod tests {
         assert!(is_visible_imported_version("imported-2026-11-30-abcdef0"));
         assert!(!is_visible_imported_version("launcher@1.0.0"));
         assert!(!is_visible_imported_version("native-abcdef0-0123456789ab"));
+    }
+
+    #[test]
+    fn signed_client_archive_digest_is_checked_again_before_installation() {
+        let root = dir("signed-client-digest");
+        let archive = root.join(REMOTE_ASSET);
+        fs::write(&archive, b"trusted client package").unwrap();
+        let expected = Sha256::digest(b"trusted client package")
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>();
+        assert!(verify_archive_sha256(&archive, &expected).is_ok());
+        assert!(verify_archive_sha256(&archive, &"0".repeat(64)).is_err());
+        let _ = fs::remove_dir_all(root);
     }
 
     #[test]

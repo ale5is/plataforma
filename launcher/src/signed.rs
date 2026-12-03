@@ -208,6 +208,14 @@ mod tests {
             ))
         };
         assert!(client_digest(TAG, "PavoHorizon-client-windows-x64.zip", replay).is_err());
+        // Even an archive pinned in the old unsigned-release allowlist cannot bypass this path.
+        let no_manifest = |_: &str| -> Result<Option<Vec<u8>>, String> { Ok(None) };
+        assert!(client_digest(
+            "v2026.10.12",
+            "horizon-linux-x86_64.tar.gz",
+            no_manifest
+        )
+        .is_err());
         let wrong = |_: &str| -> Result<Option<Vec<u8>>, String> { Ok(None) };
         assert!(client_digest(TAG, "PavoHorizon-client-windows-x64.zip", wrong).is_err());
     }
