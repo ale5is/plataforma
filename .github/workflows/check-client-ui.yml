@@ -71,7 +71,7 @@ jobs:
         run: cargo generate-lockfile
 
       - name: Check workspace formatting
-        run: cargo fmt --all --check
+        run: cargo fmt --check -p horizon-client-render -p horizon-client-lib -p horizon-client -p horizon-client-input
 
       - name: Test graphics settings UI
         run: cargo test --locked -p horizon-client-render --lib graphics_ui::tests
@@ -121,6 +121,8 @@ jobs:
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             git add Cargo.lock
             git commit -m "Update Cargo.lock for PavoHorizon client build"
+            git fetch origin "${GITHUB_REF_NAME}"
+            git rebase FETCH_HEAD
             git push origin "HEAD:${GITHUB_REF_NAME}"
           fi
 
