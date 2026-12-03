@@ -1,6 +1,6 @@
 # PavoHorizon Launcher
 
-A desktop app for installing PavoHorizon 1.0, preparing it from your own copy of Minecraft
+A desktop app for installing a signed PavoHorizon 1.0 game base when published, importing compatible external builds, preparing them from your own copy of Minecraft
 (a launcher's folder, or a `.jar` you pick with "Choose jar…"), and starting the client or a
 dedicated server, with or without a Microsoft account. It is based on the Horizon launcher;
 the repository README describes the PavoHorizon-specific changes. Built with
@@ -17,8 +17,8 @@ The opening, then Play ([clip](docs/opening.webm)):
 ## What it does
 
 - **Versions**: the default installation catalog is reserved for signed PavoHorizon 1.0 releases; until a signed
-game base is published, the panel explains that it is unavailable. **Imported** is a separate
-catalog for builds already installed or added manually: it can contain any compatible Horizon distribution, including
+  game base is published, the panel explains that it is unavailable. **Imported** is a separate
+  catalog for builds already installed or added manually: it can contain any compatible Horizon distribution, including
   Nightly builds, and lets you remove those builds without mixing them into the default catalog.
   Imported builds are never silently replaced by PavoHorizon updates.
 - **Move data to another drive**: Settings → Data folder → Move… copies the launcher's
