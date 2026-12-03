@@ -1,10 +1,13 @@
 name: Build PavoHorizon launcher (Windows)
 
 on:
-  push:
-    branches:
-      - fix/launcher-responsive-hud-pavohorizon
   workflow_dispatch:
+    inputs:
+      publish_prerelease:
+        description: "Publicar una prerelease del launcher (requiere confirmación explícita)"
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -195,7 +198,7 @@ jobs:
 
   publish-prerelease:
     needs: build-windows
-    if: ${{ needs.build-windows.result == 'success' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fix/launcher-responsive-hud-pavohorizon' }}
+    if: ${{ needs.build-windows.result == 'success' && github.event_name == 'workflow_dispatch' && inputs.publish_prerelease == true && github.ref == 'refs/heads/fix/launcher-responsive-hud-pavohorizon' }}
     runs-on: windows-latest
     permissions:
       contents: write
