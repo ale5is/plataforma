@@ -384,7 +384,7 @@ impl Launcher {
             ))
             .child(tile(
                 launcher_mark,
-                tr("Launcher").to_string(),
+                format!("PavoHorizon {}", tr("Launcher")),
                 launcher,
                 div().children(launcher_action).into_any_element(),
             ))
