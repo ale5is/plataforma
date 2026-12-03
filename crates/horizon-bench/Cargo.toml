@@ -10,3 +10,6 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # Local machine details for reports written on this computer.
 horizon-system-info = { path = "../horizon-system-info" }
+
+[lints]
+workspace = true
