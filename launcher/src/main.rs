@@ -1734,8 +1734,7 @@ impl Launcher {
     /// the window must keep drawing meanwhile. `Msg::Removed` ends it.
     fn remove(&mut self, tag: &str) {
         self.confirm_remove = None;
-        let installing = self.installing.as_ref().map(|(t, _)| t.as_str());
-        if !removable(&self.installed, installing, &self.removing, tag) {
+        if !self.can_remove_version(tag) {
             return;
         }
         self.install_error = None;
@@ -1778,11 +1777,20 @@ impl Launcher {
     }
     /// Whether a build may be imported now. A removal still running could take
     /// the folder of the same program imported again.
-    fn can_import_build(&self) -> bool {
+    fn can_change_version(&self) -> bool {
         !self.importing_build
             && self.installing.is_none()
             && !self.preparing
             && self.removing.is_empty()
+    }
+
+    fn can_import_build(&self) -> bool {
+        self.can_change_version()
+    }
+
+    fn can_remove_version(&self, tag: &str) -> bool {
+        self.can_change_version()
+            && removable(&self.installed, None, &self.removing, tag)
     }
     /// Starts importing the build at `path` on a thread, as the picker does.
     /// Separate from [`Self::import_build`] so a file dropped on the window can
@@ -5079,11 +5087,39 @@ impl Launcher {
         let t = self.theme;
         let confirming = self.confirm_remove.as_deref() == Some(tag);
         let (t1, t2) = (tag.to_string(), tag.to_string());
+        let can_change = self.can_change_version();
+        let remove = button(
+            format!("remove-{tag}"),
+            if confirming {
+                "Remove for good"
+            } else {
+                "Remove"
+            },
+            if confirming {
+                Kind::Secondary
+            } else {
+                Kind::Ghost
+            },
+            &t,
+        )
+        .when(confirming, |b| b.text_color(t.danger));
+        let remove = if self.can_remove_version(tag) {
+            remove.on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                if this.confirm_remove.as_ref() == Some(&t2) {
+                    this.remove(&t2);
+                } else {
+                    this.confirm_remove = Some(t2.clone());
+                }
+                cx.notify();
+            }))
+        } else {
+            disabled(remove)
+        };
         div()
             .flex()
             .items_center()
             .gap(px(4.))
-            .when(!selected && !confirming, |d| {
+            .when(!selected && !confirming && can_change, |d| {
                 d.child(
                     button(format!("use-{tag}"), "Use", Kind::Ghost, &t).on_click(cx.listener(
                         move |this, _: &ClickEvent, _, cx| {
@@ -5094,31 +5130,7 @@ impl Launcher {
                     )),
                 )
             })
-            .child(
-                button(
-                    format!("remove-{tag}"),
-                    if confirming {
-                        "Remove for good"
-                    } else {
-                        "Remove"
-                    },
-                    if confirming {
-                        Kind::Secondary
-                    } else {
-                        Kind::Ghost
-                    },
-                    &t,
-                )
-                .when(confirming, |b| b.text_color(t.danger))
-                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                    if this.confirm_remove.as_ref() == Some(&t2) {
-                        this.remove(&t2);
-                    } else {
-                        this.confirm_remove = Some(t2.clone());
-                    }
-                    cx.notify();
-                })),
-            )
+            .child(remove)
     }
 
     /// One installed build made here on the Versions page, a native build or an imported one:
