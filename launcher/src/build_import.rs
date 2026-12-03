@@ -493,7 +493,7 @@ fn contains_minecraft_jar(dir: &Path) -> Result<bool, String> {
             }
         } else if path
             .extension()
-            .is_some_and(|extension| extension.eq_ignore_ascii_case("jar"))
+            .is_some_and(|extension| extension.to_string_lossy().eq_ignore_ascii_case("jar"))
         {
             return Ok(true);
         }
