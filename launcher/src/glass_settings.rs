@@ -313,8 +313,7 @@ impl Launcher {
         )
     }
 
-    /// Updates' two tiles (the mockup's `AboutTile`s): Horizon and its update, the launcher and its
-    /// own.
+    /// Updates' two tiles: PavoHorizon game files and the launcher's own update.
     fn update_tiles(
         &mut self,
         horizon: String,
@@ -372,8 +371,8 @@ impl Launcher {
             .gap(px(8.))
             .child(tile(
                 self.horizon_mark(42.),
-                "Horizon".into(),
-                installed.unwrap_or_else(|| tr("Nightly").to_string()),
+                "PavoHorizon".into(),
+                installed.unwrap_or_else(|| tr("Not installed").to_string()),
                 div()
                     .flex()
                     .flex_col()
