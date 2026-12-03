@@ -1,17 +1,25 @@
-name: Publish signed PavoHorizon client
+name: Publish signed PavoHorizon Windows x64 package
 
 on:
   push:
-    branches:
-      - main
+    tags:
+      - "client@*"
 
 permissions:
   contents: read
 
+concurrency:
+  group: pavohorizon-client-release-\${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   build:
     runs-on: windows-latest
-    timeout-minutes: 120
+    timeout-minutes: 180
+    env:
+      RUSTFLAGS: -C target-feature=+crt-static
+      CLIENT_RELEASE_TAG: \${{ github.ref_name }}
+      CLIENT_VERSION: \${{ github.ref_name }}
     steps:
       - uses: actions/checkout@v4
 
@@ -21,45 +29,32 @@ jobs:
       - name: Check formatting
         run: cargo fmt --all --check
 
-      - name: Test the release-signing crate
+      - name: Test release-signing crate
         run: cargo test --locked -p horizon-release-sign
 
-      - name: Build the Windows x64 client
-        env:
-          RUSTFLAGS: -C target-feature=+crt-static
-        run: cargo build --release --locked -p horizon-client --bin horizon-client
-
-      - name: Package and inspect the Windows x64 client
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Force dist | Out-Null
-          $client = Resolve-Path "target/release/horizon-client.exe"
-          Compress-Archive -LiteralPath $client.Path -DestinationPath "dist/PavoHorizon-client-windows-x64.zip" -CompressionLevel Optimal -Force
-          $inspection = Join-Path $env:RUNNER_TEMP "pavohorizon-client-release-check"
-          Remove-Item $inspection -Recurse -Force -ErrorAction SilentlyContinue
-          Expand-Archive -LiteralPath "dist/PavoHorizon-client-windows-x64.zip" -DestinationPath $inspection -Force
-          $exe = Join-Path $inspection "horizon-client.exe"
-          if (-not (Test-Path $exe) -or (Get-Item $exe).Length -le 0) { throw "Client archive is missing horizon-client.exe" }
-          $stream = [System.IO.File]::OpenRead($exe)
-          try {
-            $reader = [System.IO.BinaryReader]::new($stream)
-            $stream.Position = 0x3c
-            $peOffset = $reader.ReadInt32()
-            $stream.Position = $peOffset + 4
-            $machine = $reader.ReadUInt16()
-            if ($machine -ne 0x8664) { throw ("Expected Windows x64 PE (0x8664), found 0x{0:X4}" -f $machine) }
-          } finally {
-            $stream.Dispose()
-          }
-
-      - name: Sign and verify the automatically versioned client archive
+      - name: Validate stable release tag
         shell: bash
-        env:
-          PAVOHORIZON_CLIENT_SIGNING_KEY: ${{ secrets.PAVOHORIZON_CLIENT_SIGNING_KEY }}
         run: |
           set -euo pipefail
-          CLIENT_RELEASE_TAG="client-build-${GITHUB_RUN_ID}"
-          echo "Publishing client release as ${CLIENT_RELEASE_TAG}"
+          if [[ ! "$CLIENT_RELEASE_TAG" =~ ^client@(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "::error::Only stable client@MAJOR.MINOR.PATCH tags can publish the official package."
+            exit 1
+          fi
+
+      - name: Build PavoHorizon game and resource preparer
+        run: cargo build --release --locked -p horizon-client --bin horizon-client -p horizon-prepare --bin horizon-prepare
+
+      - name: Assemble and inspect the complete Windows x64 package
+        shell: pwsh
+        run: |
+          ./\.github/scripts/package-pavohorizon-windows.ps1 -Version $env:CLIENT_VERSION -Commit $env:GITHUB_SHA
+
+      - name: Sign the complete package with the PavoHorizon client key
+        shell: bash
+        env:
+          PAVOHORIZON_CLIENT_SIGNING_KEY: \${{ secrets.PAVOHORIZON_CLIENT_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
           if [[ -z "$PAVOHORIZON_CLIENT_SIGNING_KEY" ]]; then
             echo "::error::PAVOHORIZON_CLIENT_SIGNING_KEY is not configured."
             exit 1
@@ -79,12 +74,12 @@ jobs:
           openssl pkey -inform DER -in "$key_der" -pubout -outform DER > "$derived_der"
           derived_public_key="$(tail -c 32 "$derived_der" | base64 | tr -d '\r\n')"
           if [[ "$derived_public_key" != "$trusted_public_key" ]]; then
-            echo "::error::PAVOHORIZON_CLIENT_SIGNING_KEY does not match the committed client public key."
+            echo "::error::The configured signing key does not match the committed PavoHorizon client public key."
             exit 1
           fi
 
-          RELEASE_SIGNING_KEY="$PAVOHORIZON_CLIENT_SIGNING_KEY" bash tools/ci/sign_release.sh "$CLIENT_RELEASE_TAG" dist/PavoHorizon-client-windows-x64.zip
-          (cd dist && sha256sum --check SHA256SUMS)
+          RELEASE_SIGNING_KEY="$PAVOHORIZON_CLIENT_SIGNING_KEY" bash tools/ci/sign_release.sh "$CLIENT_RELEASE_TAG" dist/PavoHorizon-windows-x64.zip
+          (cd dist && sha256sum --check --strict SHA256SUMS)
           printf '\x30\x2a\x30\x05\x06\x03\x2b\x65\x70\x03\x21\x00' > "$pinned_der"
           printf '%s' "$trusted_public_key" | base64 --decode >> "$pinned_der"
           openssl pkey -inform DER -pubin -in "$pinned_der" -out "$pinned_pem"
@@ -93,12 +88,12 @@ jobs:
           sed -n '1p' dist/SHA256SUMS.sig | base64 --decode > "$signature"
           openssl pkeyutl -verify -rawin -pubin -inkey "$pinned_pem" -in "$message" -sigfile "$signature"
 
-      - name: Upload signed client release files
+      - name: Upload signed full-package artifact
         uses: actions/upload-artifact@v4
         with:
-          name: PavoHorizon-client-release
+          name: PavoHorizon-windows-x64-release
           path: |
-            dist/PavoHorizon-client-windows-x64.zip
+            dist/PavoHorizon-windows-x64.zip
             dist/SHA256SUMS
             dist/SHA256SUMS.sig
           if-no-files-found: error
@@ -109,34 +104,34 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    env:
+      CLIENT_RELEASE_TAG: \${{ github.ref_name }}
     steps:
       - uses: actions/checkout@v4
 
-      - name: Download signed client release files
+      - name: Download signed package artifact
         uses: actions/download-artifact@v4
         with:
-          name: PavoHorizon-client-release
+          name: PavoHorizon-windows-x64-release
           path: dist
 
-      - name: Verify downloaded client release before publishing
+      - name: Verify the downloaded package, metadata, checksum and signature
         shell: bash
-        env:
-          CLIENT_RELEASE_TAG: client-build-${{ github.run_id }}
         run: |
           set -euo pipefail
-          archive="PavoHorizon-client-windows-x64.zip"
+          archive="PavoHorizon-windows-x64.zip"
           public_key_file="crates/horizon-release-sign/pavohorizon-client-keys.txt"
 
           for file in "dist/$archive" dist/SHA256SUMS dist/SHA256SUMS.sig; do
             if [[ ! -s "$file" ]]; then
-              echo "::error::Required signed client release file is missing or empty: $file"
+              echo "::error::Required signed package file is missing or empty: $file"
               exit 1
             fi
           done
 
           if [[ "$(wc -l < dist/SHA256SUMS | tr -d ' ')" != "1" ]] ||
-             ! grep -Eq '^[0-9a-f]{64} [ *]PavoHorizon-client-windows-x64[.]zip$' dist/SHA256SUMS; then
-            echo "::error::SHA256SUMS must contain exactly the expected client archive."
+             ! grep -Eq '^[0-9a-f]{64} [ *]PavoHorizon-windows-x64[.]zip$' dist/SHA256SUMS; then
+            echo "::error::SHA256SUMS must contain exactly the complete Windows x64 package."
             exit 1
           fi
           (cd dist && sha256sum --check --strict SHA256SUMS)
@@ -152,32 +147,44 @@ jobs:
           printf '\x30\x2a\x30\x05\x06\x03\x2b\x65\x70\x03\x21\x00' > "$work/client-public.der"
           printf '%s' "$trusted_public_key" | base64 --decode >> "$work/client-public.der"
           openssl pkey -inform DER -pubin -in "$work/client-public.der" -out "$work/client-public.pem"
-
           printf 'horizon release %s\n' "$CLIENT_RELEASE_TAG" > "$work/message"
           cat dist/SHA256SUMS >> "$work/message"
           sed -n '1p' dist/SHA256SUMS.sig | base64 --decode > "$work/signature"
-          if [[ ! -s "$work/signature" ]]; then
-            echo "::error::Client release signature is missing or invalid Base64."
-            exit 1
-          fi
+          test -s "$work/signature"
           openssl pkeyutl -verify -rawin -pubin -inkey "$work/client-public.pem" -in "$work/message" -sigfile "$work/signature"
-          echo "::notice::Downloaded client archive checksum and dedicated client signature verified."
 
-      - name: Publish the signed PavoHorizon client release
+          unzip -tq "dist/$archive"
+          unzip -p "dist/$archive" PavoHorizon-BUILD.json > "$work/build.json"
+          python3 - "$work/build.json" "$CLIENT_RELEASE_TAG" <<'PY'
+          import json, sys
+          with open(sys.argv[1], encoding="utf-8-sig") as f:
+              data = json.load(f)
+          expected = sys.argv[2].removeprefix("client@")
+          assert data.get("product") == "PavoHorizon", "wrong package product"
+          assert data.get("version") == expected, "package version does not match release tag"
+          assert data.get("platform") == "windows", "wrong package platform"
+          assert data.get("architecture") == "x86_64", "wrong package architecture"
+          assert data.get("includes_minecraft_files") is False, "package must not bundle Minecraft files"
+          PY
+          echo "::notice::Complete PavoHorizon package, metadata, checksum and client signature verified."
+
+      - name: Publish stable official PavoHorizon release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: client-build-${{ github.run_id }}
-          target_commitish: ${{ github.sha }}
-          name: PavoHorizon Client client-build-${{ github.run_id }}
+          tag_name: \${{ github.ref_name }}
+          target_commitish: \${{ github.sha }}
+          name: PavoHorizon \${{ github.ref_name }}
           body: |
-            Signed Windows x64 PavoHorizon client release.
+            Official PavoHorizon Windows x64 package built from this repository.
 
-            The launcher verifies SHA256SUMS.sig using the dedicated PavoHorizon client signing key before offering this update.
+            Includes the game client, resource preparer, pinned preparation metadata and required preparer sources.
+            Minecraft JARs and proprietary Minecraft assets are not included; the launcher prepares them from the player's own Minecraft installation or Mojang download.
+            The complete ZIP is authenticated with the dedicated PavoHorizon client Ed25519 key.
           files: |
-            dist/PavoHorizon-client-windows-x64.zip
+            dist/PavoHorizon-windows-x64.zip
             dist/SHA256SUMS
             dist/SHA256SUMS.sig
           fail_on_unmatched_files: true
           draft: false
-          prerelease: true
+          prerelease: false
           make_latest: false
