@@ -1177,5 +1177,11 @@
   "Found by itself in your launcher's folder. Or pick the {version}.jar file.": "Found by itself in your launcher's folder. Or pick the {version}.jar file.",
   "Choose jar…": "Choose jar…",
   "A 64×64 (or 64×32) skin PNG and a 64×32 cape PNG, kept by the launcher and given to the game when this name plays. You see them on yourself in single player and on servers that send no skin of their own; other players see them only where the server shows skins for names (SkinsRestorer: /skin).": "A 64×64 (or 64×32) skin PNG and a 64×32 cape PNG, kept by the launcher and given to the game when this name plays. You see them on yourself in single player and on servers that send no skin of their own; other players see them only where the server shows skins for names (SkinsRestorer: /skin).",
-  "Offline launcher {version}": "Offline launcher {version}"
+  "Offline launcher {version}": "Offline launcher {version}",
+  "Checking and setting up PavoHorizon…": "PavoHorizon 확인 및 설정 중…",
+  "Install and update official PavoHorizon packages. Imported builds remain separate.": "공식 PavoHorizon 패키지를 설치하고 업데이트합니다. 가져온 빌드는 별도로 유지됩니다.",
+  "Install or import a compatible game build first: an imported client needs its game files.": "먼저 호환되는 게임 빌드를 설치하거나 가져오세요. 가져온 클라이언트에는 게임 파일이 필요합니다.",
+  "Installing the official PavoHorizon client…": "공식 PavoHorizon 클라이언트 설치 중…",
+  "Manually imported builds and external game versions appear here. Select one to use it, or remove it here.": "수동으로 가져온 빌드와 외부 게임 버전이 여기에 표시됩니다. 사용할 버전을 선택하거나 여기에서 제거하세요.",
+  "Preparing Minecraft resources…": "Minecraft 리소스 준비 중…"
 }
