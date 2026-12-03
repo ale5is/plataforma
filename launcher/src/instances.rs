@@ -674,8 +674,7 @@ pub fn play_time(played: Duration) -> String {
 }
 
 /// Turns the game's command into this instance: its own game folder, and a pack's mods. The
-/// player's answers that hold everywhere follow it in: data collection and No AI as the
-/// launcher has them, and options.txt and the offline name when it has none yet.
+/// player's No AI choice follows it, along with options.txt and the offline name when it has none yet.
 pub fn apply(cmd: &mut Command, instance: &Instance) -> Result<(), String> {
     instance.horizon()?;
     match instance.kind {
@@ -697,12 +696,6 @@ fn follow_player(game_home: &Path, home: &Path) {
         if !home.join(f).exists() && game_home.join(f).is_file() {
             let _ = fs::copy(game_home.join(f), home.join(f));
         }
-    }
-    let consent = horizon_telemetry::consent::Consent::path(game_home);
-    if consent.is_file() {
-        let to = horizon_telemetry::consent::Consent::path(home);
-        let _ = fs::create_dir_all(to.parent().unwrap());
-        let _ = fs::copy(consent, to);
     }
     let no_ai = horizon_core::no_ai::is_on(game_home);
     if horizon_core::no_ai::is_on(home) != no_ai {
