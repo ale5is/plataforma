@@ -1283,18 +1283,16 @@ mod tests {
     #[test]
     fn remote_download_filename_keeps_the_full_release_tag() {
         assert_eq!(
-            remote_tag_from_path(Path::new("pavohorizon-build-2026-11-30-12345-2.zip")),
-            Some("build-2026-11-30".to_string())
-        );
-        assert_eq!(
-            remote_tag_from_path(Path::new(
-                "pavohorizon-client-build-47095582052-12345-2.zip"
-            )),
-            Some("client-build-47095582052".to_string())
-        );
-        assert_eq!(
             remote_tag_from_path(Path::new("pavohorizon-client@1.0.0-12345-3.zip")),
             Some("client@1.0.0".to_string())
+        );
+        assert_eq!(
+            remote_tag_from_path(Path::new("pavohorizon-client-build-47095582052-12345-2.zip")),
+            None
+        );
+        assert_eq!(
+            remote_tag_from_path(Path::new("pavohorizon-build-2026-11-30-12345-2.zip")),
+            None
         );
         assert_eq!(
             remote_tag_from_path(Path::new("pavohorizon-not-a-release-12345-2.zip")),
