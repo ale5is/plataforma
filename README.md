@@ -72,7 +72,7 @@ The launcher can fetch the version JSON, client JAR, libraries and assets direct
 
 **Will a jar of another version (1.21, say) work?** No. Horizon reproduces 26.3 exactly: its data and network protocol are tied to that version. The launcher checks the file's checksum and says so when the jar isn't the right one.
 
-**Preparing asks for Java.** Preparing needs Java 25. The launcher looks for it in other launchers and downloads it when it finds none. If that fails, install [Java 25](https://adoptium.net/temurin/releases/?version=25) and try again.
+**Preparing cannot find Java.** On a clean setup, the launcher downloads the pinned Java 25 toolchain from Mojang, including the compiler needed to build Horizon's vanilla resource exporters. If Mojang's runtime download is blocked or incomplete, Home shows the preparation error and lets you retry; installing a matching JDK manually is only a fallback for restricted networks.
 
 **How do I play with friends?** Pause → Friends gives an invite code; LAN works too. Any server that lets players without an account in (`online-mode=false`) works; online-mode servers (Hypixel and the like) check every player's Minecraft license with Mojang and don't.
 
