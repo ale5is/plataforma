@@ -1147,5 +1147,18 @@
   "No signed game base is published in PavoHorizon releases yet.": "Todavía no hay una base del juego firmada publicada en los Releases de PavoHorizon.",
   "Ely.by": "Ely.by",
   "Could not import skin from Ely.by: {error}": "No se pudo importar la skin desde Ely.by: {error}",
-  "Not installed": "No instalado"
+  "Not installed": "No instalado",
+  "Add a native mod": "Añadir un mod nativo",
+  "Checking local bundle…": "Comprobando el paquete local…",
+  "Checking release…": "Comprobando la versión…",
+  "Import native mod": "Importar mod nativo",
+  "Includes manually imported builds and game versions installed from external release catalogs. Select a version to use it, or remove it here.": "Incluye compilaciones importadas manualmente y versiones del juego instaladas desde catálogos externos. Selecciona una versión para usarla o elimínala aquí.",
+  "Install and prepare a release first: PavoHorizon needs its game files.": "Primero instala y prepara una versión: PavoHorizon necesita sus archivos de juego.",
+  "Install and update the published PavoHorizon 1.0 client. Imported builds remain separate.": "Instala y actualiza el cliente publicado de PavoHorizon 1.0. Las compilaciones importadas permanecen separadas.",
+  "Installing local mod…": "Instalando el mod local…",
+  "Local bundle: {id} {version}.": "Paquete local: {id} {version}.",
+  "Minecraft {version} (Java Edition). The launcher downloads it from Mojang the first time, then prepares it with the required Java runtime.": "Minecraft {version} (Java Edition). La primera vez, el launcher lo descarga de Mojang y lo prepara con el entorno de ejecución de Java necesario.",
+  "Native mods run with full access to this computer. Only install a file you trust.": "Los mods nativos tienen acceso completo a este equipo. Instala únicamente archivos en los que confíes.",
+  "No install selected. You can download Minecraft directly from Mojang or choose an existing game folder.": "No hay ninguna instalación seleccionada. Puedes descargar Minecraft directamente desde Mojang o elegir una carpeta de juego existente.",
+  "Not prepared. Horizon can download Minecraft {version} directly from Mojang and prepare it, without Microsoft sign-in.": "No está preparado. Horizon puede descargar Minecraft {version} directamente desde Mojang y prepararlo sin iniciar sesión en Microsoft."
 }
