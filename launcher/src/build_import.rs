@@ -396,9 +396,10 @@ fn extract_pavo_package(archive_path: &Path, destination: &Path) -> Result<(), S
         let mut entry = archive
             .by_index(index)
             .map_err(|e| format!("Invalid package entry: {e}"))?;
-        let entry_name = entry
-            .name()
-            .map_or_else(|_| "<invalid entry name>".to_owned(), |name| name.into_owned());
+        let entry_name = entry.name().map_or_else(
+            |_| "<invalid entry name>".to_owned(),
+            |name| name.into_owned(),
+        );
         let relative = entry
             .enclosed_name()
             .ok_or_else(|| format!("Unsafe path in PavoHorizon package: {entry_name}"))?;
