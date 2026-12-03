@@ -13,7 +13,7 @@ use crate::i18n::{tr, trf};
 use crate::native_mods::{self, Target};
 use sha2::{Digest, Sha256};
 use std::fs;
-use std::io::{Cursor, Read, Seek};
+use std::io::{Cursor, Read, Seek, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -24,7 +24,8 @@ const RECORD: &str = "imported.json";
 const MAX_PROGRAM: u64 = 1 << 30;
 
 const REMOTE_REPO: &str = "ale5is/plataforma";
-const REMOTE_ASSET: &str = "PavoHorizon-client-windows-x64.zip";
+const REMOTE_ASSET: &str = "PavoHorizon-windows-x64.zip";
+const MAX_PACKAGE_BYTES: u64 = 4 << 30;
 
 /// The latest PavoHorizon client release signed by this fork's client-only key.
 #[derive(Clone, Debug)]
@@ -336,13 +337,13 @@ pub fn import_remote(path: &Path, requested: Option<&str>) -> Result<String, Str
     import_inner(path, requested, true, None)
 }
 
-/// Installs a published PavoHorizon release as its own version folder. Existing PavoHorizon
-/// folders are never overwritten, so the player can roll back after an update.
-pub fn import_pavo_remote(path: &Path, requested: Option<&str>) -> Result<String, String> {
+/// Installs the complete, signed PavoHorizon distribution as an independent version folder.
+/// No Horizon Nightly or other preinstalled game directory is used as a base.
+pub fn import_pavo_remote(path: &Path) -> Result<String, String> {
     let release_tag = remote_tag_from_path(path)
-        .ok_or("The downloaded PavoHorizon release has no valid version tag.")?;
+        .ok_or("The downloaded PavoHorizon release has no valid stable version tag.")?;
     verify_remote_archive(path, &release_tag)?;
-    import_inner(path, requested, true, Some(&release_tag))
+    install_pavo_package(path, &release_tag)
 }
 
 /// Re-check the tag-bound signature and archive digest at the installation boundary. This
@@ -367,7 +368,160 @@ fn verify_archive_sha256(path: &Path, expected: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn pavo_record(base: &str, sha256: &str, release_tag: &str) -> serde_json::Value {
+/// Extracts the signed package without allowing absolute paths, parent traversal or oversized
+/// entries. The package is staged in a private directory and is not visible as installed yet.
+fn extract_pavo_package(archive_path: &Path, destination: &Path) -> Result<(), String> {
+    let file = fs::File::open(archive_path).map_err(|e| format!("Could not open package: {e}"))?;
+    let mut archive = zip::ZipArchive::new(file).map_err(|e| format!("Invalid PavoHorizon ZIP: {e}"))?;
+    let mut total = 0u64;
+    for index in 0..archive.len() {
+        let mut entry = archive.by_index(index).map_err(|e| format!("Invalid package entry: {e}"))?;
+        let relative = entry
+            .enclosed_name()
+            .ok_or_else(|| format!("Unsafe path in PavoHorizon package: {}", entry.name()))?;
+        if relative.as_os_str().is_empty()
+            || relative.components().any(|part| !matches!(part, std::path::Component::Normal(_)))
+        {
+            return Err(format!("Unsafe path in PavoHorizon package: {}", entry.name()));
+        }
+        let target = destination.join(relative);
+        if entry.is_dir() {
+            fs::create_dir_all(&target).map_err(|e| format!("Could not create package directory: {e}"))?;
+            continue;
+        }
+        if !entry.is_file() {
+            return Err(format!("Unsupported non-file entry in package: {}", entry.name()));
+        }
+        let size = entry.size();
+        total = total.checked_add(size).ok_or("PavoHorizon package size overflow.")?;
+        if size > MAX_PACKAGE_BYTES || total > MAX_PACKAGE_BYTES {
+            return Err("PavoHorizon package exceeds the 4 GiB safety limit.".into());
+        }
+        if let Some(parent) = target.parent() {
+            fs::create_dir_all(parent).map_err(|e| format!("Could not create package directory: {e}"))?;
+        }
+        let mut output = fs::File::create(&target).map_err(|e| format!("Could not create package file: {e}"))?;
+        let copied = std::io::copy(&mut entry, &mut output)
+            .map_err(|e| format!("Could not extract {}: {e}", target.display()))?;
+        if copied != size {
+            return Err(format!("Truncated package entry: {}", target.display()));
+        }
+        output.flush().map_err(|e| format!("Could not flush package file: {e}"))?;
+    }
+    Ok(())
+}
+
+/// Validates the extracted distribution before it can become an installed version.
+fn validate_pavo_package(dir: &Path, release_tag: &str) -> Result<serde_json::Value, String> {
+    let metadata_path = dir.join("PavoHorizon-BUILD.json");
+    let metadata: serde_json::Value = serde_json::from_slice(
+        &fs::read(&metadata_path).map_err(|e| format!("Package metadata is missing: {e}"))?,
+    )
+    .map_err(|e| format!("Invalid PavoHorizon package metadata: {e}"))?;
+    let expected_version = release_tag.strip_prefix("client@").unwrap_or_default();
+    if metadata["product"].as_str() != Some("PavoHorizon")
+        || metadata["version"].as_str() != Some(expected_version)
+        || metadata["platform"].as_str() != Some("windows")
+        || metadata["architecture"].as_str() != Some("x86_64")
+        || metadata["minecraft_version"].as_str() != Some("26.3")
+        || metadata["includes_minecraft_files"].as_bool() != Some(false)
+    {
+        return Err("PavoHorizon package metadata does not match this stable Windows x64 release.".into());
+    }
+    for required in [
+        "horizon-client.exe",
+        "horizon-prepare.exe",
+        "research-lock.json",
+        "LICENSE",
+        "THIRD_PARTY_NOTICES.md",
+        "crates/horizon-prepare/src/lib.rs",
+        "tools/prepare_native_client.py",
+        "mods/horizon/src/test/java/dev/horizonlab/parity/VanillaHeightmapOracle.java",
+    ] {
+        if !dir.join(required).is_file() {
+            return Err(format!("PavoHorizon package is incomplete: missing {required}."));
+        }
+    }
+    let lock: serde_json::Value = serde_json::from_slice(
+        &fs::read(dir.join("research-lock.json")).map_err(|e| format!("Missing research lock: {e}"))?,
+    )
+    .map_err(|e| format!("Invalid research-lock.json: {e}"))?;
+    if lock["minecraft"]["version"].as_str() != Some("26.3") {
+        return Err("PavoHorizon package targets an unexpected Minecraft version.".into());
+    }
+    let client = fs::read(dir.join(CLIENT)).map_err(|e| format!("Could not read game client: {e}"))?;
+    if !is_game(&client) || !is_windows_x64_pe(&client) {
+        return Err("The package's horizon-client.exe is not a valid PavoHorizon Windows x64 game.".into());
+    }
+    let preparer = fs::read(dir.join("horizon-prepare.exe"))
+        .map_err(|e| format!("Could not read resource preparer: {e}"))?;
+    if !is_windows_x64_pe(&preparer) {
+        return Err("The package's horizon-prepare.exe is not a Windows x64 executable.".into());
+    }
+    Ok(metadata)
+}
+
+fn is_windows_x64_pe(bytes: &[u8]) -> bool {
+    if bytes.len() < 0x40 || &bytes[..2] != b"MZ" {
+        return false;
+    }
+    let offset = u32::from_le_bytes([bytes[0x3c], bytes[0x3d], bytes[0x3e], bytes[0x3f]]) as usize;
+    offset.checked_add(6).is_some_and(|end| end <= bytes.len())
+        && &bytes[offset..offset + 4] == b"PE\\0\\0"
+        && u16::from_le_bytes([bytes[offset + 4], bytes[offset + 5]]) == 0x8664
+}
+
+/// Publishes the complete package into its immutable, versioned folder only after all checks pass.
+fn install_pavo_package(path: &Path, release_tag: &str) -> Result<String, String> {
+    let versions = backend::version_dir("");
+    let tag = release_tag.to_owned();
+    let destination = versions.join(&tag);
+    let archive_bytes = fs::read(path).map_err(|e| format!("Could not read PavoHorizon package: {e}"))?;
+    let archive_hash = Sha256::digest(&archive_bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect::<String>();
+    if destination.join(".installed").is_file() {
+        let existing = fs::read_to_string(destination.join(PAVO_RECORD)).ok()
+            .and_then(|record| serde_json::from_str::<serde_json::Value>(&record).ok());
+        if existing.as_ref().and_then(|record| record["sha256"].as_str()) == Some(archive_hash.as_str()) {
+            let mut settings = backend::Settings::load();
+            settings.selected = Some(tag.clone());
+            settings.save()?;
+            return Ok(tag);
+        }
+        return Err(format!("{tag} is already installed with different contents; published releases are immutable."));
+    }
+    static INSTALLS: AtomicUsize = AtomicUsize::new(0);
+    let suffix = INSTALLS.fetch_add(1, Ordering::Relaxed);
+    let partial = versions.join(".importing").join(format!("{}-{}-{suffix}", tag, std::process::id()));
+    fs::create_dir_all(&partial).map_err(|e| format!("Could not stage PavoHorizon package: {e}"))?;
+    let result = (|| -> Result<(), String> {
+        extract_pavo_package(path, &partial)?;
+        let metadata = validate_pavo_package(&partial, release_tag)?;
+        let mut record = pavo_record(None, &archive_hash, release_tag);
+        record["commit"] = metadata["commit"].clone();
+        record["platform"] = metadata["platform"].clone();
+        record["architecture"] = metadata["architecture"].clone();
+        fs::write(partial.join(PAVO_RECORD), record.to_string())
+            .map_err(|e| format!("Could not save PavoHorizon release metadata: {e}"))?;
+        fs::write(partial.join(".installed"), "")
+            .map_err(|e| format!("Could not mark PavoHorizon as installed: {e}"))?;
+        fs::rename(&partial, &destination)
+            .map_err(|e| format!("Could not publish installed PavoHorizon folder: {e}"))?;
+        Ok(())
+    })();
+    if result.is_err() {
+        let _ = fs::remove_dir_all(&partial);
+    }
+    result?;
+    let mut settings = backend::Settings::load();
+    settings.selected = Some(tag.clone());
+    settings.save()?;
+    Ok(tag)
+}
+
+fn pavo_record(base: Option<&str>, sha256: &str, release_tag: &str) -> serde_json::Value {
     let display_version = release_tag.strip_prefix("client@").unwrap_or("1.0");
     serde_json::json!({
         "base": base,
@@ -491,7 +645,7 @@ fn import_inner(
                     .iter()
                     .map(|byte| format!("{byte:02x}"))
                     .collect();
-                let marker = pavo_record(&imported.base, &sha256, release_tag);
+                let marker = pavo_record(Some(&imported.base), &sha256, release_tag);
                 write_pavo_record(&backend::version_dir(&existing), &marker)?;
             }
             let mut settings = backend::Settings::load();
@@ -511,7 +665,7 @@ fn import_inner(
             .iter()
             .map(|byte| format!("{byte:02x}"))
             .collect();
-        pavo_record(&base, &sha256, release_tag)
+        pavo_record(Some(&base), &sha256, release_tag)
     });
     let tag = install_in_with_pavo(
         &backend::version_dir(""),
@@ -960,7 +1114,7 @@ mod tests {
             "file": REMOTE_ASSET,
             "sha256": "client-hash"
         });
-        let pavo = pavo_record("v0.2.97", "client-hash", "build-2026-12-01");
+        let pavo = pavo_record(Some("v0.2.97"), "client-hash", "build-2026-12-01");
         finish(&partial, &installed, &program, &imported, Some(&pavo)).unwrap();
         assert!(installed.join(".installed").is_file());
         let saved: serde_json::Value =
@@ -988,8 +1142,8 @@ mod tests {
     #[test]
     fn pavo_metadata_updates_replace_the_complete_record() {
         let root = dir("pavo-record-update");
-        let first = pavo_record("v0.2.97", "old-hash", "build-old");
-        let second = pavo_record("v0.2.97", "new-hash", "build-new");
+        let first = pavo_record(Some("v0.2.97"), "old-hash", "build-old");
+        let second = pavo_record(Some("v0.2.97"), "new-hash", "build-new");
         write_pavo_record(&root, &first).unwrap();
         write_pavo_record(&root, &second).unwrap();
         let saved: serde_json::Value =
