@@ -57,7 +57,7 @@ Currently, automated downloadable builds are provided for Windows. Linux and mac
 ## First run
 
 1. **Choose how to get the game files.** If you already have Minecraft 26.3, start it once in any launcher (official, TLauncher, Prism…). If you don't have the files, choose **Download and prepare**; the launcher downloads them directly from Mojang without a Microsoft sign-in. See [Mojang download setup](docs/descarga-minecraft-mojang.md).
-2. **Open PavoHorizon.** It checks the PavoHorizon catalog for a signed 1.0 game base. If one has not yet been published, the launcher says so; add an existing compatible build through Imported instead.
+2. **Open PavoHorizon.** It checks for the latest PavoHorizon 1.0 client build and a signed Horizon game base. If no compatible signed base is available, the launcher explains that instead of silently installing an external Nightly; you can add a compatible game build through Imported.
 3. **Press "Prepare"** on the Resources row. The launcher finds your `26.3.jar` and builds the textures and sounds from it: once, in a few minutes. If it can't find the jar, press **"Choose jar…"** and pick `26.3.jar`; it is usually in `.minecraft\versions\26.3\`.
 4. **Press "Play".**
 
