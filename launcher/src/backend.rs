@@ -5215,13 +5215,18 @@ mod tests {
             nightly: None,
         };
         let releases = [release("launcher@0.30.0")];
-        assert!(launcher_update_if_signed(&releases, "launcher@0.29.0", |_, _| false).is_none());
+        assert!(
+            launcher_update_if_signed(&releases, "launcher@0.29.0", |_, _| false).is_none()
+        );
         let verified = launcher_update_if_signed(&releases, "launcher@0.29.0", |tag, asset| {
             assert_eq!(tag, "launcher@0.30.0");
             assert_eq!(asset, "PavoHorizon-windows-x64.zip");
             true
         });
-        assert_eq!(verified.map(|release| release.tag).as_deref(), Some("launcher@0.30.0"));
+        assert_eq!(
+            verified.map(|release| release.tag).as_deref(),
+            Some("launcher@0.30.0")
+        );
     }
 
     /// The current PavoHorizon release pipelines publish the Windows launcher and client assets.
