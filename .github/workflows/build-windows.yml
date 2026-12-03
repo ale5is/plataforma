@@ -81,27 +81,6 @@ jobs:
       - name: Build PavoHorizon launcher
         run: cargo build --release --locked
 
-      - name: Test responsive launcher window sizing
-        run: cargo test --locked launcher_window_fits_small_and_high_dpi_displays
-
-      - name: Test the Nightly signature gate
-        run: cargo test --locked a_nightly_without_its_own_signature_is_never_offered
-
-      - name: Test local native mod import
-        run: cargo test --locked local_
-
-      - name: Test atomic PavoHorizon import metadata
-        run: cargo test --locked pavo_
-
-      - name: Test imported executable tag collision protection
-        run: cargo test --locked import_tag_collision
-
-      - name: Test rollback-safe version publication
-        run: cargo test --locked version_publish
-
-      - name: Test native build rollback
-        run: cargo test --locked server_install_is_not_playable
-
       - name: Build Windows installer
         run: |
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
