@@ -167,7 +167,10 @@ mod tests {
     fn client_updates_require_the_separate_client_signing_key() {
         const TAG: &str = "client-build-2099";
         let (client_key, _) = SigningKey::generate().unwrap();
-        let sums = sums_file(&[("PavoHorizon-client-windows-x64.zip".into(), sha256_hex(b"client"))]);
+        let sums = sums_file(&[(
+            "PavoHorizon-client-windows-x64.zip".into(),
+            sha256_hex(b"client"),
+        )]);
         let signature = client_key.sign(TAG, sums.as_bytes());
         let fetch = |url: &str| -> Result<Option<Vec<u8>>, String> {
             Ok(Some(
@@ -190,11 +193,16 @@ mod tests {
         );
         // The public verifier uses only the committed client key, never an arbitrary test key.
         let replay = |url: &str| -> Result<Option<Vec<u8>>, String> {
-            Ok(Some(if url.ends_with(SIGNATURE) { signature.clone() } else { sums.clone() }.into_bytes()))
+            Ok(Some(
+                if url.ends_with(SIGNATURE) {
+                    signature.clone()
+                } else {
+                    sums.clone()
+                }
+                .into_bytes(),
+            ))
         };
-        assert!(
-            client_digest(TAG, "PavoHorizon-client-windows-x64.zip", replay).is_err()
-        );
+        assert!(client_digest(TAG, "PavoHorizon-client-windows-x64.zip", replay).is_err());
         let wrong = |_: &str| -> Result<Option<Vec<u8>>, String> { Ok(None) };
         assert!(client_digest(TAG, "PavoHorizon-client-windows-x64.zip", wrong).is_err());
     }
