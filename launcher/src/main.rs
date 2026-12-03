@@ -1616,9 +1616,8 @@ impl Launcher {
         self.install_with(release);
     }
 
-    /// The original Horizon first-run flow installs its signed game base before preparing it.
-    /// PavoHorizon does the same only when its own client is first installed, then replaces the
-    /// game's executable with the downloaded PavoHorizon client in an independent version folder.
+    /// Installs a selected compatible external game release. PavoHorizon itself uses its
+    /// separately signed, self-contained package and never enters this game-release installer.
     fn install_with(&mut self, release: &Release) {
         if release.asset.is_none() || self.removing.contains(&release.tag) {
             return;
