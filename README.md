@@ -30,7 +30,7 @@
 - **Offline play stays available.** You can start the game under your own name without signing in. Builds configured with their own Microsoft application can also sign in optionally, verify Java Edition ownership and download Minecraft 26.3 directly from Mojang. This is needed for the automatic download and online-mode authentication; it does not remove offline play.
 - **Your own skin and cape.** Pick a skin PNG (classic or slim arms) and a cape PNG in Settings → Account: you wear them in single player and on servers that send no skin of their own.
 - **You can pick your own jar.** "Choose jar…" takes a `26.3.jar` from anywhere: TLauncher, your Downloads folder, a USB stick. Without a choice, the launcher finds it by itself in the folders of the official launcher, TLauncher, Prism, MultiMC, Modrinth, AstralRinth, ATLauncher, GDLauncher, Dawn and SKLauncher.
-- **PavoHorizon keeps its identity.** The launcher never replaces itself with an upstream binary. Its own executable updates are accepted only from PavoHorizon releases whose Ed25519 signature verifies. The default game catalog contains PavoHorizon 1.0 client builds only; their archive SHA-256 is checked against GitHub's release digest, while the underlying Horizon game files must pass the built-in Ed25519 release-signature check. Compatible external builds are kept separately in Imported.
+- **PavoHorizon keeps its identity.** The launcher installs only stable, versioned PavoHorizon packages from this repository. The complete Windows x64 package (game client, resource preparer, pinned metadata and required preparer sources) is verified with the dedicated PavoHorizon client Ed25519 key before installation. External game builds, including Nightly, appear in Imported only after the user imports them manually.
 - **PavoHorizon client.** The Windows client is built from this fork with the PavoHorizon fixes and safety checks; Nightly distributions are available only when imported manually.
 - **A Windows installer** with Start menu and optional desktop shortcuts. Current automated builds are published as GitHub Actions artifacts.
 
@@ -57,8 +57,8 @@ Currently, automated downloadable builds are provided for Windows. Linux and mac
 ## First run
 
 1. **Choose how to get the game files.** If you already have Minecraft 26.3, start it once in any launcher (official, TLauncher, Prism…). If you don't have the files, choose **Download and prepare**; the launcher downloads them directly from Mojang without a Microsoft sign-in. See [Mojang download setup](docs/descarga-minecraft-mojang.md).
-2. **Open PavoHorizon.** It checks for the latest PavoHorizon 1.0 client build and a signed Horizon game base. If no compatible signed base is available, the launcher explains that instead of silently installing an external Nightly; you can add a compatible game build through Imported.
-3. **Press "Prepare"** on the Resources row. The launcher finds your `26.3.jar` and builds the textures and sounds from it: once, in a few minutes. If it can't find the jar, press **"Choose jar…"** and pick `26.3.jar`; it is usually in `.minecraft\versions\26.3\`.
+2. **Open PavoHorizon.** It checks for the latest stable PavoHorizon package and installs that package directly. No Horizon Nightly or external game archive is downloaded as a prerequisite.
+3. **Press "Prepare"** on the Resources row. The package includes PavoHorizon’s resource preparer and its pinned metadata. The launcher finds your `26.3.jar` and builds the textures and sounds from your own Minecraft files. If it can't find the jar, press **"Choose jar…"** and pick `26.3.jar`; it is usually in `.minecraft\versions\26.3\`.
 4. **Press "Play".**
 
 Your offline name is changed with the player button at the top right; its skin in Settings → Account.
