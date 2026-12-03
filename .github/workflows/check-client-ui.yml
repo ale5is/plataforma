@@ -153,6 +153,9 @@ jobs:
           cargo test --locked -p horizon-client-render texture_
           cargo test --locked -p horizon-client-render atlas_sources::
 
+      - name: Test repro export privacy scrubbing
+        run: cargo test --locked -p horizon-client --lib game::repro::tests
+
       - name: Build Windows x64 game client
         env:
           RUSTFLAGS: -C target-feature=+crt-static

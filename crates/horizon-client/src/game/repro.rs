@@ -1681,7 +1681,13 @@ impl Scrubber {
 /// The places and names the bundle's text must not say: the user folder, the
 /// world and the server it was played on, and the other players' names.
 fn bundle_scrubber(dir: &Path, status: &Value) -> Scrubber {
-    let mut terms = vec![dir.display().to_string()];
+    // Redact the recording directory and its user-specific parent folders too (e.g.
+    // `/home/alice`), not just the deepest recording path.
+    let mut terms: Vec<String> = dir
+        .ancestors()
+        .filter(|path| path.components().count() >= 3)
+        .map(|path| path.display().to_string())
+        .collect();
     for path in ["/server/address", "/server/name", "/input/recording/world"] {
         if let Some(value) = status.pointer(path).and_then(Value::as_str) {
             terms.push(value.to_owned());
