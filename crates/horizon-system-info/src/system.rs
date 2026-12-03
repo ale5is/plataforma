@@ -203,7 +203,7 @@ fn cpu() -> Option<String> {
 /// `ProcessorNameString`. `PROCESSOR_IDENTIFIER` is only the fallback: it always holds the family,
 /// model and stepping (`AMD64 Family 25 Model 97 Stepping 2, AuthenticAMD`), which neither names the
 /// chip nor tells two chips of one family apart. The game, its crash report, the benchmark report
-/// and telemetry all read the CPU through this. Read once: every telemetry item and benchmark
+/// and local benchmark reports read the CPU through this. Read once per process: each report
 /// report would run `reg` again.
 pub fn windows_cpu() -> Option<String> {
     static CPU: OnceLock<Option<String>> = OnceLock::new();
