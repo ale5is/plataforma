@@ -1,9 +1,9 @@
-# Horizon Offline Launcher
+# PavoHorizon Launcher
 
-A small desktop app that installs Horizon builds, prepares them from your own copy of
-Minecraft (a launcher's folder, or a `26.3.jar` you pick with "Choose jar…"), and starts the
-client or a dedicated server, with or without a Microsoft account. A fork of the Horizon
-launcher: see the [repository's README](../README.md) for what differs. Built with
+A desktop app for installing PavoHorizon 1.0, preparing it from your own copy of Minecraft
+(a launcher's folder, or a `.jar` you pick with "Choose jar…"), and starting the client or a
+dedicated server, with or without a Microsoft account. It is based on the Horizon launcher;
+the repository README describes the PavoHorizon-specific changes. Built with
 [GPUI Fast](https://github.com/longbridge/gpui-fast), a fork of Zed's UI framework
 [GPUI](https://www.gpui.rs) that draws unchanged views from the last frame; it has its own Cargo
 workspace and is not part of the game's builds.
@@ -16,12 +16,11 @@ The opening, then Play ([clip](docs/opening.webm)):
 
 ## What it does
 
-- **Versions**: lists the published builds of horizon-rust/horizon (the current Nightly, the last
-  week's, then the releases from before), installs the build for this platform into its own
-  folder, and removes it again. **Import a game build…** takes a `horizon-client` you have (one
-  built on your fork's Actions, or the zip holding it) and installs it as `imported-<date>-<sha>`:
-  a copy of the selected release or Nightly's folder, game files included, with that program as the
-  game. Imported builds are listed apart as unsigned, and no update replaces them.
+- **Versions**: the default installation catalog contains PavoHorizon releases only and installs
+  PavoHorizon 1.0 into its own folder. **Imported** is a separate catalog for builds already
+  installed or added manually: it can contain any compatible Horizon distribution, including
+  Nightly builds, and lets you remove those builds without mixing them into the default catalog.
+  Imported builds are never silently replaced by PavoHorizon updates.
 - **Move data to another drive**: Settings → Data folder → Move… copies the launcher's
   installations, downloads and account files, the game's worlds and instances, and managed native
   build data to an empty folder. Close games and servers and wait for active jobs first. The launcher
@@ -110,10 +109,9 @@ The opening, then Play ([clip](docs/opening.webm)):
   folder stays the first one, "Horizon", exactly where it was; imported and registry modpacks are
   instances too, in their own folders as before; new ones go to `instances/<name>/` in the game's
   folder, empty but for the player's options and name, or a copy of another instance (never its
-  sign-in sessions, logs or data collection state). Names, icons (a block or item texture from the
+  sign-in sessions or logs). Names, icons (a block or item texture from the
   player's prepared files, or a colour) and groups are kept in `instances.json` in the launcher's
-  data folder, so renaming moves nothing. Every instance follows the launcher's data collection
-  answer and No AI. In the window, **+** beside Instances makes one, the sidebar lists them by
+  data folder, so renaming moves nothing. Every instance follows the launcher's No AI setting. In the window, **+** beside Instances makes one, the sidebar lists them by
   group (click one to play it), and Home's Instance row has Edit (name, group, icon), Copy and
   Open folder. The Instance row shows its play time and when it was last played: every run started
   from the window or `horizon-launcher play` adds to it (`instance list` shows it too). Each
@@ -237,7 +235,6 @@ The opening, then Play ([clip](docs/opening.webm)):
   keeping every field the launcher doesn't show and the servers joined with Direct Connection. The
   same from the command line: `horizon-launcher multiplayer [list|add|remove] [--instance <name>]`
   and `horizon-launcher play --server <address or name>`.
-- **Patch notes**: each release's notes, newest first, with a link to GitHub Sponsors. Quiet "Sponsor", "Discord" and "Website" links sit in the sidebar footer.
 
 Data lives in the platform's data directory (`~/.local/share/horizon-launcher` on Linux,
 `~/Library/Application Support/horizon-launcher` on macOS, `%APPDATA%\horizon-launcher` on
@@ -256,17 +253,11 @@ page `servers.json` (the list), `servers/<name>/` (the servers created there) an
   A changed choice reinstalls the selected version when automatic updates are on, and the game
   won't launch an installed build that conflicts with a manual choice. `horizon-launcher settings
   game-architecture auto|x64|arm64`.
-- **Updates**: Horizon ships only the Nightly (since 2026-10-28, docs/release-flow.md). The
-  launcher installs the current one (the `nightly` pre-release, checksums signed for the Nightly
-  channel) as `nightly-<date>-<commit>` and selects it when the player was on a Nightly, on the
-  newest release or on nothing; a version picked by hand or pinned by an instance stays, and so
-  does an imported build. Older
-  Nightlies are removed once nothing plays them. Worlds are never touched: they live in the game's
-  folder, not in a version's. The last week's Nightlies (`nightly-<date>`), the `vX.Y.Z`
-  releases and the old Alpha pre-releases stay on the Versions page to install by hand, never as
-  an update. The "Nightly builds" setting and its `nightly` key are gone (an old key is ignored);
-  its "Nightly" instance stays and keeps following the Nightly. The `update_channel` and
-  `beta_builds` keys older launchers wrote are ignored and dropped on the next save.
+- **Updates**: the default installation and update catalog is PavoHorizon 1.0. Imported builds
+  remain separate and are never selected as automatic PavoHorizon updates. The launcher only
+  offers its own executable update after the release's checksum manifest verifies with the
+  dedicated PavoHorizon Ed25519 key; it verifies the archive again before replacing the executable.
+  An unsigned, malformed or mismatched release is not offered as a launcher update.
 - **Game arguments**: extra arguments added to the game's command line (for example
   `--server-thread`), one line where quotes group a word with spaces. They are appended after the
   launcher's own arguments, kept as `game_args` in `settings.json`, and apply the next time the
@@ -281,11 +272,10 @@ page `servers.json` (the list), `servers/<name>/` (the servers created there) an
   Without one, `HTTPS_PROXY` and `HTTP_PROXY` are used when the launcher is started with them, and
   `NO_PROXY` names the hosts to reach directly, a modpack import's jars included. A server on this
   computer never goes through it.
-- **Links**: the Discord invite, the Sponsors page and the website come from `launcher/links.json` on main
-  (`{"discord": "...", "sponsor": "...", "website": "..."}`), so they change without a launcher release. Offline,
-  the launcher uses the same values built in; an empty address hides its button.
+- **Links**: the community and website links come from `launcher/links.json`; the app no longer
+  displays sponsor promotions or automatic collaborator-server recommendations.
 
-Long pages, dialogs, the server console and data previews have a visible scrollbar when
+Long pages, dialogs and the server console have a visible scrollbar when
 their content overflows. Drag the thumb or click the track to navigate without a mouse wheel.
 
 Pages and Home's landscape fill the window as it resizes. Windows uses a matching title
@@ -294,8 +284,8 @@ minimize, maximize/restore and close; macOS and Linux keep their system title ba
 
 ## Updates
 
-The launcher looks for a newer Nightly when it starts and every 30 minutes while it is open, and
-shows a small "available, Install" line on Play.
+The launcher checks PavoHorizon releases when it starts and periodically while it is open, and
+shows an available update on Play when a newer compatible PavoHorizon build exists.
 
 The launcher replaces itself with newer `launcher@` releases of this repository
 (`backend::REPO`), never with upstream's, whose account requirement would come back.
@@ -308,10 +298,10 @@ Horizon's own releases are read through Kira's read-only mirror
 off); when both fail the last saved answer is used, else the error names both. The release files
 themselves come from their download links, which that limit doesn't cover.
 
-It also updates itself from GitHub releases tagged `launcher@X.Y.Z` (the game's are `nightly`, and
-`vX.Y.Z` before 2026-10-28; neither is ever taken for the other). Before 0.2 they were `launcher-vX.Y.Z` and `vYYYY.MM.DD`:
+It updates itself only from signed GitHub releases tagged `launcher@X.Y.Z`; game releases are never
+used as launcher updates. Before 0.2 they were `launcher-vX.Y.Z` and `vYYYY.MM.DD`:
 every 0.2 tag counts as newer than all of those (docs/versioning.md). It downloads the new build, checks it
-against the release's signed `SHA256SUMS`, and says "A new version is available" in the sidebar with
+against the release's signed `SHA256SUMS` and the dedicated PavoHorizon key, and says "A new version is available" in the sidebar with
 **Update**: the window closes, the launcher's own file runs again as the installer (`apply-update`,
 `src/update_handoff.rs`), which waits for the window's process to exit, puts the new launcher in place (the
 binary, the `.app` bundle or the AppImage) and starts it. Closing the window with an update downloaded installs
@@ -389,8 +379,7 @@ and don't set `%ERRORLEVEL%` / `$LASTEXITCODE`. Scripts that need the exit code 
     horizon-launcher prepare [--minecraft <dir>] [--version <tag>]
     horizon-launcher play [--version <tag>] [--instance <name>] [--arg <ARG>]...   start the client; --arg passes an extra argument through (repeatable)
     horizon-launcher server [--dir <dir>] [--version <tag>] [--accept-eula]
-    horizon-launcher notes [<tag>]                  patch notes as plain text
-    horizon-launcher links                          the Discord, sponsor and website links
+    horizon-launcher links                          the community and website links
     horizon-launcher game-args [<line>]             show or set the extra arguments the game starts with
     horizon-launcher update [--check]               Horizon and the launcher
     horizon-launcher logs [--lines N] [--crash]     the end of the game's log, or its newest crash report
@@ -434,15 +423,9 @@ and don't set `%ERRORLEVEL%` / `$LASTEXITCODE`. Scripts that need the exit code 
     horizon-launcher servers run <server> -- <horizon-server command>   for example: servers run "My server" -- start
     horizon-launcher servers forget <server>        take it off the list (its folder stays)
     horizon-launcher benchmark [--repeats N]        measure the launcher (see Performance log)
-    horizon-launcher data [status]                  what data collection is allowed, the install ID, what waits
-    horizon-launcher data allow|deny <kinds|all>    performance, crashes, bugs, benchmarks
-    horizon-launcher data show                      exactly what would be sent
-    horizon-launcher data delete                    delete what was sent and what waits; new install ID
-    horizon-launcher data bug "<text>" [--log]      a bug report, printed for you to confirm first
-    horizon-launcher data benchmark <report.json>   upload a benchmark report, printed first
 
-`--json` prints JSON where there is something to report (`versions`, `install`, `notes`,
-`next`, `links`, `game-args`, `update --check`, `logs`, `account`, `benchmark`, `data`, `modpack`). Errors go to stderr with exit code 1. `server` runs in the terminal,
+`--json` prints JSON where there is something to report (`versions`, `install`, `next`, `links`,
+`game-args`, `update --check`, `logs`, `account`, `benchmark`, `modpack`). Errors go to stderr with exit code 1. `server` runs in the terminal,
 so lines you type reach its console. `HORIZON_LAUNCHER_HOME` replaces the data folder (for
 scripts and tests). Test runs also set `HORIZON_LAUNCHER_TRASH=<folder>` and
 `HORIZON_LAUNCHER_CLIPBOARD=<file>` inside their scratch folders: what Delete would move to the
@@ -505,20 +488,9 @@ The game writes its log to `logs/latest.log` in the game folder (`HORIZON_HOME`,
 `~/.local/share/horizon`, `~/Library/Application Support/horizon` or `%APPDATA%\horizon`), and
 archives the previous one at start as `logs/<date>-<n>.log.gz`, as Minecraft does. When it
 crashes it writes `crash-reports/crash-<date>_<time>-client.txt` beside them. When a game the
-launcher started crashes, the Play page says so, with buttons to open or copy the report, open the
-logs folder and report it on Discord; Settings has the logs folder too. A crash report leaves the
-machine only if you turn on crash reports (below).
-
-## Data collection
-
-The first time it opens, the launcher asks whether you want to send performance statistics,
-crash reports, bug reports and benchmark uploads, each on its own switch and all off until you
-turn one on ("Send nothing" is one click). Settings → Data collection changes them any time, shows
-exactly what would be sent (the JSON), and deletes everything sent from your install. It asks
-again only when what is collected changes. The game obeys the same answer, kept in
-`telemetry/consent.json` in the game folder. What waits is sent when the launcher starts and
-closes. Every field, the caps and the format: [docs/telemetry.md](../docs/telemetry.md).
-
+launcher started crashes, the Play page says so, with buttons to open or copy the report and open
+the logs folder; Settings has the logs folder too. Crash reports stay local unless the player
+explicitly copies or shares them.
 
 ## Performance log
 
@@ -531,11 +503,11 @@ to an issue about the launcher being slow. `horizon-launcher benchmark` measures
 as the OS's file cache allows), switches pages for a few seconds in each, rests 3 seconds to
 measure idle CPU, fetches the release list 3 times, and writes one report there with means and
 95% confidence intervals. Its window has to be on a screen that is awake. Session logs stay on
-your machine; a `benchmark` report is uploaded, dated to the day, only if you allowed benchmark
-uploads ([data collection](../docs/telemetry.md)).
+your machine. Running `horizon-launcher benchmark` writes a report locally for the player to inspect
+or share; it is never uploaded automatically.
 
-Long lists on Mods (results, installed entries, coverage reports and project versions), Versions
-and Patch notes build only nearby rows, including on their first frame. Variable row heights
+Long lists on Mods (results, installed entries, coverage reports and project versions) and Versions
+build only nearby rows, including on their first frame. Variable row heights
 are measured as they enter view; hidden ranges share spacers in the existing page scrollbar.
 On Windows, `cargo test --bin horizon-launcher desktop_list_renders_the_viewport_after_scrollbar_jumps
 -- --ignored` checks 10,000 rows of different heights in a real GPUI window (requires an awake desktop/GPU).
@@ -547,13 +519,11 @@ On Windows, `cargo test --bin horizon-launcher desktop_list_renders_the_viewport
 On NixOS, `nix-shell` in this folder provides the libraries GPUI links to (Wayland, X11,
 xkbcommon, Vulkan, fontconfig) and the ALSA and libudev files a native mod build looks up, so
 start the launcher from that shell to build native mods as well (#5248). macOS needs Xcode's
-command line tools. The `launcher`
-workflow builds all three platforms on every push to the `launcher` branch (or a
-`launcher-*` one), then installs the latest Horizon into a temporary folder and checks that the
-client starts (`--help`) and that the binaries import only system libraries (Windows).
+command line tools. The Windows build workflow compiles and tests the launcher, creates the installer and standalone
+executable, and uploads a self-update archive only when its Ed25519 signature verifies.
 
-    cargo test --lib    # tag separation, version order, update selection, notes as text,
-                        # the auto-install default, the links fallback
+    cargo test --lib    # tag separation, version order, update selection, the auto-install default,
+                        # the links fallback
 
 Geist and Geist Mono (SIL Open Font License, `crates/horizon-theme/fonts/OFL-*.txt`, shared with the game's on-screen keyboard) are
 bundled so the type is the same on every platform.
@@ -565,5 +535,4 @@ bundled so the type is the same on every platform.
 ![Friends over the internet](docs/servers-tailscale.png)
 ![Modpacks](docs/modpacks.png)
 ![Versions](docs/versions.png)
-![Patch notes](docs/patch-notes.png)
 ![Settings](docs/settings.png)
