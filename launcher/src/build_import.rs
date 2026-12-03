@@ -81,10 +81,10 @@ pub fn latest_remote_release() -> Result<RemoteRelease, String> {
                 continue;
             }
         };
-        selected = Some((release, asset, digest));
+        selected = Some((release, digest));
         break;
     }
-    let (release, asset, digest) = selected.ok_or_else(|| {
+    let (release, digest) = selected.ok_or_else(|| {
         signature_error.unwrap_or_else(|| {
             "No signed PavoHorizon client release was found. Unsigned builds cannot be installed as updates.".into()
         })
