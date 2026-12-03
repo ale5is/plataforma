@@ -1275,7 +1275,7 @@ fn execute(command: Cmd, as_json: bool) -> Result<(), String> {
                 "installed": is_installed,
             });
             if as_json {
-                json(vec![item]);
+                json(serde_json::Value::Array(vec![item]));
             } else {
                 println!("{:<24} {}  {}", release.tag, release.date, if is_installed { "installed" } else { "PavoHorizon 1.0" });
             }
