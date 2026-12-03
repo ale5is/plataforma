@@ -1,6 +1,9 @@
 name: Check and release PavoHorizon client
 
 on:
+  push:
+    branches:
+      - fix/launcher-responsive-hud-pavohorizon
   workflow_dispatch:
 
 permissions:
