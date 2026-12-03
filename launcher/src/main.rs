@@ -4046,7 +4046,7 @@ impl Launcher {
         page
     }
 
-    /// "Horizon crashed": the report and the logs, and where to report it.
+    /// "Horizon crashed": the local report and logs, available directly from the launcher.
     fn crash_notice(&self, crash: Crash, cx: &mut Context<Self>) -> Div {
         let t = self.theme;
         let mut actions = div().flex().flex_wrap().gap(px(8.)).mt(px(8.));
@@ -5209,7 +5209,7 @@ impl Launcher {
         let t = self.theme;
         let header = page_header(
             "Versions",
-            "Builds from GitHub. Each one installs into its own folder.",
+            "Install and update the published PavoHorizon 1.0 client. Imported builds remain separate.",
             &t,
         );
         // Measured again when the installed versions change.
