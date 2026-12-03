@@ -37,8 +37,7 @@ pub struct RemoteRelease {
     pub sha256: String,
 }
 
-/// Reads the newest published PavoHorizon build (including its prerelease builds) and its
-/// Windows x64 client asset. GitHub's /releases/latest excludes prereleases, so use the release list.
+/// Reads the newest stable, versioned PavoHorizon release and its Windows x64 package.
 pub fn latest_remote_release() -> Result<RemoteRelease, String> {
     if !cfg!(all(target_os = "windows", target_arch = "x86_64")) {
         return Err("The published PavoHorizon client is currently for Windows x64.".into());
@@ -58,10 +57,9 @@ pub fn latest_remote_release() -> Result<RemoteRelease, String> {
         let Some(tag) = release["tag_name"].as_str() else {
             continue;
         };
-        if !(tag.starts_with("client@")
-            || tag.starts_with("client-build-")
-            || tag.starts_with("build-"))
-        {
+        // Only stable, explicitly versioned PavoHorizon releases belong in the official
+        // installation channel. CI builds and legacy mixed packages are never candidates.
+        if release["prerelease"].as_bool().unwrap_or(true) || !is_stable_client_tag(tag) {
             continue;
         }
         let Some(asset) = release["assets"]
@@ -163,22 +161,17 @@ pub fn is_imported(version: &str) -> bool {
 
 const PAVO_RECORD: &str = "pavohorizon.json";
 
-/// Whether an installed game version belongs in the user's Imported versions list.
-/// This includes explicit program imports and ordinary game releases installed from an external
-/// catalog (including legacy Horizon Offline Launcher releases). PavoHorizon and native mod
-/// builds have their own sections.
+/// Whether a manually imported build belongs in the user's Imported versions list.
+/// Official PavoHorizon and native mod builds have their own sections. External versions only
+/// appear here after the user imports them into an `imported-` installation.
 pub fn is_visible_imported_version(version: &str) -> bool {
     visible_imported_version(version, is_pavo(version), native_mods::is_native(version))
 }
 
-/// A PavoHorizon client is stored under an imported-version tag, but belongs only in the
-/// dedicated PavoHorizon section. Native builds likewise have their own section.
+/// Only explicit imports belong here; installed Nightlies or other external game releases
+/// must not leak into this section merely because their folders exist.
 fn visible_imported_version(version: &str, pavo: bool, native: bool) -> bool {
-    !pavo
-        && !native
-        && (is_imported(version)
-            || backend::is_game_tag(version)
-            || crate::nightly::date_of(version).is_some())
+    !pavo && !native && is_imported(version)
 }
 
 /// Whether this installed game folder has the PavoHorizon client replacing its original program.
@@ -189,7 +182,10 @@ pub fn is_pavo(version: &str) -> bool {
 /// The visible name of a PavoHorizon client or a manually imported build.
 pub fn label(version: &str) -> Option<String> {
     if is_pavo(version) {
-        return Some("PavoHorizon 1.0".to_string());
+        let record = fs::read_to_string(backend::version_dir(version).join(PAVO_RECORD)).ok()?;
+        let json: serde_json::Value = serde_json::from_str(&record).ok()?;
+        let version = json["display_version"].as_str().unwrap_or("1.0");
+        return Some(format!("PavoHorizon {version}"));
     }
     let date = version.strip_prefix(PREFIX)?.get(..10)?;
     if date.len() == 10
@@ -372,13 +368,28 @@ fn verify_archive_sha256(path: &Path, expected: &str) -> Result<(), String> {
 }
 
 fn pavo_record(base: &str, sha256: &str, release_tag: &str) -> serde_json::Value {
+    let display_version = release_tag.strip_prefix("client@").unwrap_or("1.0");
     serde_json::json!({
         "base": base,
         "file": REMOTE_ASSET,
         "sha256": sha256,
         "release_tag": release_tag,
-        "display_version": "1.0"
+        "display_version": display_version
     })
+}
+
+/// Stable official client tags use exactly `client@MAJOR.MINOR.PATCH`.
+fn is_stable_client_tag(tag: &str) -> bool {
+    let Some(version) = tag.strip_prefix("client@") else {
+        return false;
+    };
+    let parts: Vec<_> = version.split('.').collect();
+    parts.len() == 3
+        && parts.iter().all(|part| {
+            !part.is_empty()
+                && part.bytes().all(|byte| byte.is_ascii_digit())
+                && (*part == "0" || !part.starts_with('0'))
+        })
 }
 
 /// Replaces the marker through a same-directory staging file, preserving the old complete
@@ -888,9 +899,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn imported_versions_list_includes_external_game_releases() {
+    fn imported_versions_list_contains_only_explicit_imports() {
         assert!(is_visible_imported_version("imported-20261202-abcdef0"));
-        assert!(is_visible_imported_version("v0.2.97"));
+        assert!(!is_visible_imported_version("v0.2.97"));
+        assert!(!is_visible_imported_version("nightly-2026-12-01-abcdef0"));
         assert!(!is_visible_imported_version("launcher@1.2.3"));
     }
 
@@ -928,8 +940,8 @@ mod tests {
         assert!(visible_imported_version(imported, false, false));
         assert!(!visible_imported_version(imported, true, false));
         assert!(!visible_imported_version(imported, false, true));
-        assert!(visible_imported_version("v0.2.97", false, false));
-        assert!(visible_imported_version(
+        assert!(!visible_imported_version("v0.2.97", false, false));
+        assert!(!visible_imported_version(
             "nightly-2026-12-01-abcdef0",
             false,
             false
@@ -1229,12 +1241,29 @@ mod tests {
         }
     }
     #[test]
-    fn externally_installed_nightlies_are_listed_as_imported_versions() {
-        assert!(is_visible_imported_version("nightly-2026-11-30-1234567"));
-        assert!(is_visible_imported_version("v0.2.97"));
+    fn nightlies_appear_only_after_explicit_import() {
+        assert!(!is_visible_imported_version("nightly-2026-11-30-1234567"));
+        assert!(!is_visible_imported_version("v0.2.97"));
         assert!(is_visible_imported_version("imported-2026-11-30-abcdef0"));
         assert!(!is_visible_imported_version("launcher@1.0.0"));
         assert!(!is_visible_imported_version("native-abcdef0-0123456789ab"));
+    }
+
+    #[test]
+    fn only_stable_semver_client_tags_are_official() {
+        for tag in ["client@1.0.0", "client@2.3.14"] {
+            assert!(is_stable_client_tag(tag), "{tag}");
+        }
+        for tag in [
+            "client-build-12345",
+            "build-2026-12-01",
+            "client@1.0",
+            "client@1.0.0-rc.1",
+            "client@01.0.0",
+            "client@1.0.0.1",
+        ] {
+            assert!(!is_stable_client_tag(tag), "{tag}");
+        }
     }
 
     #[test]
