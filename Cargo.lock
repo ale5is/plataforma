@@ -1768,15 +1768,8 @@ dependencies = [
 ]
 
 [[package]]
-name = "horizon-telemetry"
+name = "horizon-system-info"
 version = "0.1.0"
-dependencies = [
- "getrandom 0.3.4",
- "ruzstd",
- "serde",
- "serde_json",
- "ureq",
-]
 
 [[package]]
 name = "horizon-theme"
