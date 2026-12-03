@@ -16,10 +16,11 @@ The opening, then Play ([clip](docs/opening.webm)):
 
 ## What it does
 
-- **Versions**: the default installation catalog is reserved for signed PavoHorizon 1.0 releases; until a signed
-  game base is published, the panel explains that it is unavailable. **Imported** is a separate
-  catalog for builds already installed or added manually: it can contain any compatible Horizon distribution, including
-  Nightly builds, and lets you remove those builds without mixing them into the default catalog.
+- **Versions**: the default catalog contains PavoHorizon 1.0 client builds only. The client archive's
+  SHA-256 is checked against GitHub's release digest; its underlying Horizon game files must also pass
+  the built-in Ed25519 release-signature check. **Imported** is separate: it can contain compatible
+  external game builds, including Nightly versions, and lets you select or remove them without mixing
+  them into the PavoHorizon catalog.
   Imported builds are never silently replaced by PavoHorizon updates.
 - **Move data to another drive**: Settings → Data folder → Move… copies the launcher's
   installations, downloads and account files, the game's worlds and instances, and managed native
@@ -253,11 +254,11 @@ page `servers.json` (the list), `servers/<name>/` (the servers created there) an
   A changed choice reinstalls the selected version when automatic updates are on, and the game
   won't launch an installed build that conflicts with a manual choice. `horizon-launcher settings
   game-architecture auto|x64|arm64`.
-- **Updates**: the default installation and update catalog is PavoHorizon 1.0. Imported builds
-  remain separate and are never selected as automatic PavoHorizon updates. The launcher only
-  offers its own executable update after the release's checksum manifest verifies with the
-  dedicated PavoHorizon Ed25519 key; it verifies the archive again before replacing the executable.
-  An unsigned, malformed or mismatched release is not offered as a launcher update.
+- **Updates**: the default game panel installs PavoHorizon 1.0 client builds only; each client
+  archive is checked against GitHub's SHA-256 release digest, and its underlying game base is
+  verified with the built-in Horizon Ed25519 key. Imported builds never become automatic updates.
+  The launcher's own executable update is offered only after its checksum manifest verifies with the
+  dedicated PavoHorizon Ed25519 key; the archive is checked again before replacing the executable.
 - **Game arguments**: extra arguments added to the game's command line (for example
   `--server-thread`), one line where quotes group a word with spaces. They are appended after the
   launcher's own arguments, kept as `game_args` in `settings.json`, and apply the next time the
