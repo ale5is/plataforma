@@ -258,23 +258,3 @@ jobs:
           fi
 
           echo "client_signed=$([[ "$signing_ready" == "1" ]] && echo true || echo false)" >> "$GITHUB_OUTPUT"
-
-      - name: Upload signed PavoHorizon client package
-        if: steps.sign-client.outputs.client_signed == 'true'
-        uses: actions/upload-artifact@v4
-        with:
-          name: PavoHorizon-client-signed-windows-x64
-          path: |
-            dist/PavoHorizon-client-windows-x64.zip
-            dist/SHA256SUMS
-            dist/SHA256SUMS.sig
-          if-no-files-found: error
-          retention-days: 14
-
-      - name: Upload verified client artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: PavoHorizon-client-windows-x64
-          path: dist/PavoHorizon-client-windows-x64.zip
-          if-no-files-found: error
-          retention-days: 14
