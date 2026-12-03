@@ -16,7 +16,7 @@ MCP: none: the player's switch.
 
 ## `horizon-launcher versions`
 
-List Horizon releases, or the installed versions.
+List the current PavoHorizon client build, or the installed versions.
 
     horizon-launcher versions
 
@@ -26,7 +26,7 @@ MCP: `versions`.
 
 ## `horizon-launcher install`
 
-Download and install a release (a tag such as v2026.10.13, or "latest").
+Install the current PavoHorizon client build ("latest" or its exact build tag).
 
     horizon-launcher install <TAG>
 
