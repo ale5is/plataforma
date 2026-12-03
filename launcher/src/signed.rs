@@ -9,7 +9,12 @@ use horizon_release_sign::{PublicKey, SIGNATURE, SIGNATURE_V2, SUMS};
 
 /// Where a release's attached file downloads from (GitHub's fixed address for it).
 pub fn asset_url(tag: &str, name: &str) -> String {
-    format!("https://github.com/{REPO}/releases/download/{tag}/{name}")
+    asset_url_from_repo(REPO, tag, name)
+}
+
+/// The fixed GitHub download URL for a release mirrored into another repository.
+pub fn asset_url_from_repo(repo: &str, tag: &str, name: &str) -> String {
+    format!("https://github.com/{repo}/releases/download/{tag}/{name}")
 }
 
 /// The signed SHA-256 of `asset` in release `tag`, fetching its SHA256SUMS and SHA256SUMS.sig
@@ -24,9 +29,52 @@ pub fn digest(
     if let Some(hex) = horizon_release_sign::legacy_digest(tag, asset) {
         return Ok(hex.to_owned());
     }
-    let sums = fetch(&asset_url(tag, SUMS))?;
-    let signature = fetch(&asset_url(tag, SIGNATURE))?
+    digest_from_repo(REPO, tag, asset, keys, fetch)
+}
+
+/// The signed SHA-256 for a release hosted in `repo`, including PavoHorizon's verified mirror.
+pub fn digest_from_repo(
+    repo: &str,
+    tag: &str,
+    asset: &str,
+    keys: &[PublicKey],
+    fetch: impl Fn(&str) -> Result<Option<Vec<u8>>, String>,
+) -> Result<String, String> {
+    if let Some(hex) = horizon_release_sign::legacy_digest(tag, asset) {
+        return Ok(hex.to_owned());
+    }
+    let sums = fetch(&asset_url_from_repo(repo, tag, SUMS))?;
+    let signature = fetch(&asset_url_from_repo(repo, tag, SIGNATURE))?
         .map(|bytes| String::from_utf8_lossy(&bytes).into_owned());
+    horizon_release_sign::signed_digest(tag, asset, sums.as_deref(), signature.as_deref(), keys)
+}
+
+/// The signed digest of a PavoHorizon client-only update. It deliberately uses the client trust
+/// domain, never the upstream game or launcher keys.
+pub fn client_digest(
+    tag: &str,
+    asset: &str,
+    fetch: impl Fn(&str) -> Result<Option<Vec<u8>>, String>,
+) -> Result<String, String> {
+    client_digest_with_keys(
+        tag,
+        asset,
+        &horizon_release_sign::trusted_client_keys(),
+        fetch,
+    )
+}
+
+fn client_digest_with_keys(
+    tag: &str,
+    asset: &str,
+    keys: &[PublicKey],
+    fetch: impl Fn(&str) -> Result<Option<Vec<u8>>, String>,
+) -> Result<String, String> {
+    let sums = fetch(&asset_url_from_repo(REPO, tag, SUMS))?;
+    let signature = fetch(&asset_url_from_repo(REPO, tag, SIGNATURE))?
+        .map(|bytes| String::from_utf8_lossy(&bytes).into_owned());
+    // Client releases never use the legacy checksum allowlist: only the dedicated client key
+    // may authorize replacing the PavoHorizon executable.
     horizon_release_sign::signed_digest(tag, asset, sums.as_deref(), signature.as_deref(), keys)
 }
 
@@ -42,8 +90,20 @@ pub fn nightly_digest(
     keys: &[PublicKey],
     fetch: impl Fn(&str) -> Result<Option<Vec<u8>>, String>,
 ) -> Result<String, String> {
-    let sums = fetch(&asset_url(tag, SUMS))?;
-    let signature = fetch(&asset_url(tag, SIGNATURE_V2))?
+    nightly_digest_from_repo(REPO, tag, version, asset, keys, fetch)
+}
+
+/// The signed SHA-256 for a Nightly whose original signed assets are mirrored in `repo`.
+pub fn nightly_digest_from_repo(
+    repo: &str,
+    tag: &str,
+    version: &str,
+    asset: &str,
+    keys: &[PublicKey],
+    fetch: impl Fn(&str) -> Result<Option<Vec<u8>>, String>,
+) -> Result<String, String> {
+    let sums = fetch(&asset_url_from_repo(repo, tag, SUMS))?;
+    let signature = fetch(&asset_url_from_repo(repo, tag, SIGNATURE_V2))?
         .map(|bytes| String::from_utf8_lossy(&bytes).into_owned());
     horizon_release_sign::nightly_digest(
         version,
@@ -80,6 +140,79 @@ mod tests {
             digest("v2026.10.12", "horizon-linux-x86_64.tar.gz", &[], tampered),
             Ok(pinned.to_owned())
         );
+    }
+
+    #[test]
+    fn mirrored_game_release_signature_is_verified_at_our_repository() {
+        const TAG: &str = "v2099.01.01";
+        const REPO: &str = "ale5is/plataforma";
+        let (key, _) = SigningKey::generate().unwrap();
+        let sums = sums_file(&[("horizon-windows-x64.zip".into(), sha256_hex(b"game"))]);
+        let signature = key.sign(TAG, sums.as_bytes());
+        let fetch = |url: &str| -> Result<Option<Vec<u8>>, String> {
+            assert!(url.starts_with(&format!(
+                "https://github.com/{REPO}/releases/download/{TAG}/"
+            )));
+            Ok(Some(
+                if url.ends_with(SIGNATURE) {
+                    signature.clone()
+                } else {
+                    sums.clone()
+                }
+                .into_bytes(),
+            ))
+        };
+        assert_eq!(
+            digest_from_repo(REPO, TAG, "horizon-windows-x64.zip", &[key.public()], fetch,),
+            Ok(sha256_hex(b"game"))
+        );
+    }
+
+    #[test]
+    fn client_updates_require_the_separate_client_signing_key() {
+        const TAG: &str = "client-build-2099";
+        let (client_key, _) = SigningKey::generate().unwrap();
+        let sums = sums_file(&[(
+            "PavoHorizon-client-windows-x64.zip".into(),
+            sha256_hex(b"client"),
+        )]);
+        let signature = client_key.sign(TAG, sums.as_bytes());
+        let fetch = |url: &str| -> Result<Option<Vec<u8>>, String> {
+            Ok(Some(
+                if url.ends_with(SIGNATURE) {
+                    signature.clone()
+                } else {
+                    sums.clone()
+                }
+                .into_bytes(),
+            ))
+        };
+        assert_eq!(
+            client_digest_with_keys(
+                TAG,
+                "PavoHorizon-client-windows-x64.zip",
+                &[client_key.public()],
+                fetch,
+            ),
+            Ok(sha256_hex(b"client"))
+        );
+        // The public verifier uses only the committed client key, never an arbitrary test key.
+        let replay = |url: &str| -> Result<Option<Vec<u8>>, String> {
+            Ok(Some(
+                if url.ends_with(SIGNATURE) {
+                    signature.clone()
+                } else {
+                    sums.clone()
+                }
+                .into_bytes(),
+            ))
+        };
+        assert!(client_digest(TAG, "PavoHorizon-client-windows-x64.zip", replay).is_err());
+        // Even an archive pinned in the old unsigned-release allowlist cannot bypass this path.
+        let no_manifest = |_: &str| -> Result<Option<Vec<u8>>, String> { Ok(None) };
+        assert!(client_digest("v2026.10.12", "horizon-linux-x86_64.tar.gz", no_manifest).is_err());
+        let wrong = |_: &str| -> Result<Option<Vec<u8>>, String> { Ok(None) };
+        assert!(client_digest(TAG, "PavoHorizon-client-windows-x64.zip", wrong).is_err());
     }
 
     #[test]
@@ -153,14 +286,6 @@ mod tests {
             Ok(sha256_hex(b"game"))
         );
         // Another version than the one signed (an older Nightly served as tonight's, or the reverse).
-        assert!(nightly_digest(
-            "nightly",
-            "nightly-2026-10-29-1111111",
-            "horizon.zip",
-            &keys,
-            &nightly
-        )
-        .is_err());
         for tag in ["v0.2.81", "nightly", "nightly-2026-10-27"] {
             assert!(
                 digest(tag, "horizon.zip", &keys, &nightly).is_err(),

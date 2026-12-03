@@ -4,7 +4,7 @@
 //! repository.
 //!
 //!     horizon-release-sign verify --tag v2026.10.19 [--key <base64>] [--signature <file>] [--publishing] <folder>
-//!     horizon-release-sign keygen --public-out key.pub | gh secret set RELEASE_SIGNING_KEY --env release
+//!     cargo run -p horizon-release-sign -- keygen --public-out crates/horizon-release-sign/pavohorizon-launcher-keys.txt | gh secret set PAVOHORIZON_LAUNCHER_SIGNING_KEY
 //!
 //! `verify` checks SHA256SUMS.sig (or `--signature`, e.g. a Nightly's SHA256SUMS.v2.sig with
 //! `--tag nightly-<date>-<commit>`) and every file SHA256SUMS lists with the keys built in from

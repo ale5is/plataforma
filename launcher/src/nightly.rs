@@ -70,11 +70,23 @@ pub fn after_update(version: &str) {
         let _ = instances::edit(INSTANCE, |meta| meta.version = Some(version.to_owned()));
     }
     let selected = backend::Settings::load().selected;
-    let pinned: Vec<String> = instances::list()
+    let installed = backend::installed();
+    let mut pinned: Vec<String> = instances::list()
         .into_iter()
         .filter_map(|i| i.version)
         .collect();
-    for old in stale(&backend::installed(), version, selected.as_deref(), &pinned) {
+    // Imported clients are self-contained copies, but keep their recorded source Nightlies
+    // for rollback and for future imports based on the same game files. If metadata is unreadable,
+    // leave every Nightly in place rather than guessing which source is disposable.
+    let Some(imported_bases) = crate::build_import::base_versions(&installed) else {
+        return;
+    };
+    pinned.extend(imported_bases);
+    for old in stale(&installed, version, selected.as_deref(), &pinned) {
+        if backend::in_use(&old) {
+            eprintln!("Keeping old Nightly {old}: the game is running from it.");
+            continue;
+        }
         let _ = backend::remove(&old);
     }
 }
@@ -103,7 +115,6 @@ mod tests {
         Release {
             tag: NIGHTLY.into(),
             name: name.into(),
-            body: String::new(),
             date: date.into(),
             time: String::new(),
             asset: Some(("https://example/horizon.zip".into(), 1)),
@@ -141,10 +152,15 @@ mod tests {
             "nightly-2026-10-28-bbbbbbb",
             "nightly-2026-10-28-ccccccc",
             "nightly-2026-10-27-ddddddd",
+            "nightly-2026-10-26-eeeeeee",
             "v0.2.95",
         ]
         .map(String::from);
-        let pinned = ["nightly-2026-10-27-ddddddd".to_string()];
+        // One Nightly is pinned by an instance; another is the base recorded by PavoHorizon.
+        let pinned = [
+            "nightly-2026-10-27-ddddddd".to_string(),
+            "nightly-2026-10-26-eeeeeee".to_string(),
+        ];
         assert_eq!(
             stale(
                 &installed,

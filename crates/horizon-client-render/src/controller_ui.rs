@@ -65,6 +65,35 @@ pub struct Setting {
     pub item: Item,
     pub text: &'static str,
 }
+/// Explain the choice currently selected by settings that have several distinct meanings.
+fn choice_description(opt: Opt, pad: &PadSettings) -> Option<&'static str> {
+    Some(match opt {
+        Opt::PadGlyphs => match pad.glyphs {
+            GlyphStyle::Auto => "Shows the buttons of the controller you're using.",
+            GlyphStyle::Xbox => "Always shows Xbox buttons.",
+            GlyphStyle::PlayStation => "Always shows PlayStation buttons.",
+            GlyphStyle::Nintendo => "Always shows Nintendo buttons.",
+        },
+        Opt::PadKeyboard => match pad.keyboard {
+            gamepad::TextKeyboard::Auto => {
+                "Opens Steam's keyboard on a Steam Deck under Steam, and Horizon's otherwise."
+            }
+            gamepad::TextKeyboard::Horizon => "Always opens Horizon's keyboard.",
+            gamepad::TextKeyboard::Steam => "Always opens Steam's keyboard.",
+        },
+        Opt::PadLightbar => match pad.lightbar {
+            gamepad::Lightbar::Health => {
+                "A DualSense's light shows your health, from green through amber to red."
+            }
+            gamepad::Lightbar::Dimension => {
+                "A DualSense's light changes with the dimension you're in."
+            }
+            gamepad::Lightbar::Off => "A DualSense keeps its own light.",
+        },
+        _ => return None,
+    })
+}
+
 fn option(opt: Opt, text: &'static str) -> Setting {
     Setting {
         item: Item::Option(opt),
@@ -97,10 +126,16 @@ pub fn rows() -> Vec<(Page, Vec<(&'static str, Vec<Setting>)>)> {
             vec![
                 (
                     "Controller",
-                    vec![option(
-                        Opt::PadEnabled,
-                        "Off, the game ignores every controller for this player.",
-                    )],
+                    vec![
+                        option(
+                            Opt::PadEnabled,
+                            "Off, the game ignores every controller for this player.",
+                        ),
+                        option(
+                            Opt::PadHud,
+                            "Show button prompts while the controller is driving the game.",
+                        ),
+                    ],
                 ),
                 (
                     "Look",
@@ -271,6 +306,7 @@ impl Item {
         let c = &s.controller;
         match self {
             Item::Option(Opt::PadEnabled) => Some(c.enabled),
+            Item::Option(Opt::PadHud) => Some(c.hud),
             Item::Option(Opt::PadVibration) => Some(c.vibration),
             Item::Option(Opt::PadAdaptiveTriggers) => Some(c.adaptive_triggers),
             Item::Option(Opt::PadInvertX) => Some(c.invert_x),
@@ -565,7 +601,7 @@ impl ControllerUi {
             &cols,
             &lines,
             self.scroll.amount,
-            Page::name,
+            |page| lang::get(page.name()),
             |batch, setting: Setting, y| {
                 let item = setting.item;
                 let [rx, ry, rw, rh] = cols.row(y);
@@ -597,6 +633,7 @@ impl ControllerUi {
                             hover,
                             focused,
                             held: self.dragging == Some(item),
+                            key: None,
                         };
                         shell::row(batch, atlas, &cols, y, &view);
                     }
@@ -811,8 +848,12 @@ impl ControllerUi {
     /// What a row does. A binding names the controller's own buttons, and what else its button
     /// does when it shares it.
     fn description(&self, setting: Setting, s: &Settings) -> String {
-        let Item::Bind(action) = setting.item else {
-            return lang::get(setting.text);
+        let action = match setting.item {
+            Item::Bind(action) => action,
+            Item::Option(opt) => {
+                return lang::get(choice_description(opt, &s.controller).unwrap_or(setting.text));
+            }
+            _ => return lang::get(setting.text),
         };
         let pad = &s.controller;
         let style = self.context.style;
@@ -1241,6 +1282,15 @@ mod tests {
     }
 
     #[test]
+    fn controller_hud_setting_is_a_real_toggle() {
+        let mut settings = Settings::default();
+        let item = Item::Option(Opt::PadHud);
+        assert_eq!(item.switch(&settings), Some(true));
+        settings.controller.hud = false;
+        assert_eq!(item.switch(&settings), Some(false));
+    }
+
+    #[test]
     fn every_bindable_action_has_a_row_and_no_option_is_listed_twice() {
         let items: Vec<Item> = rows()
             .into_iter()
@@ -1257,6 +1307,7 @@ mod tests {
         // Every setting the old page had is still here.
         for opt in [
             Opt::PadEnabled,
+            Opt::PadHud,
             Opt::PadVibration,
             Opt::PadAdaptiveTriggers,
             Opt::PadLightbar,
@@ -1274,6 +1325,30 @@ mod tests {
             Opt::PadRepeatInterval,
         ] {
             assert!(items.contains(&Item::Option(opt)), "{opt:?}");
+        }
+    }
+
+    #[test]
+    fn selected_controller_choices_explain_their_current_meaning() {
+        let ui = ControllerUi::default();
+        let mut s = Settings::default();
+        for (opt, choices) in [
+            (Opt::PadGlyphs, 4),
+            (Opt::PadKeyboard, 3),
+            (Opt::PadLightbar, 3),
+        ] {
+            let setting = option(opt, "the fixed sentence");
+            let mut seen = Vec::new();
+            for _ in 0..choices {
+                let description = ui.description(setting, &s);
+                assert_ne!(description, "the fixed sentence", "{opt:?}");
+                assert!(
+                    !seen.contains(&description),
+                    "{opt:?} repeats {description}"
+                );
+                seen.push(description);
+                opt.cycle(&mut s, false, FB);
+            }
         }
     }
 
@@ -1406,6 +1481,13 @@ mod tests {
                     for row in rows {
                         lang::get(row.text);
                     }
+                }
+            }
+            let mut settings = Settings::default();
+            for opt in [Opt::PadGlyphs, Opt::PadKeyboard, Opt::PadLightbar] {
+                for _ in 0..4 {
+                    lang::get(choice_description(opt, &settings.controller).unwrap());
+                    opt.cycle(&mut settings, false, FB);
                 }
             }
             for text in [

@@ -2672,21 +2672,32 @@ fn install(
     finish: impl FnOnce(&Path) -> Result<(), String>,
 ) -> Result<(), String> {
     let from = backend::version_dir(base);
-    let partial = target.directory(&format!(".{version}.partial"));
+    // Native builds can be requested by overlapping UI/CLI work. Never share a staging folder.
+    static INSTALLS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let suffix = format!(
+        "{}-{}",
+        std::process::id(),
+        INSTALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    );
+    let partial = target.directory(&format!(".{version}.partial-{suffix}"));
+    let result = (|| -> Result<(), String> {
+        fs::create_dir_all(&partial).map_err(|e| e.to_string())?;
+        copy_base(&from, &partial, target)?;
+        let installed = partial.join(target.binary());
+        fs::copy(binary, &installed).map_err(|e| format!("The built game: {e}"))?;
+        fs::write(partial.join("native-mods.json"), about.to_string())
+            .map_err(|e| e.to_string())?;
+
+        // Post-build steps write into the staged tree. A failed step leaves the current build intact.
+        finish(&partial)?;
+        fs::write(partial.join(".installed"), "").map_err(|e| e.to_string())?;
+
+        let dir = target.directory(version);
+        let backup = target.directory(&format!(".{version}.previous-{suffix}"));
+        backend::publish_version_directory(&partial, &dir, &backup, version)
+    })();
     let _ = fs::remove_dir_all(&partial);
-    fs::create_dir_all(&partial).map_err(|e| e.to_string())?;
-    copy_base(&from, &partial, target)?;
-    let installed = partial.join(target.binary());
-    fs::copy(binary, &installed).map_err(|e| format!("The built game: {e}"))?;
-    fs::write(partial.join("native-mods.json"), about.to_string()).map_err(|e| e.to_string())?;
-    let dir = target.directory(version);
-    let _ = fs::remove_dir_all(&dir);
-    fs::rename(&partial, &dir).map_err(|e| e.to_string())?;
-    if let Err(e) = finish(&dir) {
-        let _ = fs::remove_dir_all(&dir);
-        return Err(e);
-    }
-    fs::write(dir.join(".installed"), "").map_err(|e| e.to_string())
+    result
 }
 
 /// Copies version folder `from` into `to` but for what a new build of `target` makes its own
@@ -4109,8 +4120,26 @@ mod tests {
             },
         )
         .unwrap();
-        assert!(!backend::installed().contains(&version.to_string()));
+
+        // A failed rebuild must not remove the last working native build.
+        let failed_binary = dir("server-install-failed").join("built");
+        fs::write(&failed_binary, b"broken replacement").unwrap();
+        let failed = install(
+            base,
+            version,
+            Target::Server,
+            &failed_binary,
+            &serde_json::json!({"target":"server"}),
+            |_| Err("post-build step failed".into()),
+        );
+        assert!(failed.is_err());
         let cached = Target::Server.directory(version);
+        assert_eq!(
+            fs::read(cached.join(Target::Server.binary())).unwrap(),
+            b"modded"
+        );
+        assert_eq!(fs::read(cached.join("native-data/test")).unwrap(), b"baked");
+        assert!(!backend::installed().contains(&version.to_string()));
         let output = dir("server-independent").join("export");
         export(&cached, &output).unwrap();
         fs::remove_dir_all(cached).unwrap();

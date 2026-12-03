@@ -8,7 +8,6 @@ mod art;
 mod blocks;
 mod cli;
 mod cli_tools;
-mod collection;
 mod console;
 mod console_page;
 mod crash_log;
@@ -28,7 +27,6 @@ mod glass_home_packs;
 mod glass_home_tabs;
 mod glass_instance;
 mod glass_instance_java;
-mod glass_notes;
 mod glass_palette;
 mod glass_settings;
 mod glass_shot_blur;
@@ -58,7 +56,6 @@ mod native_log_page;
 mod new_instance;
 mod owner_page;
 mod packs_page;
-mod partner;
 mod perf;
 mod plate;
 mod profile_heads;
@@ -95,7 +92,6 @@ use horizon_launcher::i18n::{self, tr, trf};
 use horizon_launcher::instances;
 use horizon_launcher::native_mods;
 use horizon_launcher::native_status;
-use horizon_launcher::telemetry;
 use scrollbar::Scrollbar;
 use std::borrow::Cow;
 use std::collections::{HashMap, VecDeque};
@@ -114,12 +110,11 @@ enum Page {
     Servers,
     /// What the player wears (`wardrobe_page.rs`), with the cosmetics flag on.
     Wardrobe,
-    Notes,
     Settings,
 }
 
 impl Page {
-    /// `HORIZON_LAUNCHER_PAGE=mods` (or `modpacks`, `resourcepacks`, `shaders`, `servers`, `versions`, `notes`,
+    /// `HORIZON_LAUNCHER_PAGE=mods` (or `modpacks`, `resourcepacks`, `shaders`, `servers`, `versions`,
     /// `settings`) opens on that page, for screenshots; Home otherwise (`getting-ready`: Home
     /// preparing, `home::getting_ready_preview`; `sign-in`: the owner gate's sheet with a
     /// made-up code, `owner_page::sign_in_preview`; `new-instance`: Home with the New instance
@@ -130,7 +125,6 @@ impl Page {
             Ok("servers") => Page::Servers,
             Ok("wardrobe") if horizon_cosmetics::forced() => Page::Wardrobe,
             Ok("versions") => Page::Versions,
-            Ok("notes") => Page::Notes,
             Ok("settings") => Page::Settings,
             _ => Page::Play,
         };
@@ -144,13 +138,12 @@ impl Page {
 
     /// Every page, with its name and icon: the top bar shows all but Settings, which has its
     /// own button.
-    const ALL: [(Page, &'static str, &'static str); 7] = [
+    const ALL: [(Page, &'static str, &'static str); 6] = [
         (Page::Play, "Home", "home"),
         (Page::Mods, "Mods", "package"),
         (Page::Servers, "Servers", "server"),
         (Page::Wardrobe, "Wardrobe", "user"),
         (Page::Versions, "Versions", "archive"),
-        (Page::Notes, "Patch notes", "notes"),
         (Page::Settings, "Settings", "sliders"),
     ];
 
@@ -238,7 +231,7 @@ struct Launcher {
     settings_marked: usize,
     /// The Mods page's project card, kept in view beside its list.
     mods_sticky: sticky::Sticky,
-    /// The rows of the page's long list (Versions, Patch notes) last drawn.
+    /// The rows of the page's long list (Versions) last drawn.
     long_list: cull::Cull,
     opening: Option<Opening>,
     updates: Updates,
@@ -270,7 +263,12 @@ struct Launcher {
     /// Import a game build (`build_import`, on the Versions page): whether one is being copied in,
     /// and why the last one failed.
     importing_build: bool,
+    pavo_download_progress: Option<f32>,
     import_error: Option<String>,
+    /// Latest remote PavoHorizon client release and its install pipeline.
+    pavo_release: Load<build_import::RemoteRelease>,
+    pavo_after_install: Option<std::path::PathBuf>,
+    pavo_after_prepare: Option<(std::path::PathBuf, String)>,
     /// Native mods (`native_mods`, on the Mods page): the build's step while it runs, why it
     /// failed, and the warning before a build while it is open, with the mods it names.
     native_step: Option<String>,
@@ -345,7 +343,7 @@ struct Launcher {
     settings: Settings,
     /// The last failed settings write, kept across page changes until a save succeeds.
     settings_save_error: Option<String>,
-    /// The Discord, sponsor and website links: built in until links.json on main has been read.
+    /// The Discord and website links: built in until links.json on main has been read.
     links: backend::Links,
     preparing: bool,
     prepare_log: VecDeque<String>,
@@ -417,14 +415,8 @@ struct Launcher {
     proxy_input: line_edit::LineEdit,
     proxy_focused: bool,
     proxy_focus: FocusHandle,
-    /// Opt-in data collection: the player's answer and Settings' section (`collection`).
-    collection: collection::Collection,
     /// Settings' "Connect an AI agent" (`agents_page`).
     agents: agents_page::AgentsUi,
-    /// How many play Horizon now, while the server answers ("N playing now" on the Play page).
-    playing: Option<u64>,
-    /// How many play on the official server now, while it answers ("M on the official SMP").
-    official_players: Option<u64>,
     tx: Sender<Msg>,
     rx: Receiver<Msg>,
     _appearance: Subscription,
@@ -525,30 +517,6 @@ impl Launcher {
             }
         })
         .detach();
-        // Counts the time a partner banner is on screen, until it may be hidden.
-        cx.spawn(async move |this, cx| loop {
-            cx.background_executor()
-                .timer(Duration::from_secs(10))
-                .await;
-            let counting = this.update(cx, |this, cx| {
-                let s = &mut this.settings;
-                if s.partner_hidden || s.partner_seen_secs >= partner::SEEN_BEFORE_HIDE {
-                    return false;
-                }
-                // On screen on every page: the card in the sidebar, the banner on Servers.
-                s.partner_seen_secs += 10;
-                if s.partner_seen_secs % 60 == 0 || s.partner_seen_secs >= partner::SEEN_BEFORE_HIDE
-                {
-                    this.save_settings();
-                    cx.notify();
-                }
-                true
-            });
-            if !matches!(counting, Ok(true)) {
-                break;
-            }
-        })
-        .detach();
         let mut settings = Settings::load();
         i18n::set(settings.language());
         if settings.minecraft_dir.is_none() {
@@ -567,13 +535,15 @@ impl Launcher {
             });
         }
         let installed = backend::installed();
-        if settings
-            .selected
-            .as_ref()
-            .is_none_or(|s| !installed.contains(s))
-        {
-            settings.selected = installed.first().cloned();
-        }
+        // Keep an explicit player choice. PavoHorizon is the first-run fallback, not a
+        // forced selection on every launch; installing another version must not steal the choice.
+        let pavo = installed
+            .iter()
+            .filter(|tag| build_import::is_pavo(tag))
+            .max()
+            .cloned();
+        settings.selected = selection_at_start(&installed, settings.selected.take(), pavo);
+
         // Pin the window's chrome (macOS title bar) to the choice before the theme reads
         // `window.appearance()`, so both draw the same look.
         titlebar::apply_appearance(window, settings.appearance);
@@ -615,7 +585,11 @@ impl Launcher {
             disk_for: Vec::new(),
             install_error: None,
             importing_build: false,
+            pavo_download_progress: None,
             import_error: None,
+            pavo_release: Load::Loading,
+            pavo_after_install: None,
+            pavo_after_prepare: None,
             native_step: None,
             native_started: None,
             native_done: None,
@@ -701,10 +675,7 @@ impl Launcher {
             quick_play: None,
             client_run: None,
             client_vars: Vec::new(),
-            collection: collection::Collection::load(),
             agents: agents_page::AgentsUi::default(),
-            playing: None,
-            official_players: None,
             tx,
             rx,
             _appearance: appearance,
@@ -809,9 +780,6 @@ impl Launcher {
             this.wardrobe_preview();
         }
         // What the game and the launcher kept, if the player allows it and there is a server.
-        telemetry::send_in_background();
-        telemetry::watch_playing(this.tx.clone());
-        telemetry::watch_official(this.tx.clone());
         this
     }
 
@@ -970,6 +938,16 @@ impl Launcher {
         let Some(release) = self.updates.horizon.clone() else {
             return;
         };
+        // Older in-place PavoHorizon installs share the upstream tag's directory. Protect only
+        // that exact target; separately imported PavoHorizon builds are complete copies and must
+        // not prevent the player from updating their ordinary Horizon installations.
+        if self
+            .installed
+            .iter()
+            .any(|tag| tag == &release.tag && build_import::is_pavo(tag))
+        {
+            return;
+        }
         if self.installing.is_some() || self.removing.contains(&release.tag) {
             return;
         }
@@ -1067,6 +1045,7 @@ impl Launcher {
     }
 
     fn fetch_startup_releases(&mut self) {
+        self.fetch_pavo_release();
         self.checked = Some(Instant::now());
         let tx = self.tx.clone();
         std::thread::spawn(move || {
@@ -1074,6 +1053,14 @@ impl Launcher {
                 let _ = tx.send(Msg::Releases(releases));
             });
             let _ = tx.send(Msg::Updates(updates.map(Box::new)));
+        });
+    }
+
+    fn fetch_pavo_release(&mut self) {
+        self.pavo_release = Load::Loading;
+        let tx = self.tx.clone();
+        std::thread::spawn(move || {
+            let _ = tx.send(Msg::PavoRelease(build_import::latest_remote_release()));
         });
     }
 
@@ -1112,6 +1099,9 @@ impl Launcher {
         while let Ok(msg) = self.rx.try_recv() {
             changed = true;
             match msg {
+                Msg::PavoRelease(result) => {
+                    self.pavo_release = result.map_or_else(Load::Failed, Load::Ready);
+                }
                 Msg::Releases(r) => {
                     if let (Ok(_), Some(checked)) = (&r, self.checked) {
                         self.perf.record_since("launcher.release_list_ms", checked);
@@ -1121,7 +1111,6 @@ impl Launcher {
                 Msg::Links(links) => {
                     // The official server may have moved: its list entry and its count follow.
                     self.multiplayer.stale();
-                    telemetry::set_official_server(&links.official_server);
                     self.links = links;
                 }
                 // The page reads is_prepared when drawn; `changed` redraws it.
@@ -1170,8 +1159,6 @@ impl Launcher {
                         Err(e) => self.sign_in_state = Some(SignInState::Done(Err(e))),
                     }
                 }
-                Msg::Playing(playing) => self.playing = playing,
-                Msg::OfficialPlayers(players) => self.official_players = players,
                 Msg::JavaGame(id, home, cmd) => {
                     self.starting_client = None;
                     let spawned = cmd.and_then(|(cmd, vars)| {
@@ -1302,6 +1289,10 @@ impl Launcher {
                     self.installing = None;
                     self.bar = (0., 0.);
                     self.installed = backend::installed();
+                    let pavo_after_install = self.pavo_after_install.take();
+                    let install_succeeded = result.is_ok();
+                    let install_failure = result.as_ref().err().cloned();
+                    let installed_tag = tag.clone();
                     let as_update = self.update_install.take().filter(|(t, _)| *t == tag);
                     let for_instance = self.instance_install.take_if(|t| *t == tag).is_some();
                     if let (Ok(()), Some(started)) = (&result, self.install_started.take()) {
@@ -1337,6 +1328,18 @@ impl Launcher {
                     if let Some(next) = self.install_next.take() {
                         self.install_for_instance(next);
                     }
+                    if let Some(path) = pavo_after_install {
+                        if install_succeeded {
+                            self.pavo_after_prepare = Some((path, installed_tag.clone()));
+                            self.prepare(backend::MinecraftFrom::Mojang);
+                        } else {
+                            self.pavo_fail(
+                                Some(path),
+                                install_failure
+                                    .unwrap_or_else(|| "The base game installation failed.".into()),
+                            );
+                        }
+                    }
                 }
                 Msg::Removed(tag, result) => {
                     self.removing.retain(|t| *t != tag);
@@ -1354,12 +1357,69 @@ impl Launcher {
                 Msg::DiskUse(disk) => self.disk = disk,
                 Msg::Imported(result) => {
                     self.importing_build = false;
+                    self.pavo_after_install = None;
+                    self.pavo_after_prepare = None;
                     self.installed = backend::installed();
                     match result {
                         // `build_import::import` saved the selection; this keeps the window's copy.
-                        Ok(tag) => self.settings.selected = Some(tag),
+                        Ok(tag) => {
+                            self.settings.selected = Some(tag.clone());
+                            if build_import::is_pavo(&tag) {
+                                // PavoHorizon can be imported into its own folder. Keep the
+                                // source Nightlies of every imported client (including other
+                                // imported builds) for rollback and future imports. If any
+                                // installed import has unreadable metadata, fail safe and prune
+                                // nothing rather than guessing which source folder is disposable.
+                                let installed = backend::installed();
+                                let protected_bases = build_import::base_versions(&installed);
+                                // Never remove a Nightly assigned to one of this launcher's
+                                // instances, even though PavoHorizon itself no longer needs its
+                                // source folder after the independent copy has completed.
+                                let instance_versions: Vec<String> = instances::list()
+                                    .into_iter()
+                                    .filter_map(|instance| instance.version)
+                                    .collect();
+                                let obsolete: Vec<String> =
+                                    protected_bases.map_or_else(Vec::new, |bases| {
+                                        installed
+                                            .into_iter()
+                                            .filter(|version| {
+                                                version != &tag
+                                                    && !bases.contains(version)
+                                                    && !instance_versions.contains(version)
+                                                    && !build_import::is_pavo(version)
+                                                    && horizon_launcher::nightly::date_of(version)
+                                                        .is_some()
+                                            })
+                                            .collect()
+                                    });
+                                let tx = self.tx.clone();
+                                std::thread::spawn(move || {
+                                    let mut removed = Vec::new();
+                                    for version in obsolete {
+                                        if backend::in_use(&version) {
+                                            eprintln!(
+                                                "Keeping old Nightly {version}: the game is running from it."
+                                            );
+                                            continue;
+                                        }
+                                        if backend::remove_version(&version).is_ok() {
+                                            removed.push(version);
+                                        }
+                                    }
+                                    let _ = tx.send(Msg::Pruned(removed));
+                                });
+                            }
+                        }
                         Err(e) => self.import_error = Some(e),
                     }
+                }
+                Msg::PavoProgress(progress) => {
+                    self.pavo_download_progress = Some(progress.clamp(0.0, 1.0));
+                }
+                Msg::PavoDownloaded(result) => self.pavo_downloaded(result, cx),
+                Msg::ElySkinDownloaded(name, result) => {
+                    self.ely_skin_downloaded(&name, result);
                 }
                 Msg::Pruned(gone) => {
                     if !gone.is_empty() {
@@ -1447,6 +1507,8 @@ impl Launcher {
                     match job {
                         Job::Prepare => {
                             self.preparing = false;
+                            let prepare_succeeded = error.is_none();
+                            let pavo_after_prepare = self.pavo_after_prepare.take();
                             // Play pressed before the version was prepared plays now.
                             if let Some(tag) = self.play_when_prepared.take() {
                                 if error.is_none() && backend::is_prepared(&tag) {
@@ -1468,6 +1530,16 @@ impl Launcher {
                                     .filter(|_| e.starts_with("Exited with"));
                                 tail.map_or(e.clone(), |t| format!("{e}: {t}"))
                             });
+                            if let Some((path, base)) = pavo_after_prepare {
+                                if prepare_succeeded && backend::is_prepared(&base) {
+                                    self.start_pavo_import(path, base, cx);
+                                } else {
+                                    let error = self.prepare_error.clone().unwrap_or_else(|| {
+                                        "The base game resources could not be prepared.".into()
+                                    });
+                                    self.pavo_fail(Some(path), error);
+                                }
+                            }
                         }
                         Job::Client => {
                             self.client = None;
@@ -1625,6 +1697,17 @@ impl Launcher {
     }
 
     fn install(&mut self, release: &Release) {
+        self.install_with(release, false);
+    }
+
+    /// The original Horizon first-run flow installs its signed game base before preparing it.
+    /// PavoHorizon does the same only when its own client is first installed, then replaces the
+    /// game's executable with the downloaded PavoHorizon client in an independent version folder.
+    fn install_pavo_base(&mut self, release: &Release) {
+        self.install_with(release, true);
+    }
+
+    fn install_with(&mut self, release: &Release, pavo_base: bool) {
         if release.asset.is_none() || self.removing.contains(&release.tag) {
             return;
         }
@@ -1638,7 +1721,11 @@ impl Launcher {
             let progress = |p| {
                 let _ = tx.send(Msg::Progress(tag.clone(), p));
             };
-            let result = backend::install(&release, progress);
+            let result = if pavo_base {
+                backend::install_pavo_base(&release, progress)
+            } else {
+                backend::install(&release, progress)
+            };
             let _ = tx.send(Msg::Installed(tag, result));
         });
     }
@@ -1647,8 +1734,7 @@ impl Launcher {
     /// the window must keep drawing meanwhile. `Msg::Removed` ends it.
     fn remove(&mut self, tag: &str) {
         self.confirm_remove = None;
-        let installing = self.installing.as_ref().map(|(t, _)| t.as_str());
-        if !removable(&self.installed, installing, &self.removing, tag) {
+        if !self.can_remove_version(tag) {
             return;
         }
         self.install_error = None;
@@ -1691,8 +1777,19 @@ impl Launcher {
     }
     /// Whether a build may be imported now. A removal still running could take
     /// the folder of the same program imported again.
+    fn can_change_version(&self) -> bool {
+        !self.importing_build
+            && self.installing.is_none()
+            && !self.preparing
+            && self.removing.is_empty()
+    }
+
     fn can_import_build(&self) -> bool {
-        !self.importing_build && self.removing.is_empty()
+        self.can_change_version()
+    }
+
+    fn can_remove_version(&self, tag: &str) -> bool {
+        self.can_change_version() && removable(&self.installed, None, &self.removing, tag)
     }
     /// Starts importing the build at `path` on a thread, as the picker does.
     /// Separate from [`Self::import_build`] so a file dropped on the window can
@@ -1709,6 +1806,327 @@ impl Launcher {
             let _ = tx.send(Msg::Imported(build_import::import(&path, None)));
         });
         cx.notify();
+    }
+
+    /// Downloads the latest PavoHorizon client, then layers it onto an installed and prepared
+    /// base. If there is no base yet, the user must explicitly import or install one from a supported source.
+    fn install_pavo_build(&mut self, cx: &mut Context<Self>) {
+        if self.importing_build
+            || self.installing.is_some()
+            || self.preparing
+            || !self.removing.is_empty()
+        {
+            return;
+        }
+        let Load::Ready(release) = &self.pavo_release else {
+            return;
+        };
+        let release = release.clone();
+        self.importing_build = true;
+        self.pavo_download_progress = Some(0.0);
+        self.import_error = None;
+        let tx = self.tx.clone();
+        std::thread::spawn(move || {
+            let progress_tx = tx.clone();
+            let result = build_import::download_remote_release(&release, move |progress| {
+                let _ = progress_tx.send(Msg::PavoProgress(progress.clamp(0.0, 1.0)));
+            });
+            let _ = tx.send(Msg::PavoDownloaded(result));
+        });
+        cx.notify();
+    }
+
+    fn pavo_downloaded(
+        &mut self,
+        result: Result<std::path::PathBuf, String>,
+        cx: &mut Context<Self>,
+    ) {
+        self.pavo_download_progress = None;
+        let path = match result {
+            Ok(path) => path,
+            Err(error) => {
+                self.importing_build = false;
+                self.import_error = Some(error);
+                return;
+            }
+        };
+        if self.installing.is_some() || self.preparing {
+            self.pavo_fail(
+                Some(path),
+                "Wait for the current installation or preparation to finish, then try again."
+                    .into(),
+            );
+            return;
+        }
+        let installed = backend::installed();
+        // Updating PavoHorizon must use stable game resources, not whichever Nightly happens
+        // to sort first in the shared versions directory. Keep the current Pavo base only when
+        // it is a still-installed stable release; otherwise honor the user's stable selection,
+        // then another installed stable release. If none exists, stop and ask the player to import a game build.
+        let stable = |tag: &str| backend::is_game_tag(tag);
+        let selected_stable = self
+            .settings
+            .selected
+            .as_deref()
+            .filter(|tag| installed.iter().any(|installed| installed == *tag))
+            .filter(|tag| stable(tag))
+            .map(str::to_owned);
+        let existing_stable_base = installed
+            .iter()
+            .filter(|tag| build_import::is_pavo(tag))
+            .filter_map(|tag| build_import::pavo_base(tag))
+            .find(|base| stable(base) && installed.contains(base));
+        let base = selected_stable
+            .clone()
+            .or(existing_stable_base)
+            .or_else(|| {
+                installed
+                    .iter()
+                    .find(|tag| stable(tag) && backend::is_prepared(tag))
+                    .cloned()
+            })
+            .or(selected_stable)
+            .or_else(|| installed.iter().find(|tag| stable(tag)).cloned());
+        if let Some(base) = base {
+            if backend::is_prepared(&base) {
+                self.start_pavo_import(path, base, cx);
+            } else {
+                self.pavo_after_prepare = Some((path, base.clone()));
+                self.settings.selected = Some(base);
+                if !self.save_settings() {
+                    let error = self
+                        .settings_save_error
+                        .clone()
+                        .unwrap_or_else(|| "Could not select the installed base version.".into());
+                    if let Some((path, _)) = self.pavo_after_prepare.take() {
+                        self.pavo_fail(Some(path), error);
+                    }
+                    return;
+                }
+                self.prepare(backend::MinecraftFrom::Mojang);
+            }
+            return;
+        }
+        // Match the original Horizon launcher's clean-install sequence: install the newest
+        // signed game build (including the current Nightly), prepare its resources, then layer
+        // our PavoHorizon client over it. This is a private base dependency, not an entry in
+        // PavoHorizon's default install catalog; imported-version management still exposes it.
+        let base_release = match &self.releases {
+            Load::Ready(releases) => backend::latest(releases).cloned(),
+            _ => None,
+        };
+        if let Some(release) = base_release {
+            let base = release.tag.clone();
+            if installed.contains(&base) {
+                if backend::is_prepared(&base) {
+                    self.start_pavo_import(path, base, cx);
+                } else {
+                    self.pavo_after_prepare = Some((path, base.clone()));
+                    self.settings.selected = Some(base);
+                    if !self.save_settings() {
+                        let error = self.settings_save_error.clone().unwrap_or_else(|| {
+                            "Could not select the installed base version.".into()
+                        });
+                        if let Some((path, _)) = self.pavo_after_prepare.take() {
+                            self.pavo_fail(Some(path), error);
+                        }
+                        return;
+                    }
+                    self.prepare(backend::MinecraftFrom::Mojang);
+                }
+            } else {
+                self.pavo_after_install = Some(path);
+                self.install_pavo_base(&release);
+            }
+            return;
+        }
+        self.pavo_fail(
+            Some(path),
+            "No compatible signed Horizon game build is available for the initial PavoHorizon installation. Retry when the release list is available.".into(),
+        );
+    }
+
+    fn start_pavo_import(
+        &mut self,
+        path: std::path::PathBuf,
+        base: String,
+        cx: &mut Context<Self>,
+    ) {
+        let tx = self.tx.clone();
+        std::thread::spawn(move || {
+            let result = build_import::import_pavo_remote(&path, Some(&base));
+            let _ = std::fs::remove_file(&path);
+            let _ = tx.send(Msg::Imported(result));
+        });
+        cx.notify();
+    }
+
+    fn pavo_fail(&mut self, path: Option<std::path::PathBuf>, error: String) {
+        if let Some(path) = path {
+            let _ = std::fs::remove_file(path);
+        }
+        self.pavo_after_install = None;
+        self.pavo_after_prepare = None;
+        self.importing_build = false;
+        self.import_error = Some(error);
+    }
+
+    fn pavo_build_panel(&self, cx: &mut Context<Self>) -> Div {
+        let t = self.theme;
+        let installed_pavo = self.installed.iter().any(|tag| build_import::is_pavo(tag));
+        let installed_stable_base = self.installed.iter().any(|tag| backend::is_game_tag(tag));
+        let update_available = match &self.pavo_release {
+            Load::Ready(release) => {
+                installed_pavo
+                    && !self.installed.iter().any(|tag| {
+                        build_import::is_pavo(tag)
+                            && build_import::pavo_release_tag(tag).as_deref()
+                                == Some(release.tag.as_str())
+                    })
+            }
+            _ => false,
+        };
+        let details = match &self.pavo_release {
+            Load::Loading => text(theme::MICRO)
+                .text_color(t.muted)
+                .child("Checking the latest PavoHorizon release…"),
+            Load::Failed(error) => text(theme::MICRO)
+                .text_color(t.danger)
+                .child(format!("Could not check PavoHorizon: {error}")),
+            Load::Ready(release) => {
+                text(theme::MICRO)
+                    .text_color(t.muted)
+                    .child(if update_available {
+                        format!("Update available · {} · {}", release.tag, release.date)
+                    } else if installed_pavo {
+                        format!("PavoHorizon 1.0 installed · {}", release.tag)
+                    } else {
+                        format!("PavoHorizon 1.0 · {} · {}", release.tag, release.date)
+                    })
+            }
+        };
+        let action: AnyElement = if self.importing_build {
+            div()
+                .flex()
+                .items_center()
+                .gap(px(10.))
+                .w(px(190.))
+                .child(progress_bar(
+                    self.pavo_download_progress
+                        .map(|progress| (progress, progress)),
+                    &t,
+                ))
+                .child(
+                    text(theme::MICRO)
+                        .text_color(t.muted)
+                        .child("Installing PavoHorizon…"),
+                )
+                .into_any_element()
+        } else {
+            match &self.pavo_release {
+                Load::Ready(_) if matches!(&self.releases, Load::Loading) => div()
+                    .text_color(t.muted)
+                    .child("Checking compatible game files…")
+                    .into_any_element(),
+                Load::Ready(_) if matches!(&self.releases, Load::Failed(_)) => button(
+                    "retry-game-releases",
+                    tr("Retry game files"),
+                    Kind::Secondary,
+                    &t,
+                )
+                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                    this.fetch_releases();
+                    cx.notify();
+                }))
+                .into_any_element(),
+                Load::Ready(_)
+                    if matches!(
+                        &self.releases,
+                        Load::Ready(releases) if backend::latest(releases).is_none()
+                    ) && !installed_stable_base =>
+                {
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(10.))
+                        .child(text(theme::MICRO).text_color(t.muted).child(tr(
+                            "No signed game base is published in PavoHorizon releases yet.",
+                        )))
+                        .child(
+                            button(
+                                "retry-game-releases",
+                                tr("Retry game files"),
+                                Kind::Secondary,
+                                &t,
+                            )
+                            .on_click(cx.listener(
+                                |this, _: &ClickEvent, _, cx| {
+                                    this.fetch_releases();
+                                    cx.notify();
+                                },
+                            )),
+                        )
+                        .into_any_element()
+                }
+                Load::Ready(_) => {
+                    let button = button(
+                        "install-pavohorizon",
+                        if !installed_pavo {
+                            "Install PavoHorizon 1.0"
+                        } else if update_available {
+                            "Update PavoHorizon 1.0"
+                        } else {
+                            "PavoHorizon 1.0 installed"
+                        },
+                        Kind::Secondary,
+                        &t,
+                    );
+                    let button = if (installed_pavo && !update_available)
+                        || self.installing.is_some()
+                        || self.preparing
+                        || !self.removing.is_empty()
+                    {
+                        disabled(button)
+                    } else {
+                        button.on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                            this.install_pavo_build(cx);
+                        }))
+                    };
+                    button.into_any_element()
+                }
+                Load::Failed(_) => button("retry-pavohorizon", "Retry", Kind::Secondary, &t)
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                        this.fetch_pavo_release();
+                        cx.notify();
+                    }))
+                    .into_any_element(),
+                Load::Loading => div()
+                    .text_color(t.muted)
+                    .child(tr("Checking release…"))
+                    .into_any_element(),
+            }
+        };
+        plate(&t)
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap(px(16.))
+            .p(px(18.))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(5.))
+                    .flex_1()
+                    .child(
+                        text(theme::HEADING)
+                            .text_color(t.ink)
+                            .child("PavoHorizon 1.0"),
+                    )
+                    .child(details)
+                    .children(self.import_error.clone().map(|error| notice(error, &t))),
+            )
+            .child(action)
     }
 
     /// Prepares the selected version from an existing install or by downloading the files from Mojang.
@@ -2177,8 +2595,8 @@ fn version_tag(tag: &str) -> Div {
         .line_height(px(28.))
         .font_weight(FontWeight::MEDIUM)
         .child(
-            horizon_launcher::nightly::label(tag)
-                .or_else(|| build_import::label(tag))
+            build_import::label(tag)
+                .or_else(|| horizon_launcher::nightly::label(tag))
                 .unwrap_or_else(|| tag.trim_start_matches('v').to_string()),
         )
 }
@@ -2563,6 +2981,17 @@ fn removable(
 
 /// The selected version once one has been removed: the saved choice if it is still installed,
 /// else the newest left.
+fn selection_at_start(
+    installed: &[String],
+    saved: Option<String>,
+    pavo: Option<String>,
+) -> Option<String> {
+    saved
+        .filter(|s| installed.contains(s))
+        .or_else(|| pavo.filter(|s| installed.contains(s)))
+        .or_else(|| installed.first().cloned())
+}
+
 fn selection_after_removal(installed: &[String], saved: Option<String>) -> Option<String> {
     saved
         .filter(|s| installed.contains(s))
@@ -3115,42 +3544,6 @@ impl Launcher {
             }
             _ => {}
         }
-        // Sculk's card above the links: seen without scrolling, on every page but Servers, which shows
-        // its wide banner. Tall where the sidebar has the height for it besides the wordmark, its rows
-        // (52 high each, under headings of 40) and the links, compact otherwise. After a while on
-        // screen a "Hide" beside its label puts it away for good.
-        if self.page != Page::Servers && !self.settings.partner_hidden {
-            let free = f32::from(window.viewport_size().height)
-                - theme::TOPBAR
-                - 40. * headings as f32
-                - 52. * rows as f32
-                - 110.;
-            let mut side = div().relative().mb(px(8.)).child(partner::card(
-                "partner-side",
-                theme::SIDEBAR - 20.,
-                free < partner::TALL_HEIGHT,
-                &t,
-            ));
-            if self.settings.partner_seen_secs >= partner::SEEN_BEFORE_HIDE {
-                let hide = partner::hide_button("partner-hide", &t).on_click(cx.listener(
-                    |this, _: &ClickEvent, _, cx| {
-                        this.settings.partner_hidden = true;
-                        this.save_settings();
-                        cx.notify();
-                    },
-                ));
-                side = side.child(hide);
-            }
-            foot = foot.child(side);
-        }
-        if !self.links.sponsor.is_empty() {
-            foot = foot.child(link(
-                "sponsor",
-                tr("Sponsor"),
-                "heart",
-                self.links.sponsor.clone(),
-            ));
-        }
         if !self.links.discord.is_empty() {
             foot = foot.child(link(
                 "discord",
@@ -3172,10 +3565,7 @@ impl Launcher {
                 .id("launcher-version")
                 .px(px(8.))
                 .pt(px(6.))
-                .child(trf(
-                    "Offline launcher {version}",
-                    &[("version", backend::VERSION)],
-                ))
+                .child("PavoHorizon")
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                     this.version_clicked();
                     cx.notify();
@@ -3194,7 +3584,7 @@ impl Launcher {
                 .child(
                     shell::text(theme::night::TITLE, shell::c(n.ink))
                         .font_family(theme::DISPLAY_FONT)
-                        .child("Horizon"),
+                        .child("PavoHorizon"),
                 )
         });
         shell::sidebar_plate(&t)
@@ -3224,8 +3614,8 @@ impl Launcher {
         let label = self.selected().map_or_else(
             || tr("No version").into(),
             |tag| {
-                horizon_launcher::nightly::label(tag)
-                    .or_else(|| build_import::label(tag))
+                build_import::label(tag)
+                    .or_else(|| horizon_launcher::nightly::label(tag))
                     .unwrap_or_else(|| tag.clone())
             },
         );
@@ -3396,7 +3786,8 @@ impl Launcher {
         let left = self.download_left();
         let steps = self.preparing.then(|| self.steps(&version, left));
 
-        let no_install = self.settings.minecraft_dir.is_none() && self.settings.minecraft_jar.is_none();
+        let no_install =
+            self.settings.minecraft_dir.is_none() && self.settings.minecraft_jar.is_none();
         let resources_value = if self.preparing {
             tr("Preparing…").to_string()
         } else if !prepared {
@@ -3409,7 +3800,11 @@ impl Launcher {
         };
         let mut prepare = button(
             "prepare",
-            if prepared { "Prepare again" } else { "From my install" },
+            if prepared {
+                "Prepare again"
+            } else {
+                "From my install"
+            },
             if prepared && !silent {
                 Kind::Ghost
             } else {
@@ -3666,7 +4061,7 @@ impl Launcher {
                                 // after pressing it, not below the fold (#666).
                                 .children(steps),
                         )
-                        // Notes and friends are Horizon's.
+                        // Keep the Java compatibility card beside the Play actions.
                         .children(java.is_none().then(|| self.home_card(&tag, cx))),
                 )
         };
@@ -3688,7 +4083,7 @@ impl Launcher {
         page
     }
 
-    /// "Horizon crashed": the report and the logs, and where to report it.
+    /// "Horizon crashed": the local report and logs, available directly from the launcher.
     fn crash_notice(&self, crash: Crash, cx: &mut Context<Self>) -> Div {
         let t = self.theme;
         let mut actions = div().flex().flex_wrap().gap(px(8.)).mt(px(8.));
@@ -3734,14 +4129,6 @@ impl Launcher {
                     crate::glass_toast::open(cx, &dir);
                 }),
         );
-        let discord = self.links.discord.clone();
-        if !discord.is_empty() {
-            actions = actions.child(
-                button("crash-discord", "Report on Discord", Kind::Secondary, &t)
-                    .bg(t.plate)
-                    .on_click(move |_, _, cx| cx.open_url(&discord)),
-            );
-        }
         actions = actions.child(
             button("crash-dismiss", "Dismiss", Kind::Ghost, &t).on_click(cx.listener(
                 |this, _: &ClickEvent, _, cx| {
@@ -3750,11 +4137,6 @@ impl Launcher {
                 },
             )),
         );
-        let help = tr(if crash.report.is_some() {
-            "When you report it on Discord, attach the crash report file (or paste it with Copy report) and say what you were doing."
-        } else {
-            "The game ended without a crash report. When you report it on Discord, attach latest.log from the logs folder and say what you were doing."
-        });
         let mut body = div()
             .flex_1()
             .min_w_0()
@@ -3777,12 +4159,7 @@ impl Launcher {
                     .child(short(report)),
             );
         }
-        body = body.child(actions).child(
-            text(theme::CAPTION)
-                .mt(px(4.))
-                .text_color(t.muted)
-                .child(help),
-        );
+        body = body.child(actions);
         plate(&t)
             .flex()
             .gap(px(14.))
@@ -4056,7 +4433,7 @@ impl Launcher {
                     .child(group("AI", "terminal"))
                     .child(self.no_ai_row(n + 6, cx))
                     .child(group("About", "info-box"))
-                    .child(index_row(n + 7, "Horizon", Some(plain(&horizon)), horizon_action, &t))
+                    .child(index_row(n + 7, "PavoHorizon", Some(plain(&horizon)), horizon_action, &t))
                     .child(index_row(
                         n + 8,
                         tr("Launcher"),
@@ -4098,7 +4475,6 @@ impl Launcher {
                         ))
                     }),
             )
-            .child(self.collection_section(cx))
             .children(self.agents_section(cx))
             .children(self.dev_options_section(cx))
     }
@@ -4710,11 +5086,39 @@ impl Launcher {
         let t = self.theme;
         let confirming = self.confirm_remove.as_deref() == Some(tag);
         let (t1, t2) = (tag.to_string(), tag.to_string());
+        let can_change = self.can_change_version();
+        let remove = button(
+            format!("remove-{tag}"),
+            if confirming {
+                "Remove for good"
+            } else {
+                "Remove"
+            },
+            if confirming {
+                Kind::Secondary
+            } else {
+                Kind::Ghost
+            },
+            &t,
+        )
+        .when(confirming, |b| b.text_color(t.danger));
+        let remove = if self.can_remove_version(tag) {
+            remove.on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                if this.confirm_remove.as_ref() == Some(&t2) {
+                    this.remove(&t2);
+                } else {
+                    this.confirm_remove = Some(t2.clone());
+                }
+                cx.notify();
+            }))
+        } else {
+            disabled(remove)
+        };
         div()
             .flex()
             .items_center()
             .gap(px(4.))
-            .when(!selected && !confirming, |d| {
+            .when(!selected && !confirming && can_change, |d| {
                 d.child(
                     button(format!("use-{tag}"), "Use", Kind::Ghost, &t).on_click(cx.listener(
                         move |this, _: &ClickEvent, _, cx| {
@@ -4725,31 +5129,7 @@ impl Launcher {
                     )),
                 )
             })
-            .child(
-                button(
-                    format!("remove-{tag}"),
-                    if confirming {
-                        "Remove for good"
-                    } else {
-                        "Remove"
-                    },
-                    if confirming {
-                        Kind::Secondary
-                    } else {
-                        Kind::Ghost
-                    },
-                    &t,
-                )
-                .when(confirming, |b| b.text_color(t.danger))
-                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                    if this.confirm_remove.as_ref() == Some(&t2) {
-                        this.remove(&t2);
-                    } else {
-                        this.confirm_remove = Some(t2.clone());
-                    }
-                    cx.notify();
-                })),
-            )
+            .child(remove)
     }
 
     /// One installed build made here on the Versions page, a native build or an imported one:
@@ -4864,7 +5244,7 @@ impl Launcher {
         let t = self.theme;
         let header = page_header(
             "Versions",
-            "Builds from GitHub. Each one installs into its own folder.",
+            "Install and update the published PavoHorizon 1.0 client. Imported builds remain separate.",
             &t,
         );
         // Measured again when the installed versions change.
@@ -4889,367 +5269,44 @@ impl Launcher {
         if t.glass {
             return self.glass_versions(&on_disk, used, cx);
         }
-        // The list's own action at the end of the line above it: a build the player has.
-        let import: AnyElement = if self.importing_build {
-            div()
-                .flex()
-                .items_center()
-                .gap(px(10.))
-                .w(px(180.))
-                .child(progress_bar(None, &t))
-                .child(
-                    text(theme::MICRO)
-                        .text_color(t.muted)
-                        .child(tr("Importing…")),
-                )
-                .into_any_element()
-        } else {
-            button("import-build", "Import a game build…", Kind::Secondary, &t)
-                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.import_build(cx)))
-                .into_any_element()
-        };
         let page = div()
             .flex()
             .flex_col()
             .gap(px(32.))
             .child(header)
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .gap(px(16.))
-                    .child(text(theme::UI).text_color(t.muted).when(used > 0, |d| {
-                        d.child(trf(
-                            "Installed versions use {size}.",
-                            &[("size", &megabytes(used))],
-                        ))
+            .child(self.pavo_build_panel(cx))
+            .child(div().flex().justify_end().child({
+                let import = button(
+                    "import-game-build",
+                    tr("Import a game build…"),
+                    Kind::Ghost,
+                    &t,
+                );
+                if self.can_import_build() {
+                    import.on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                        this.import_build(cx);
                     }))
-                    .child(import),
-            )
-            .children(self.import_error.clone().map(|e| notice(e, &t)));
-        // Builds made here, not downloaded, are listed apart from the releases.
-        let page = page
+                } else {
+                    disabled(import)
+                }
+            }))
+            .child(text(theme::UI).text_color(t.muted).when(used > 0, |d| {
+                d.child(trf(
+                    "Installed versions use {size}.",
+                    &[("size", &megabytes(used))],
+                ))
+            }))
+            .children(self.import_error.clone().map(|e| notice(e, &t)))
+            // Keep the external game-base catalog visible but separate from PavoHorizon client builds.
+            .children(self.local_builds("PavoHorizon", build_import::is_pavo, None, &on_disk, cx))
             .children(self.local_builds(
-                "Native mod builds",
-                native_mods::is_native,
+                "Imported versions",
+                build_import::is_visible_imported_version,
                 None,
                 &on_disk,
                 cx,
-            ))
-            .children(self.local_builds(
-                "Imported builds",
-                build_import::is_imported,
-                Some(tr(
-                    "Unsigned: you picked these programs yourself, and Horizon can't \
-                    check where they came from. Updates never replace them.",
-                )),
-                &on_disk,
-                cx,
             ));
-        let releases = match &self.releases {
-            Load::Loading => return page.child(centered(tr("Loading releases…"), &t)),
-            Load::Failed(e) => {
-                return page.child(
-                    centered(&trf("Couldn't load releases. {error}", &[("error", e)]), &t).child(
-                        button("retry", "Try again", Kind::Secondary, &t).on_click(cx.listener(
-                            |this, _: &ClickEvent, _, cx| {
-                                this.fetch_releases();
-                                cx.notify();
-                            },
-                        )),
-                    ),
-                )
-            }
-            Load::Ready(r) if r.is_empty() => {
-                return page.child(centered(tr("No releases yet."), &t));
-            }
-            Load::Ready(r) => r,
-        };
-        // A hundred releases: only the rows near the screen are drawn.
-        let keep = |i: usize| {
-            let tag = &releases[i].tag;
-            self.installing.as_ref().is_some_and(|(t, _)| t == tag)
-                || self.install_error.as_ref().is_some_and(|(t, _)| t == tag)
-                || self.confirm_remove.as_ref() == Some(tag)
-                || self.removing.contains(tag)
-        };
-        let list = self.long_list.clone().column(
-            &self.content_scroll.handle,
-            releases.len(),
-            8.,
-            keep,
-            |i| {
-                let release = releases[i].clone();
-                let tag = release.tag.clone();
-                let installed = self.installed.contains(&tag);
-                let selected = self.selected() == Some(&tag);
-                let mut meta = vec![release.date.clone()];
-                if let Some((_, size)) = release.asset {
-                    meta.push(megabytes(size));
-                }
-                if let Some(n) = on_disk(&tag) {
-                    meta.push(trf("{size} on disk", &[("size", &megabytes(n))]));
-                }
-                let summary = release
-                    .name
-                    .split_once(": ")
-                    .map(|(_, rest)| rest.to_string())
-                    .unwrap_or_else(|| release.name.clone());
-                let right: gpui::AnyElement = if let Some((_, p)) =
-                    self.installing.as_ref().filter(|(t, _)| *t == tag)
-                {
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(px(10.))
-                        .w(px(180.))
-                        .child(progress_bar(Some(self.bar), &t))
-                        .child(
-                            text(theme::MICRO)
-                                .w(px(36.))
-                                .text_color(t.muted)
-                                .child(format!("{:.0}%", p * 100.)),
-                        )
-                        .into_any_element()
-                } else if self.removing.contains(&tag) {
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(px(10.))
-                        .w(px(180.))
-                        .child(progress_bar(None, &t))
-                        .child(text(theme::MICRO).text_color(t.muted).child("Removing…"))
-                        .into_any_element()
-                } else if installed && backend::needs_game_architecture_install(&tag, &release) {
-                    let mut b = button(
-                        format!("install-selected-architecture-{tag}"),
-                        tr("Install selected build"),
-                        Kind::Secondary,
-                        &t,
-                    );
-                    if self.installing.is_some() {
-                        b = disabled(b);
-                    } else {
-                        b = b.on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                            this.install(&release);
-                            cx.notify();
-                        }));
-                    }
-                    b.into_any_element()
-                } else if installed {
-                    self.version_actions(&tag, selected, cx).into_any_element()
-                } else if release.asset.is_none() {
-                    text(theme::CAPTION)
-                        .text_color(t.muted)
-                        .child(tr("No build for this platform"))
-                        .into_any_element()
-                } else {
-                    let mut b = button(format!("install-{tag}"), "Install", Kind::Secondary, &t);
-                    if self.installing.is_some() {
-                        b = disabled(b);
-                    } else {
-                        b = b.on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                            this.install(&release);
-                            cx.notify();
-                        }));
-                    }
-                    b.into_any_element()
-                };
-                let status = if selected {
-                    Some(caps(tr("In use")).text_color(t.accent))
-                } else if installed {
-                    Some(caps(tr("Installed")).text_color(t.ink_soft))
-                } else {
-                    None
-                };
-                let error = self
-                    .install_error
-                    .as_ref()
-                    .filter(|(t, _)| *t == tag)
-                    .map(|(_, e)| e.clone());
-                let id = SharedString::from(format!("release-{tag}"));
-                let row = div()
-                    .id(id.clone())
-                    .relative()
-                    .flex()
-                    .flex_col()
-                    .gap(px(10.))
-                    .py(px(14.))
-                    .px(px(16.))
-                    .bg(t.panel)
-                    .border_2()
-                    .border_color(t.outline)
-                    .children(blocks::edges(t.bevel, t.lip, theme::BEVEL))
-                    .child(hover_layer(&id, t.raised, 0., 0.))
-                    .child(
-                        div()
-                            .relative()
-                            .flex()
-                            .items_center()
-                            .gap(px(16.))
-                            .child(
-                                div()
-                                    .flex()
-                                    .flex_col()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .gap(px(4.))
-                                    .child(version_tag(&tag).text_color(t.ink))
-                                    .child(
-                                        text(theme::UI)
-                                            .text_color(t.muted)
-                                            .truncate()
-                                            .child(summary),
-                                    ),
-                            )
-                            .child(
-                                div()
-                                    .flex()
-                                    .flex_col()
-                                    .items_end()
-                                    .gap(px(2.))
-                                    .flex_none()
-                                    .children(status)
-                                    .child(caps(meta.join("  ·  ")).text_color(t.muted)),
-                            )
-                            .child(
-                                div()
-                                    .flex()
-                                    .justify_end()
-                                    .w(px(190.))
-                                    .flex_none()
-                                    .child(right),
-                            ),
-                    )
-                    .children(error.map(|e| notice(e, &t)));
-                track_hover(row, id)
-            },
-        );
-        page.child(list)
-    }
-
-    fn notes_page(&mut self, cx: &mut Context<Self>) -> Div {
-        let t = self.theme;
-        if t.glass {
-            return self.glass_notes(cx);
-        }
-        let sponsor = (!self.links.sponsor.is_empty()).then(|| {
-            plate(&t)
-                .flex()
-                .items_center()
-                .justify_between()
-                .gap(px(16.))
-                .p(px(24.))
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap(px(4.))
-                        .child(
-                            text(theme::HEADING)
-                                .text_color(t.ink)
-                                .child(tr("Support the work below")),
-                        )
-                        .child(text(theme::UI).text_color(t.muted).child(tr(
-                            "Horizon is built in the open. Sponsors fund the next release.",
-                        ))),
-                )
-                .child(
-                    button("sponsor", "Sponsor on GitHub", Kind::Secondary, &t)
-                        .bg(t.plate)
-                        .on_click({
-                            let url = self.links.sponsor.clone();
-                            move |_: &ClickEvent, _, cx| cx.open_url(&url)
-                        }),
-                )
-        });
-        let page = div()
-            .flex()
-            .flex_col()
-            .gap(px(32.))
-            .child(page_header(
-                "Patch notes",
-                "What changed in each release, newest first.",
-                &t,
-            ))
-            .children(sponsor);
-        let releases = match &self.releases {
-            Load::Loading => return page.child(centered(tr("Loading patch notes…"), &t)),
-            Load::Failed(e) => {
-                return page.child(
-                    centered(
-                        &trf("Couldn't load patch notes. {error}", &[("error", e)]),
-                        &t,
-                    )
-                    .child(
-                        button("retry-notes", "Try again", Kind::Secondary, &t).on_click(
-                            cx.listener(|this, _: &ClickEvent, _, cx| {
-                                this.fetch_releases();
-                                cx.notify();
-                            }),
-                        ),
-                    ),
-                )
-            }
-            Load::Ready(r) => r,
-        };
-        let list = self.long_list.clone().column(
-            &self.content_scroll.handle,
-            releases.len(),
-            10.,
-            |_| false,
-            |i| {
-                let release = &releases[i];
-                let summary = release
-                    .name
-                    .split_once(": ")
-                    .map(|(_, rest)| rest.to_string())
-                    .unwrap_or_default();
-                div()
-                    .flex()
-                    .flex_col()
-                    .relative()
-                    .gap(px(16.))
-                    .p(px(20.))
-                    .bg(t.panel)
-                    .border_2()
-                    .border_color(t.outline)
-                    .children(blocks::edges(t.bevel, t.lip, theme::BEVEL))
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(16.))
-                            .child(
-                                div()
-                                    .flex()
-                                    .flex_col()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .gap(px(4.))
-                                    .child(version_tag(&release.tag).text_color(t.ink))
-                                    .when(!summary.is_empty(), |d| {
-                                        d.child(text(theme::UI).text_color(t.muted).child(summary))
-                                    }),
-                            )
-                            .child(caps(release.date.clone()).flex_none().text_color(t.muted)),
-                    )
-                    .child(
-                        div()
-                            .max_w(px(640.))
-                            .child(if release.body.trim().is_empty() {
-                                text(theme::UI)
-                                    .text_color(t.muted)
-                                    .child(tr("No notes for this release."))
-                                    .into_any_element()
-                            } else {
-                                markdown::render(&release.body, &t)
-                            }),
-                    )
-            },
-        );
-        page.child(list)
+        page
     }
 }
 
@@ -5352,7 +5409,6 @@ impl Render for Launcher {
             Page::Mods => self.mods_page(cx),
             Page::Servers => self.servers_page(cx),
             Page::Wardrobe => self.wardrobe_page(cx),
-            Page::Notes => self.notes_page(cx),
             Page::Settings => self.settings_page(cx),
         };
         self.sky.free_replaced(window);
@@ -5555,9 +5611,6 @@ impl Render for Launcher {
         if let Some(palette) = self.palette_overlay(window, cx) {
             root = root.child(palette);
         }
-        if self.asking_consent() {
-            root = root.child(self.consent_screen(cx));
-        }
         if self.asking_owner() {
             root = root.child(self.owner_screen(cx));
         }
@@ -5565,14 +5618,18 @@ impl Render for Launcher {
             // The wordmark arrives letter by letter, then gives way to the launcher; a click or
             // a key skips ahead.
             let gone = 1. - ease_out_cubic(reveal / 0.6);
+            // PAVOHORIZON is longer than the upstream wordmark; scale it to the window
+            // so the full animated brand remains visible on compact displays.
+            let wordmark_size =
+                (theme::WORDMARK.px * 0.5).min(f32::from(window.viewport_size().width) / 8.5);
             let word = div()
                 .flex()
                 .font_family(theme::PIXEL)
-                .text_size(px(theme::WORDMARK.px * 0.5))
-                .line_height(px(theme::WORDMARK.px * 0.5))
+                .text_size(px(wordmark_size))
+                .line_height(px(wordmark_size))
                 .font_weight(FontWeight::BOLD)
                 .text_color(t.ink)
-                .children("HORIZON".chars().enumerate().map(|(i, c)| {
+                .children("PAVOHORIZON".chars().enumerate().map(|(i, c)| {
                     let at = held - i as f32 * theme::STAGGER.as_secs_f32() * 1.5;
                     let p = ease_out_cubic(at / theme::ENTER.as_secs_f32());
                     div()
@@ -5690,11 +5747,10 @@ impl Launcher {
 
 actions!(horizon_launcher, [Quit, CloseWindow]);
 
-/// What closing the last window does: stop the servers this launcher started, send the telemetry,
-/// exit. A game that is running keeps running. Cmd+Q goes through here too.
+/// What closing the last window does: stop the servers this launcher started and exit.
+/// A game that is running keeps running. Cmd+Q goes through here too.
 fn shut_down(cx: &mut App) {
     servers_page::stop_on_quit();
-    telemetry::send_before_exit();
     // A staged launcher update goes in once this process has exited.
     horizon_launcher::update_handoff::on_quit();
     cx.quit()
@@ -5814,10 +5870,8 @@ fn main() {
                 .primary_display()
                 .map(|display| display.visible_bounds().size)
                 .unwrap_or(size(px(1212.), px(808.)));
-            let [width, height] = responsive_window_dimensions([
-                f32::from(visible.width),
-                f32::from(visible.height),
-            ]);
+            let [width, height] =
+                responsive_window_dimensions([f32::from(visible.width), f32::from(visible.height)]);
             let bounds = Bounds::centered(None, size(px(width), px(height)), cx);
             cx.open_window(
                 WindowOptions {
@@ -5961,6 +6015,33 @@ mod tests {
     }
 
     #[test]
+    fn startup_keeps_the_players_saved_version_before_using_pavo_as_a_fallback() {
+        let installed = [
+            "v0.2.97".to_string(),
+            "pavo-2026-12-01-abcdef0".to_string(),
+            "v0.2.96".to_string(),
+        ];
+        let pavo = Some(installed[1].clone());
+        assert_eq!(
+            super::selection_at_start(&installed, Some(installed[2].clone()), pavo.clone())
+                .as_deref(),
+            Some("v0.2.96")
+        );
+        assert_eq!(
+            super::selection_at_start(&installed, None, pavo.clone()).as_deref(),
+            Some("pavo-2026-12-01-abcdef0")
+        );
+        assert_eq!(
+            super::selection_at_start(&installed, Some("missing".into()), pavo).as_deref(),
+            Some("pavo-2026-12-01-abcdef0")
+        );
+        assert_eq!(
+            super::selection_at_start(&installed, Some("missing".into()), None).as_deref(),
+            Some("v0.2.97")
+        );
+    }
+
+    #[test]
     fn the_selection_survives_a_removal_or_moves_to_the_newest_left() {
         let left = ["v0.2.49".to_string(), "v0.2.48".to_string()];
         let pick =
@@ -6075,10 +6156,15 @@ mod tests {
     #[test]
     fn launcher_window_fits_small_and_high_dpi_displays() {
         use super::responsive_window_dimensions;
-        assert_eq!(responsive_window_dimensions([1366.0, 728.0]), [1280.0, 680.0]);
+        assert_eq!(
+            responsive_window_dimensions([1366.0, 728.0]),
+            [1280.0, 680.0]
+        );
         assert_eq!(responsive_window_dimensions([910.0, 480.0]), [878.0, 432.0]);
         assert_eq!(responsive_window_dimensions([640.0, 400.0]), [608.0, 352.0]);
-        assert_eq!(responsive_window_dimensions([1920.0, 1080.0]), [1280.0, 720.0]);
+        assert_eq!(
+            responsive_window_dimensions([1920.0, 1080.0]),
+            [1280.0, 720.0]
+        );
     }
-
 }

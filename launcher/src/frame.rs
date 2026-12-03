@@ -1,5 +1,5 @@
 //! The glass look's frame (the mockup's `launcher-app.tsx`): the sidebar plate with the
-//! instances, the launcher's update, Sculk's card, Discord and the links; the top bar with the
+//! instances, the launcher's update, Discord and the links; the top bar with the
 //! pages in a glass tab strip, the player, Microsoft sign-in and Settings; and the menus they open.
 //! Dark appearance only for now (`docs/design-system.md`, "Glass").
 use super::*;
@@ -470,117 +470,14 @@ impl Launcher {
             _ => {}
         }
 
-        // Sculk's card (not in the mockup, kept: a sponsor), where the old sidebar had it: at
-        // the sidebar's foot above the links, on every page (Servers shows the wide banner too).
-        // Tall where the sidebar has the height for it besides its rows, compact otherwise.
-        if !self.settings.partner_hidden {
-            let rows = self.instances.list.len() + servers.len();
-            let free = f32::from(window.viewport_size().height)
-                - 2. * MARGIN
-                - 52.
-                - 56. * rows as f32
-                - 190.;
-            let mut side = div().relative().mt(px(12.)).child(partner::card(
-                "partner-side",
-                SIDEBAR - 20.,
-                free < partner::TALL_HEIGHT,
-                &t,
-            ));
-            if self.settings.partner_seen_secs >= partner::SEEN_BEFORE_HIDE {
-                side = side.child(
-                    partner::hide_button("partner-hide", &t).on_click(cx.listener(
-                        |this, _: &ClickEvent, _, cx| {
-                            this.settings.partner_hidden = true;
-                            this.save_settings();
-                            cx.notify();
-                        },
-                    )),
-                );
-            }
-            foot = foot.child(side);
-        }
-
-        if !self.links.discord.is_empty() {
-            let url = self.links.discord.clone();
-            foot = foot.child(keyboard(
-                div()
-                    .id("discord")
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .gap(px(10.))
-                    .mt(px(12.))
-                    .h(px(40.))
-                    .rounded(px(radius::ROW))
-                    .bg(ui::color(horizon_theme::glass::DISCORD))
-                    .hover(|s| s.bg(ui::color(horizon_theme::glass::DISCORD_HOVER)))
-                    .cursor_pointer()
-                    .child(ui::icon("discord", 18., gpui::white()))
-                    .child(
-                        ui::text(14., FontWeight::SEMIBOLD, ink::FULL)
-                            .child(tr("Join the Discord")),
-                    )
-                    .on_click(move |_, _, cx| cx.open_url(&url)),
-                &t,
-            ));
-        }
-        let link = |id: &'static str, label: &'static str, icon: &'static str, url: String| {
-            let id = SharedString::from(id);
-            keyboard(
-                track_hover(
-                    div()
-                        .id(id.clone())
-                        .relative()
-                        .flex()
-                        .items_center()
-                        .gap(px(10.))
-                        .h(px(36.))
-                        .px(px(8.))
-                        .rounded(px(radius::ROW))
-                        .cursor_pointer()
-                        .text_color(white(ink::SOFT))
-                        .hover(|s| s.text_color(white(ink::FULL)))
-                        .child(hover_layer(&id, white(fill::HOVER), radius::ROW, 0.))
-                        .child(ui::icon(icon, 17., white(ink::SOFT)).relative())
-                        .child(
-                            div()
-                                .relative()
-                                .font_family(horizon_theme::glass::FONT)
-                                .text_size(px(14.))
-                                .child(label),
-                        )
-                        .on_click(move |_, _, cx| cx.open_url(&url)),
-                    id,
-                ),
-                &t,
-            )
-        };
-        let mut links = div().flex().flex_col().mt(px(8.));
-        if !self.links.sponsor.is_empty() {
-            links = links.child(link(
-                "sponsor",
-                tr("Sponsor"),
-                "favourite",
-                self.links.sponsor.clone(),
-            ));
-        }
-        if !self.links.website.is_empty() {
-            links = links.child(link(
-                "website",
-                tr("Website"),
-                "globe-02",
-                self.links.website.clone(),
-            ));
-        }
-        foot = foot.child(links).child(
+        // PavoHorizon keeps the sidebar focused on installed instances and launcher controls.
+        // External promotion panels are not part of the launcher.
+        foot = foot.child(
             ui::text(12., FontWeight::NORMAL, ink::DIM)
                 .id("launcher-version")
                 .px(px(8.))
                 .pt(px(8.))
-                .child(trf(
-                    "Offline launcher {version}",
-                    &[("version", backend::VERSION)],
-                ))
+                .child("PavoHorizon")
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                     this.version_clicked();
                     cx.notify();
@@ -604,20 +501,25 @@ impl Launcher {
     /// Settings (`px-8 pt-3.5`).
     pub(super) fn glass_topbar(&mut self, cx: &mut Context<Self>) -> Div {
         let t = self.theme;
-        let mut tabs = div().flex().items_center().gap(px(4.)).min_w_0();
+        let wide = self.window_width >= crate::glass_home::TOP_BAR_WIDE;
+        let compact = self.window_width < crate::glass_home::COMPACT;
+        let mut tabs = div()
+            .flex()
+            .items_center()
+            .gap(px(if compact { 2. } else { 4. }))
+            .min_w_0();
         for (page, label, _) in Page::in_top_bar(self.wardrobe_shown()) {
+            let mut item = ui::tab(format!("nav-{label}"), tr(label), self.page == page, &t);
+            if compact {
+                item = item.px(px(8.));
+            }
             tabs = tabs.child(
-                ui::tab(format!("nav-{label}"), tr(label), self.page == page, &t).on_click(
-                    cx.listener(move |this, _: &ClickEvent, _, cx| {
-                        this.go(page);
-                        cx.notify();
-                    }),
-                ),
+                item.on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                    this.go(page);
+                    cx.notify();
+                })),
             );
         }
-        // `min-w-0 xl:shrink-0`: under 1280 px the pages give way to the buttons on the right
-        // and scroll sideways, as the mockup's `Tabs` (`overflow-x-auto`).
-        let wide = self.window_width >= 1280.;
         let strip = crate::glass::plate(radius::LARGE)
             .p(px(4.))
             .min_w_0()
@@ -658,18 +560,18 @@ impl Launcher {
                     div()
                         .flex()
                         .flex_col()
-                        .max_w(px(150.))
+                        .max_w(px(if compact { 100. } else { 150. }))
                         .child(
                             ui::text(14., FontWeight::SEMIBOLD, ink::FULL)
                                 .line_height(px(17.))
                                 .truncate()
                                 .child(name),
                         )
-                        .child(
+                        .children((!compact).then(|| {
                             ui::text(12., FontWeight::NORMAL, ink::QUIET)
                                 .line_height(px(15.))
-                                .child(how),
-                        ),
+                                .child(how)
+                        })),
                 )
                 .child(
                     ui::icon("arrow-down-01", 16., white(ink::FAINT))
@@ -893,7 +795,8 @@ impl Launcher {
         };
         let row = self.row_menu.rows.borrow().get(&id).copied()?;
         let t = self.theme;
-        let height = f32::from(window.viewport_size().height);
+        let viewport = window.viewport_size();
+        let height = f32::from(viewport.height);
         // The mockup's `rect.right + 12`, `min(rect.top - 8, innerHeight - 330)`: its ⋮ button
         // ends 6 px inside the row and sits in the row's middle.
         let x = f32::from(row.origin.x + row.size.width) - 6. + 12.;
@@ -915,12 +818,31 @@ impl Launcher {
             instance.clone(),
         );
         let home = instance.home.clone();
-        let shortcut_label = if self.has_shortcut(&instance.id) {
-            tr("Remove the desktop shortcut")
-        } else {
-            tr("Create a desktop shortcut")
-        };
-        let mut menu = ui::popover(250.)
+        let labels = [
+            tr("Edit…"),
+            tr("Duplicate…"),
+            tr("Open folder"),
+            tr("Export…"),
+            tr("Launch…"),
+            if self.has_shortcut(&instance.id) {
+                tr("Remove the desktop shortcut")
+            } else {
+                tr("Create a desktop shortcut")
+            },
+            if confirm {
+                tr("Click again to delete")
+            } else {
+                tr("Delete…")
+            },
+        ];
+        let [edit_label, copy_label, folder_label, export_label, launch_label, shortcut_label, delete_label] =
+            labels;
+        let viewport_width = f32::from(viewport.width);
+        let width = ui::menu_content_width(window, &labels)
+            .max(250.)
+            .min((viewport_width - 16.).max(0.));
+        let x = x.min(viewport_width - width - 8.).max(8.);
+        let mut menu = ui::popover(width)
             .id("row-menu")
             .occlude()
             .on_mouse_down_out(cx.listener(|this, event: &MouseDownEvent, _, cx| {
@@ -929,7 +851,7 @@ impl Launcher {
                 cx.notify();
             }))
             .child(
-                item("edit", "pencil-edit-02", tr("Edit…").into()).on_click(cx.listener(
+                item("edit", "pencil-edit-02", edit_label.into()).on_click(cx.listener(
                     move |this, _: &ClickEvent, _, cx| {
                         this.row_menu.open = None;
                         this.open_instance_dialog(Some(edit.clone()));
@@ -938,7 +860,7 @@ impl Launcher {
                 )),
             )
             .child(
-                item("duplicate", "copy-01", tr("Duplicate…").into()).on_click(cx.listener(
+                item("duplicate", "copy-01", copy_label.into()).on_click(cx.listener(
                     move |this, _: &ClickEvent, _, cx| {
                         pick(this, &copy);
                         this.start_copy();
@@ -947,7 +869,7 @@ impl Launcher {
                 )),
             )
             .child(
-                item("folder", "folder-01", tr("Open folder").into()).on_click(cx.listener(
+                item("folder", "folder-01", folder_label.into()).on_click(cx.listener(
                     move |this, _: &ClickEvent, _, cx| {
                         this.row_menu.open = None;
                         let _ = std::fs::create_dir_all(&home);
@@ -957,7 +879,7 @@ impl Launcher {
                 )),
             )
             .child(
-                item("export", "upload-04", tr("Export…").into()).on_click(cx.listener(
+                item("export", "upload-04", export_label.into()).on_click(cx.listener(
                     move |this, _: &ClickEvent, _, cx| {
                         pick(this, &export);
                         if this.export.is_none() {
@@ -968,7 +890,7 @@ impl Launcher {
                 )),
             )
             .child(
-                item("launch", "sliders-horizontal", tr("Launch…").into()).on_click(cx.listener(
+                item("launch", "sliders-horizontal", launch_label.into()).on_click(cx.listener(
                     move |this, _: &ClickEvent, _, cx| {
                         pick(this, &launch);
                         this.home_tab = home_tabs::HomeTab::Overview;
@@ -993,17 +915,7 @@ impl Launcher {
             && self.client.is_none()
             && self.starting_client.is_none();
         let gone = instance.id.clone();
-        let delete = ui::menu_row(
-            "row-menu-delete",
-            "delete-02",
-            if confirm {
-                tr("Click again to delete")
-            } else {
-                tr("Delete…")
-            },
-            true,
-            &t,
-        );
+        let delete = ui::menu_row("row-menu-delete", "delete-02", delete_label, true, &t);
         let delete = if can_delete {
             delete.on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                 if let Some((_, confirm)) = this.row_menu.open.as_mut().filter(|(_, c)| !*c) {

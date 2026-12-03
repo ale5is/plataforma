@@ -407,3 +407,41 @@ fn installing_records_the_origin_and_updates_follow_releases_or_the_head() {
     let _ = fs::remove_dir_all(home);
     let _ = fs::remove_dir_all(source);
 }
+
+#[test]
+fn a_local_hnmod_is_checked_and_installed_without_a_github_origin() {
+    let source = tree("local-source");
+    write(&source.join("horizon-mixin.toml"), &mixin("zoom", true));
+    let bytes = pack(&find_mods(&source).unwrap()[0]).unwrap();
+    let file = source.join("zoom.hnmod");
+    fs::write(&file, &bytes).unwrap();
+
+    let ready = read_local(&file).unwrap();
+    assert_eq!(
+        (ready.id.as_str(), ready.version.as_str()),
+        ("zoom", "0.1.0")
+    );
+    let home = tree("local-install");
+    let result = install_local(&home, &ready).unwrap();
+    assert!(result.contains("zoom 0.1.0"));
+    assert!(home.join(INSTALLED).join("zoom.hnmod").exists());
+    assert!(java::is_enabled(&home, "zoom"));
+    assert!(origin(&home, "zoom").is_none());
+
+    let duplicate = read_local(&file).unwrap();
+    assert!(install_local(&home, &duplicate)
+        .unwrap_err()
+        .contains("already installed"));
+    discard_local(&duplicate);
+    let _ = fs::remove_dir_all(source);
+    let _ = fs::remove_dir_all(home);
+}
+
+#[test]
+fn local_import_refuses_other_file_extensions() {
+    let source = tree("local-wrong-extension");
+    let file = source.join("mod.zip");
+    write(&file, "not a bundle");
+    assert!(read_local(&file).unwrap_err().contains(".hnmod"));
+    let _ = fs::remove_dir_all(source);
+}

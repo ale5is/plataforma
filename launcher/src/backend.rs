@@ -11,11 +11,12 @@ use std::sync::{Arc, Mutex};
 
 /// Game and launcher releases come from this fork (signed with its own key, release-keys.txt),
 /// never from upstream's `horizon-rust/horizon`: those would bring the account gate back.
-pub const REPO: &str = "gerdaroot/Horizon-Offline-Launcher";
+pub const REPO: &str = "ale5is/plataforma";
+/// PavoHorizon-owned mirror of signed game archives used only for the first-install base.
+pub const PAVO_GAME_REPO: &str = "ale5is/plataforma";
 /// Horizon's own repository: native mods' sources and commits this fork doesn't have come from it.
 pub const UPSTREAM_REPO: &str = "horizon-rust/horizon";
-pub const README_URL: &str =
-    "https://github.com/gerdaroot/Horizon-Offline-Launcher/blob/main/launcher/README.md";
+pub const README_URL: &str = "https://github.com/ale5is/plataforma";
 /// The players' page on connecting an AI agent (the website's docs/agents.md).
 pub const AGENT_DOCS_URL: &str = "https://playhorizon.dev/docs/agents";
 /// This launcher's version: the release workflow sets `HORIZON_LAUNCHER_VERSION` from the
@@ -39,7 +40,6 @@ const fn version_or(injected: Option<&'static str>) -> &'static str {
 pub struct Release {
     pub tag: String,
     pub name: String,
-    pub body: String,
     pub date: String,
     /// When it was published, `HH:MM` UTC (empty if GitHub didn't say).
     pub time: String,
@@ -80,7 +80,7 @@ pub const PLATFORMS: [(&str, &str, &str, &str); 5] = [
         "windows",
         "x86_64",
         "horizon-windows-x64.zip",
-        "horizon-launcher-windows-x64.zip",
+        "PavoHorizon-windows-x64.zip",
     ),
     (
         "windows",
@@ -680,11 +680,19 @@ pub fn compare_versions(a: &str, b: &str) -> std::cmp::Ordering {
     release_order(a).cmp(&release_order(b))
 }
 
-/// Every published release of the repository, both kinds, as GitHub's JSON (kept on disk with its
-/// ETag, and read through Kira's mirror past GitHub's rate limit: [`crate::github`]).
+/// PavoHorizon's published releases, including its launcher builds (kept on disk with its ETag,
+/// and read through Kira's mirror past GitHub's rate limit: [`crate::github`]).
 fn release_list() -> Result<serde_json::Value, String> {
     crate::github::json(&format!(
-        "https://api.github.com/repos/{REPO}/releases?per_page=100"
+        "https://api.github.com/repos/{PAVO_GAME_REPO}/releases?per_page=100"
+    ))
+}
+
+/// Signed game releases mirrored into PavoHorizon's own repository. The launcher never downloads
+/// its first-install game base directly from the upstream repository.
+fn pavo_game_release_list() -> Result<serde_json::Value, String> {
+    crate::github::json(&format!(
+        "https://api.github.com/repos/{PAVO_GAME_REPO}/releases?per_page=100"
     ))
 }
 
@@ -711,7 +719,6 @@ pub(crate) fn parse_releases(
         out.push(Release {
             tag: tag.into(),
             name: r["name"].as_str().unwrap_or_default().into(),
-            body: r["body"].as_str().unwrap_or_default().replace("\r\n", "\n"),
             date: r["published_at"]
                 .as_str()
                 .unwrap_or_default()
@@ -740,7 +747,7 @@ fn is_launcher_tag(tag: &str) -> bool {
 /// 2026-10-28, docs/release-flow.md), the last week's Nightlies, then the releases from before.
 /// Drafts never reach the anonymous API, and launcher releases are left out.
 pub fn releases() -> Result<Vec<Release>, String> {
-    Ok(game_releases(&release_list()?))
+    Ok(game_releases(&pavo_game_release_list()?))
 }
 
 /// The game's builds in `list`, newest first. A Nightly is listed under the version it installs as
@@ -788,9 +795,7 @@ fn game_releases_with(
                 .as_array()
                 .into_iter()
                 .flatten()
-                .any(|asset| {
-                    asset["name"].as_str() == Some(horizon_release_sign::SIGNATURE_V2)
-                })
+                .any(|asset| asset["name"].as_str() == Some(horizon_release_sign::SIGNATURE_V2))
         })
         .filter_map(|release| release["tag_name"].as_str())
         .collect();
@@ -798,8 +803,8 @@ fn game_releases_with(
         if horizon_release_sign::is_nightly(&release.tag) {
             let version = crate::nightly::version_of(release);
             let tag = std::mem::replace(&mut release.tag, version);
-            release.prerelease = tag != horizon_release_sign::NIGHTLY
-                || unsigned.contains(&tag.as_str());
+            release.prerelease =
+                tag != horizon_release_sign::NIGHTLY || unsigned.contains(&tag.as_str());
             release.nightly = Some(tag);
         }
     }
@@ -824,7 +829,7 @@ fn launcher_releases_in_with(
     if found.iter().any(|r| r.asset.is_some()) {
         return found;
     }
-    let api = format!("https://api.github.com/repos/{REPO}");
+    let api = format!("https://api.github.com/repos/{PAVO_GAME_REPO}");
     let mut tags = Vec::new();
     for prefix in [LAUNCHER_TAG_PREFIX, OLD_LAUNCHER_TAG_PREFIX] {
         // Every `launcher@` tag is newer than every `launcher-v` one: those only when there is none.
@@ -865,7 +870,9 @@ fn newest_launcher_tags(refs: &serde_json::Value) -> Vec<String> {
 
 /// The newest Horizon release that has a build for this platform.
 pub fn latest(releases: &[Release]) -> Option<&Release> {
-    releases.iter().find(|r| r.asset.is_some())
+    // First-install bootstrap must never pick an unsigned Nightly or an older hand-installed
+    // prerelease. The current signed Nightly and stable releases have prerelease == false.
+    releases.iter().find(|r| r.asset.is_some() && !r.prerelease)
 }
 
 /// The releases a launcher installs by itself: every one that is published as a release, so
@@ -877,13 +884,12 @@ pub fn installable_updates(releases: &[Release]) -> Vec<Release> {
 /// How often a launcher left open looks for new releases: they come out several times a day.
 pub const CHECK_EVERY: std::time::Duration = std::time::Duration::from_secs(30 * 60);
 
-/// The community, sponsor and website links and the official server's address, from
+/// The community and website links and the official server's address, from
 /// `launcher/links.json` on main, so they can change without a launcher release. An empty address
 /// hides its button (an empty `official_server`: no official server offered).
 #[derive(Clone, Debug, PartialEq, serde::Serialize)]
 pub struct Links {
     pub discord: String,
-    pub sponsor: String,
     pub website: String,
     /// The official server's address, as servers.dat lists it (`server_list::add_official`).
     pub official_server: String,
@@ -897,7 +903,6 @@ impl Default for Links {
     fn default() -> Self {
         Self {
             discord: "https://discord.gg/playhorizon".into(),
-            sponsor: "https://github.com/sponsors/ludovic111".into(),
             website: "https://playhorizon.dev".into(),
             official_server: crate::server_list::OFFICIAL_ADDRESS.into(),
             official_server_previous: crate::server_list::OFFICIAL_PREVIOUS
@@ -916,7 +921,6 @@ impl Links {
         if let Ok(serde_json::Value::Object(map)) = serde_json::from_str(text) {
             for (key, slot) in [
                 ("discord", &mut links.discord),
-                ("sponsor", &mut links.sponsor),
                 ("website", &mut links.website),
                 ("official_server", &mut links.official_server),
             ] {
@@ -1145,6 +1149,17 @@ fn signed_digest(tag: &str, asset: &str) -> Result<String, String> {
     )
 }
 
+/// The launcher binary is trusted only when signed by a PavoHorizon-specific key.
+fn launcher_signed_digest(tag: &str, asset: &str) -> Result<String, String> {
+    crate::signed::digest_from_repo(
+        REPO,
+        tag,
+        asset,
+        &horizon_release_sign::trusted_launcher_keys(),
+        fetch_small,
+    )
+}
+
 /// Downloads `url` into `to`; the file is kept only if its SHA-256 is `sha256`, the signed (or
 /// pinned) one. A `size` of 0 takes the server's Content-Length for the progress.
 pub(crate) fn download(
@@ -1226,9 +1241,51 @@ fn unpack(archive: &Path, url: &str, to: &Path) -> Result<(), String> {
     }
 }
 
+/// Whether an asset belongs to any release download from the upstream launcher repository.
+pub(crate) fn is_upstream_release_url(url: &str) -> bool {
+    url.starts_with("https://github.com/gerdaroot/Horizon-Offline-Launcher/releases/download/")
+}
+
+/// Whether an asset is hosted by PavoHorizon's own signed game-release mirror.
+pub(crate) fn is_pavo_game_release_url(url: &str) -> bool {
+    url.starts_with(&format!(
+        "https://github.com/{PAVO_GAME_REPO}/releases/download/"
+    ))
+}
+
 /// Downloads one release, checks it against its signed checksums and unpacks it; `progress` gets
 /// the fraction done.
 pub fn install(release: &Release, progress: impl Fn(f32)) -> Result<(), String> {
+    install_with_source(release, progress, false)
+}
+
+/// Installs the signed game files mirrored in PavoHorizon’s repository as the base on a clean setup.
+/// This is deliberately separate from the normal PavoHorizon version catalog: only the
+/// first-install bootstrap may call it, and the resulting game folder is then layered with
+/// the PavoHorizon client by build_import::import_pavo_remote.
+pub fn install_pavo_base(release: &Release, progress: impl Fn(f32)) -> Result<(), String> {
+    install_with_source(release, progress, true)
+}
+
+fn install_with_source(
+    release: &Release,
+    progress: impl Fn(f32),
+    pavo_base: bool,
+) -> Result<(), String> {
+    let source = release
+        .asset
+        .as_ref()
+        .map(|(url, _)| url.as_str())
+        .unwrap_or_default();
+    if is_upstream_release_url(source) && !pavo_base {
+        return Err(
+            "Installing upstream game versions is disabled outside the PavoHorizon first-install bootstrap."
+                .into(),
+        );
+    }
+    if pavo_base && !is_pavo_game_release_url(source) {
+        return Err("The PavoHorizon base must come from a signed game release mirrored in ale5is/plataforma.".into());
+    }
     let tag = release.tag.as_str();
     let settings = Settings::load();
     let assets = game_assets_for(
@@ -1261,7 +1318,8 @@ pub fn install(release: &Release, progress: impl Fn(f32)) -> Result<(), String> 
                         &[("title", &format!("{:?}", release.name))],
                     )
                 })?;
-            crate::signed::nightly_digest(
+            crate::signed::nightly_digest_from_repo(
+                if pavo_base { PAVO_GAME_REPO } else { REPO },
                 github_tag,
                 &version,
                 asset,
@@ -1269,7 +1327,19 @@ pub fn install(release: &Release, progress: impl Fn(f32)) -> Result<(), String> 
                 fetch_small,
             )?
         }
-        None if is_game_tag(tag) => signed_digest(tag, asset)?,
+        None if is_game_tag(tag) => {
+            if pavo_base {
+                crate::signed::digest_from_repo(
+                    PAVO_GAME_REPO,
+                    tag,
+                    asset,
+                    &horizon_release_sign::trusted_keys(),
+                    fetch_small,
+                )?
+            } else {
+                signed_digest(tag, asset)?
+            }
+        }
         None => return Err(format!("{tag} is not a Horizon release.")),
     };
     install_as(
@@ -1315,47 +1385,103 @@ pub(crate) fn install_as(
         .clone()
         .ok_or_else(|| format!("{tag} has no build for this platform."))?;
     let root = versions_dir();
-    let partial = root.join(format!(".{tag}.partial"));
+    // Each concurrent install gets its own staging folder; one window/CLI operation must never
+    // delete another operation's in-progress download for the same release tag.
+    static INSTALLS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let partial = root.join(format!(
+        ".{tag}.partial-{}-{}",
+        std::process::id(),
+        INSTALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    ));
+    let result = (|| -> Result<(), String> {
+        fs::create_dir_all(&root).map_err(|e| e.to_string())?;
+        fs::create_dir(&partial).map_err(|e| e.to_string())?;
+        let archive = partial.join("download");
+        download(&url, size, sha256, &archive, &progress)?;
+        let unpacked = partial.join("unpacked");
+        unpack(&archive, &url, &unpacked)?;
+        progress(0.97);
+
+        // The archives hold one top folder (horizon-linux-x86_64/...); the version folder is its contents.
+        let entries: Vec<_> = fs::read_dir(&unpacked)
+            .map_err(|e| e.to_string())?
+            .flatten()
+            .collect();
+        let top = match entries.as_slice() {
+            [only] if only.path().is_dir() => only.path(),
+            _ => unpacked.clone(),
+        };
+        if !top.join(CLIENT).is_file() {
+            return Err(format!("The download has no {CLIENT}"));
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(top.join(CLIENT), fs::Permissions::from_mode(0o755))
+                .map_err(|e| e.to_string())?;
+        }
+        if let (Some(requested), Some(binary)) =
+            (requested_architecture, architecture_for_asset(&url))
+        {
+            fs::write(
+                top.join(GAME_BUILD_ARCHITECTURE),
+                serde_json::to_vec(&InstalledGameArchitecture { requested, binary })
+                    .map_err(|e| e.to_string())?,
+            )
+            .map_err(|e| e.to_string())?;
+        }
+
+        // Publish the completion marker inside the staged tree. A version is never visible as
+        // installed while its contents are still being copied or finalized.
+        fs::write(top.join(COMPLETE), "").map_err(|e| e.to_string())?;
+        let target = version_dir(tag);
+        static REPLACEMENTS: std::sync::atomic::AtomicUsize =
+            std::sync::atomic::AtomicUsize::new(0);
+        let backup = root.join(format!(
+            ".{tag}.previous-{}-{}",
+            std::process::id(),
+            REPLACEMENTS.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        ));
+        publish_version_directory(&top, &target, &backup, tag)?;
+        Ok(())
+    })();
+
+    // Download, signature, unpack and publish failures must not accumulate partial folders.
     let _ = fs::remove_dir_all(&partial);
-    fs::create_dir_all(&partial).map_err(|e| e.to_string())?;
-    let archive = partial.join("download");
-    download(&url, size, sha256, &archive, &progress)?;
-    let unpacked = partial.join("unpacked");
-    unpack(&archive, &url, &unpacked)?;
-    progress(0.97);
-    // The archives hold one top folder (horizon-linux-x86_64/...); the version folder is its contents.
-    let entries: Vec<_> = fs::read_dir(&unpacked)
-        .map_err(|e| e.to_string())?
-        .flatten()
-        .collect();
-    let top = match entries.as_slice() {
-        [only] if only.path().is_dir() => only.path(),
-        _ => unpacked.clone(),
-    };
-    if !top.join(CLIENT).exists() {
-        return Err(format!("The download has no {CLIENT}"));
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = fs::set_permissions(top.join(CLIENT), fs::Permissions::from_mode(0o755));
-    }
-    if let (Some(requested), Some(binary)) = (requested_architecture, architecture_for_asset(&url))
-    {
-        fs::write(
-            top.join(GAME_BUILD_ARCHITECTURE),
-            serde_json::to_vec(&InstalledGameArchitecture { requested, binary })
-                .map_err(|e| e.to_string())?,
-        )
-        .map_err(|e| e.to_string())?;
-    }
-    let target = version_dir(tag);
-    let _ = fs::remove_dir_all(&target);
-    fs::rename(&top, &target).map_err(|e| e.to_string())?;
-    fs::write(target.join(COMPLETE), "").map_err(|e| e.to_string())?;
-    let _ = fs::remove_dir_all(&partial);
+    result?;
     reuse_prepared_for(tag);
     progress(1.0);
+    Ok(())
+}
+
+/// Publishes a fully staged version without deleting the previous installation first.
+/// If the final rename fails, the previous directory is restored to its original path.
+pub(crate) fn publish_version_directory(
+    staged: &Path,
+    target: &Path,
+    backup: &Path,
+    tag: &str,
+) -> Result<(), String> {
+    let had_target = target.exists();
+    if had_target {
+        fs::rename(target, backup)
+            .map_err(|e| format!("Could not preserve the existing {tag} installation: {e}"))?;
+    }
+    if let Err(error) = fs::rename(staged, target) {
+        if had_target {
+            if let Err(restore) = fs::rename(backup, target) {
+                return Err(format!(
+                    "Could not publish {tag}: {error}; restoring the previous installation also failed: {restore}. Previous files remain at {}",
+                    backup.display()
+                ));
+            }
+        }
+        return Err(format!("Could not publish {tag}: {error}"));
+    }
+    if had_target {
+        // The new installation is complete and published; only now discard the backup.
+        let _ = fs::remove_dir_all(backup);
+    }
     Ok(())
 }
 
@@ -2354,7 +2480,8 @@ pub fn preparer(
                     sources::Resolved::Folder(dir) => dir,
                     sources::Resolved::NotFound(checked) => {
                         let not_found = sources::not_found(&version, &checked, minecraft);
-                        download_from_mojang(&pins, &own, &fetch, log).map_err(|e| not_found + &e)?;
+                        download_from_mojang(&pins, &own, &fetch, log)
+                            .map_err(|e| not_found + &e)?;
                         own
                     }
                 }
@@ -2906,7 +3033,7 @@ fn stale_versions(installed: &[String], keep: usize, protected: &[String]) -> Ve
 /// their program and `--resources` from it. Windows refuses to delete a running program's files,
 /// so there the delete itself fails. With no answer from `ps` the version counts as running.
 #[cfg(unix)]
-pub(crate) fn in_use(tag: &str) -> bool {
+pub fn in_use(tag: &str) -> bool {
     let dir = format!("{}/", version_dir(tag).display());
     Command::new("ps")
         .args(["-A", "-ww", "-o", "args="])
@@ -2916,12 +3043,12 @@ pub(crate) fn in_use(tag: &str) -> bool {
 }
 
 #[cfg(windows)]
-pub(crate) fn in_use(tag: &str) -> bool {
+pub fn in_use(tag: &str) -> bool {
     crate::windows_runtime::in_use(&version_dir(tag))
 }
 
 #[cfg(not(any(unix, windows)))]
-pub(crate) fn in_use(_tag: &str) -> bool {
+pub fn in_use(_tag: &str) -> bool {
     false
 }
 
@@ -2934,14 +3061,22 @@ pub fn prune_old_versions() -> Vec<String> {
     if !settings.auto_prune() {
         return Vec::new();
     }
+    let installed = installed();
     let mut protected: Vec<String> = settings.selected.iter().cloned().collect();
     protected.extend(
         crate::instances::list()
             .into_iter()
             .filter_map(|i| i.version),
     );
+    // Imported clients are independent copies, but retain their source installations for
+    // rollback and for another import based on the same game version. If any metadata is unreadable,
+    // skip pruning rather than risk deleting a source folder we could not identify.
+    let Some(imported_bases) = crate::build_import::base_versions(&installed) else {
+        return Vec::new();
+    };
+    protected.extend(imported_bases);
     let mut gone = Vec::new();
-    for tag in stale_versions(&installed(), settings.keep_newest(), &protected) {
+    for tag in stale_versions(&installed, settings.keep_newest(), &protected) {
         if in_use(&tag) {
             eprintln!("Keeping old version {tag}: the game is running from it.");
             continue;
@@ -3055,21 +3190,6 @@ pub fn server(tag: &str, folder: &Path, accept_eula: bool) -> Result<Command, St
     Ok(server_command(tag, folder))
 }
 
-/// One release's notes: the tag given, or the newest.
-pub fn release_notes(tag: Option<&str>) -> Result<Release, String> {
-    let releases = releases()?;
-    match tag {
-        Some(tag) => releases
-            .into_iter()
-            .find(|r| r.tag == tag)
-            .ok_or_else(|| format!("No Horizon release is tagged {tag}.")),
-        None => releases
-            .into_iter()
-            .next()
-            .ok_or_else(|| "No release is published yet.".into()),
-    }
-}
-
 /// A process whose output is kept: the last `LOG_KEEP` lines, and its result once it ends.
 pub struct Logged {
     pub running: Running,
@@ -3147,15 +3267,31 @@ pub struct Updates {
     pub launcher: Option<Release>,
 }
 
-/// The newest Horizon build with a build here (the current Nightly), if it isn't installed and
-/// no installed version is newer. Two Nightlies of one day compare equal: the one on GitHub is
-/// the update.
+/// The newest published stable Horizon game build, only when a stable game version is already
+/// installed and the release is newer. Nightly is reserved for explicit import/selection flows.
 pub fn horizon_update(releases: &[Release], installed: &[String]) -> Option<Release> {
-    let newest = latest(releases)?;
+    // Nightly remains available to explicit import workflows, never as the launcher's
+    // default update channel. Only published stable game releases may be offered automatically.
+    let newest = releases.iter().find(|release| {
+        release
+            .asset
+            .as_ref()
+            .is_some_and(|(url, _)| !is_upstream_release_url(url))
+            && release.nightly.is_none()
+            && !release.prerelease
+            && is_game_tag(&release.tag)
+    })?;
+    let installed_game_versions: Vec<&String> =
+        installed.iter().filter(|tag| is_game_tag(tag)).collect();
+    // A fresh PavoHorizon installation must not bootstrap a separate upstream game release
+    // automatically. The PavoHorizon release panel owns the default installation flow.
+    if installed_game_versions.is_empty() {
+        return None;
+    }
     let newer = !installed.contains(&newest.tag)
-        && installed
+        && installed_game_versions
             .iter()
-            .all(|t| compare_versions(&newest.tag, t).is_ge());
+            .all(|tag| compare_versions(&newest.tag, tag).is_ge());
     newer.then(|| newest.clone())
 }
 
@@ -3168,9 +3304,34 @@ pub fn launcher_update(releases: &[Release]) -> Option<Release> {
 fn launcher_update_from(releases: &[Release], own: &str) -> Option<Release> {
     releases
         .iter()
-        .find(|r| r.asset.is_some())
+        .find(|r| {
+            r.asset
+                .as_ref()
+                .is_some_and(|(url, _)| !is_upstream_release_url(url))
+        })
         .filter(|r| compare_versions(&r.tag, own).is_gt())
         .cloned()
+}
+
+/// A launcher update is offered only after its PavoHorizon signature and checksum manifest
+/// have been verified. The download path verifies them again before replacing the executable.
+fn launcher_update_if_signed(
+    releases: &[Release],
+    own: &str,
+    mut verify: impl FnMut(&str, &str) -> bool,
+) -> Option<Release> {
+    let release = launcher_update_from(releases, own)?;
+    let asset = release.asset.as_ref()?.0.rsplit('/').next()?;
+    verify(&release.tag, asset).then_some(release)
+}
+
+fn signed_launcher_update(releases: &[Release]) -> Option<Release> {
+    if !self_update_allowed() {
+        return None;
+    }
+    launcher_update_if_signed(releases, &own_tag(), |tag, asset| {
+        launcher_signed_digest(tag, asset).is_ok()
+    })
 }
 
 /// Load the game's release list and both update kinds from the same GitHub response.
@@ -3179,7 +3340,27 @@ fn launcher_update_from(releases: &[Release], own: &str) -> Option<Release> {
 pub fn releases_and_updates(
     on_releases: impl FnOnce(Result<Vec<Release>, String>),
 ) -> Result<Updates, String> {
-    releases_and_updates_with(release_list, installed, launcher_releases_in, on_releases)
+    // Both game and launcher catalogs belong to PavoHorizon. Never use the upstream launcher's
+    // releases as an update source for this branded client.
+    let game_list = match pavo_game_release_list() {
+        Ok(list) => list,
+        Err(error) => {
+            on_releases(Err(error.clone()));
+            return Err(error);
+        }
+    };
+    let releases = game_releases(&game_list);
+    on_releases(Ok(releases));
+    // These mirrored game archives are a private dependency of PavoHorizon, not a public game
+    // update channel. Do not offer or auto-install them as separate Horizon versions.
+    // A temporary outage of the upstream launcher-update feed must not block the Pavo base.
+    let launcher = release_list()
+        .ok()
+        .and_then(|list| signed_launcher_update(&launcher_releases_in(&list)));
+    Ok(Updates {
+        horizon: None,
+        launcher,
+    })
 }
 
 fn releases_and_updates_with(
@@ -3246,15 +3427,17 @@ pub fn select_after_update(selected: Option<&str>, installed_before: &[String]) 
     }
 }
 
-/// Installs `tag` (or with "latest" the newest release, pre-releases left out), then updates the selection as
+/// Installs `tag` (or with "latest" the newest published stable game release), then updates the selection as
 /// `select_after_update` says when `as_update`, or always selects it otherwise.
 pub fn install_tag(tag: &str, as_update: bool, progress: impl Fn(f32)) -> Result<String, String> {
     let releases = releases()?;
     let release = if tag == "latest" {
         releases
             .iter()
-            .find(|r| r.asset.is_some() && !r.prerelease)
-            .ok_or("No release has a build for this platform yet.")?
+            .find(|r| {
+                r.asset.is_some() && !r.prerelease && r.nightly.is_none() && is_game_tag(&r.tag)
+            })
+            .ok_or("No published stable game release has a build for this platform yet.")?
     } else {
         releases
             .iter()
@@ -3358,11 +3541,10 @@ fn launcher_asset_running_from(appimage: bool) -> Option<&'static str> {
     }
 }
 
-/// PavoHorizon is a private fork without its own public launcher release channel.
-/// Never replace its branded binary with an upstream Horizon Offline Launcher release.
-/// Re-enable only after PavoHorizon publishes and signs its own launcher releases.
+/// Only a PavoHorizon-specific public key may authorize replacing this launcher binary.
+/// Upstream game/server keys are deliberately not accepted for launcher self-updates.
 pub fn self_update_allowed() -> bool {
-    false
+    !horizon_release_sign::trusted_launcher_keys().is_empty()
 }
 
 /// The version in `horizon-launcher --version`'s output (`horizon-launcher 0.1.5`).
@@ -3764,6 +3946,14 @@ pub fn self_update(release: &Release, progress: impl Fn(f32)) -> Result<(), Stri
 /// stage folder that no other launcher writes to. None when the file there already is that release
 /// or a newer one.
 pub fn stage_update(release: &Release, progress: impl Fn(f32)) -> Result<Option<Staged>, String> {
+    let source = release
+        .asset
+        .as_ref()
+        .map(|(url, _)| url.as_str())
+        .unwrap_or_default();
+    if is_upstream_release_url(source) {
+        return Err("Launcher updates from external distributions are disabled.".into());
+    }
     let (url, size) = release
         .asset
         .clone()
@@ -3774,7 +3964,7 @@ pub fn stage_update(release: &Release, progress: impl Fn(f32)) -> Result<Option<
     {
         return Ok(None);
     }
-    let sha256 = signed_digest(&release.tag, launcher_asset().unwrap_or_default())?;
+    let sha256 = launcher_signed_digest(&release.tag, launcher_asset().unwrap_or_default())?;
     let work = update_work_dir();
     remove_abandoned_stages(&work, std::time::SystemTime::now(), process_alive);
     let stage = new_stage_folder(&work)?;
@@ -3941,73 +4131,6 @@ pub fn restart() -> String {
     )
 }
 
-/// Plain text from markdown, for terminals: headings on their own lines, bullets as "- ",
-/// links followed by their address.
-pub fn markdown_to_text(md: &str) -> String {
-    use pulldown_cmark::{Event, Parser, Tag, TagEnd};
-    let mut out = String::new();
-    let mut links = Vec::new();
-    let mut lists: Vec<Option<u64>> = Vec::new();
-    for event in Parser::new(md) {
-        match event {
-            Event::Start(Tag::Item) => {
-                let depth = lists.len().saturating_sub(1);
-                out.push_str(&"  ".repeat(depth));
-                match lists.last_mut() {
-                    Some(Some(n)) => {
-                        out.push_str(&format!("{n}. "));
-                        *n += 1;
-                    }
-                    _ => out.push_str("- "),
-                }
-            }
-            Event::Start(Tag::List(start)) => {
-                if !out.ends_with('\n') && !out.is_empty() {
-                    out.push('\n');
-                }
-                lists.push(start)
-            }
-            Event::End(TagEnd::List(_)) => {
-                lists.pop();
-                if lists.is_empty() {
-                    out.push('\n');
-                }
-            }
-            Event::Start(Tag::Link { dest_url, .. }) => links.push(dest_url.to_string()),
-            Event::End(TagEnd::Link) => {
-                if let Some(url) = links.pop() {
-                    out.push_str(&format!(" ({url})"));
-                }
-            }
-            Event::End(TagEnd::Heading(_)) => out.push_str("\n\n"),
-            Event::End(TagEnd::Paragraph) => {
-                out.push_str(if lists.is_empty() { "\n\n" } else { "\n" })
-            }
-            Event::End(TagEnd::Item) if !out.ends_with('\n') => out.push('\n'),
-            Event::End(TagEnd::CodeBlock) => out.push('\n'),
-            Event::Text(t) | Event::Code(t) => out.push_str(&t),
-            Event::SoftBreak | Event::HardBreak => out.push('\n'),
-            Event::Rule => out.push_str("---\n\n"),
-            _ => {}
-        }
-    }
-    out.trim_end().to_string() + "\n"
-}
-
-/// The first sentence-like line of a release's notes, for a one-line summary.
-pub fn notes_summary(body: &str) -> Option<String> {
-    let text = markdown_to_text(body);
-    let line = text
-        .lines()
-        .map(str::trim)
-        .find(|l| l.len() > 24 && !l.starts_with("---"))?;
-    let line = line.trim_start_matches("- ");
-    Some(match line.char_indices().nth(140) {
-        Some((i, _)) => format!("{}…", line[..i].trim_end()),
-        None => line.to_string(),
-    })
-}
-
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Job {
     Prepare,
@@ -4051,17 +4174,20 @@ pub enum Msg {
     PackLine(String),
     /// A modpack step ended: the pack as it now is.
     PackDone(Result<Box<crate::modpacks::Imported>, String>),
-    /// How many play Horizon now, or none when the server can't be reached (`telemetry`).
-    Playing(Option<u64>),
-    /// How many play on the official server now, or none when it doesn't answer its status ping
-    /// (`telemetry::watch_official`).
-    OfficialPlayers(Option<u64>),
     /// Where the native-mods build is (`native_mods::Step::label`).
     NativeProgress(String),
     /// The native-mods build ended: the version built, or why not.
     Native(Result<String, String>),
     /// An imported game build is installed (`build_import::import`): its version, or why not.
     Imported(Result<String, String>),
+    /// Latest PavoHorizon client release metadata.
+    PavoRelease(Result<crate::build_import::RemoteRelease, String>),
+    /// Download progress for the PavoHorizon client archive (0.0 to 1.0).
+    PavoProgress(f32),
+    /// The downloaded PavoHorizon client archive is ready to install on prepared game files.
+    PavoDownloaded(Result<PathBuf, String>),
+    /// Skin image fetched from Ely.by for an offline player name.
+    ElySkinDownloaded(String, Result<Vec<u8>, String>),
     /// A Java instance's game is ready to start (`java_game`, wrapped): the instance's id and
     /// game folder, and the command or why not.
     /// A Java instance's game ready to start, and its variables for the post-exit command.
@@ -4264,21 +4390,10 @@ pub struct Settings {
     /// Dark, Light, or the system's: the launcher's look. Dark by default.
     #[serde(default)]
     pub appearance: Appearance,
-    /// The player has read what the "I'm playing" ping holds (`telemetry::PING`): on the
-    /// first-run question, or on the Play page once if they answered that before it existed.
-    #[serde(default)]
-    pub ping_notice_seen: bool,
     /// The player without an account that owns the game has read, once, why the launcher needs
     /// one now (the owner gate's screen).
     #[serde(default)]
     pub owner_notice_seen: bool,
-    /// Seconds a partner banner (the sidebar's card or the Servers page's banner) has been on
-    /// screen, over every start, up to `partner::SEEN_BEFORE_HIDE`: only then can the player hide it.
-    #[serde(default)]
-    pub partner_seen_secs: u64,
-    /// The player hid a partner banner: the sidebar's card and the Servers page's banner are both gone for good.
-    #[serde(default)]
-    pub partner_hidden: bool,
     /// What the window does while the game runs. Stays by default.
     #[serde(default)]
     pub while_playing: WhilePlaying,
@@ -4459,6 +4574,38 @@ mod tests {
     use std::cmp::Ordering::*;
     use std::ffi::OsStr;
 
+    #[test]
+    fn latest_base_release_skips_unsigned_or_historical_prereleases() {
+        let release = |tag: &str, prerelease: bool| Release {
+            tag: tag.into(),
+            name: tag.into(),
+            date: String::new(),
+            time: String::new(),
+            asset: Some((format!("https://example.test/{tag}.zip"), 1)),
+            prerelease,
+            nightly: None,
+        };
+        let releases = [
+            release("nightly-2026-12-01-abcdef0", true),
+            release("nightly", false),
+            release("v2026.11.01", false),
+        ];
+        assert_eq!(latest(&releases).map(|r| r.tag.as_str()), Some("nightly"));
+    }
+
+    #[test]
+    fn pavo_game_base_urls_are_confined_to_our_repository() {
+        assert!(is_pavo_game_release_url(
+            "https://github.com/ale5is/plataforma/releases/download/nightly/horizon-windows-x64.zip"
+        ));
+        assert!(!is_pavo_game_release_url(
+            "https://github.com/gerdaroot/Horizon-Offline-Launcher/releases/download/nightly/horizon-windows-x64.zip"
+        ));
+        assert!(is_upstream_release_url(
+            "https://github.com/gerdaroot/Horizon-Offline-Launcher/releases/download/nightly/horizon-windows-x64.zip"
+        ));
+    }
+
     fn pe_architecture(bytes: &[u8]) -> Option<GameArchitecture> {
         if bytes.get(..2)? != b"MZ" {
             return None;
@@ -4473,6 +4620,45 @@ mod tests {
                 .try_into()
                 .ok()?,
         ))
+    }
+
+    #[test]
+    fn failed_version_publish_restores_the_previous_installation() {
+        let root =
+            std::env::temp_dir().join(format!("horizon-publish-rollback-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let target = root.join("v0.2.97");
+        let staged = root.join("missing-staged");
+        let backup = root.join(".v0.2.97.previous");
+        fs::create_dir_all(&target).unwrap();
+        fs::write(target.join(CLIENT), b"previous client").unwrap();
+
+        let error = publish_version_directory(&staged, &target, &backup, "v0.2.97").unwrap_err();
+        assert!(error.contains("Could not publish"));
+        assert_eq!(fs::read(target.join(CLIENT)).unwrap(), b"previous client");
+        assert!(!backup.exists());
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn successful_version_publish_replaces_only_after_staging_is_ready() {
+        let root =
+            std::env::temp_dir().join(format!("horizon-publish-success-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let target = root.join("v0.2.97");
+        let staged = root.join(".v0.2.97.partial/unpacked");
+        let backup = root.join(".v0.2.97.previous");
+        fs::create_dir_all(&target).unwrap();
+        fs::write(target.join(CLIENT), b"previous client").unwrap();
+        fs::create_dir_all(&staged).unwrap();
+        fs::write(staged.join(CLIENT), b"new client").unwrap();
+        fs::write(staged.join(COMPLETE), "").unwrap();
+
+        publish_version_directory(&staged, &target, &backup, "v0.2.97").unwrap();
+        assert_eq!(fs::read(target.join(CLIENT)).unwrap(), b"new client");
+        assert!(target.join(COMPLETE).is_file());
+        assert!(!backup.exists());
+        let _ = fs::remove_dir_all(root);
     }
 
     #[test]
@@ -4601,13 +4787,15 @@ mod tests {
     /// The downloader still validates files against Mojang's published metadata.
     #[test]
     fn mojang_download_does_not_require_sign_in() {
-        let dir = std::env::temp_dir().join(format!("horizon-mojang-public-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("horizon-mojang-public-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         let pins = sources::Pins::read(&serde_json::json!({ "minecraft": {
             "version": "26.3",
             "client_sha1": "00",
             "manifest_sha1": "00",
-        }})).unwrap();
+        }}))
+        .unwrap();
         let asked = std::sync::Mutex::new(Vec::<String>::new());
         let fetch = |url: &str| -> Result<Vec<u8>, String> {
             asked.lock().unwrap().push(url.to_string());
@@ -4705,10 +4893,7 @@ mod tests {
         );
         assert_eq!(
             platform_assets("windows", "x86_64"),
-            Some((
-                "horizon-windows-x64.zip",
-                "horizon-launcher-windows-x64.zip"
-            ))
+            Some(("horizon-windows-x64.zip", "PavoHorizon-windows-x64.zip"))
         );
         assert_eq!(
             platform_assets("windows", "aarch64"),
@@ -4996,7 +5181,7 @@ mod tests {
     fn an_arm64_launcher_skips_a_release_without_its_zip() {
         let (arm, x64) = (
             "horizon-launcher-windows-arm64.zip",
-            "horizon-launcher-windows-x64.zip",
+            "PavoHorizon-windows-x64.zip",
         );
         let asset = |name: &str| serde_json::json!({"name": name, "browser_download_url": format!("https://example.test/{name}"), "size": 1});
         let list = serde_json::json!([
@@ -5010,32 +5195,40 @@ mod tests {
         assert!(update.asset.unwrap().0.ends_with(arm));
     }
 
-    /// Every asset a launcher looks for is one the release workflows build, sign and publish.
+    #[test]
+    fn launcher_updates_are_not_offered_until_the_release_is_signed() {
+        let release = |tag: &str| Release {
+            tag: tag.into(),
+            name: String::new(),
+            date: String::new(),
+            time: String::new(),
+            asset: Some(("https://example.test/PavoHorizon-windows-x64.zip".into(), 1)),
+            prerelease: false,
+            nightly: None,
+        };
+        let releases = [release("launcher@0.30.0")];
+        assert!(launcher_update_if_signed(&releases, "launcher@0.29.0", |_, _| false).is_none());
+        let verified = launcher_update_if_signed(&releases, "launcher@0.29.0", |tag, asset| {
+            assert_eq!(tag, "launcher@0.30.0");
+            assert_eq!(asset, "PavoHorizon-windows-x64.zip");
+            true
+        });
+        assert_eq!(
+            verified.map(|release| release.tag).as_deref(),
+            Some("launcher@0.30.0")
+        );
+    }
+
+    /// The current PavoHorizon release pipelines publish the Windows launcher and client assets.
     #[test]
     fn platform_assets_are_published() {
         let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
         let read = |path: &str| fs::read_to_string(repo.join(path)).unwrap();
-        // This fork builds, signs and publishes the game in one workflow, game.yml.
-        let game_yml = read(".github/workflows/game.yml");
-        let launcher = read(".github/workflows/launcher.yml");
-        for (os, arch, game, launcher_asset) in PLATFORMS {
-            assert!(
-                game_yml.contains(&format!("asset: {game}")),
-                "game.yml builds no {game}"
-            );
-            // Signed (SHA256SUMS), then published. Windows ARM64's build may fail without holding the
-            // Nightly, so both steps name it again where they check that it was built.
-            let named = game_yml.matches(&format!("dist/{game}")).count();
-            let optional = (os, arch) == ("windows", "aarch64");
-            assert!(
-                named == 2 || (optional && named > 2),
-                "game.yml must sign and publish {game} ({os} {arch})"
-            );
-            assert!(
-                launcher.contains(&format!("asset: {launcher_asset}")),
-                "launcher.yml builds no {launcher_asset}"
-            );
-        }
+        let launcher = read(".github/workflows/build-windows.yml");
+        let client = read(".github/workflows/check-resource-pack-textures.yml");
+        assert!(launcher.contains("PavoHorizon-Setup.exe"));
+        assert!(launcher.contains("PavoHorizon.exe"));
+        assert!(client.contains("PavoHorizon-client-windows-x64.zip"));
     }
 
     #[test]
@@ -5215,7 +5408,8 @@ mod tests {
             horizon_update(&releases, &installed).map(|r| r.tag)
         };
         assert_eq!(offered(&["v2026.10.14"]), Some("v2026.10.15".into()));
-        assert_eq!(offered(&[]), Some("v2026.10.15".into()));
+        // A clean install is bootstrapped by the PavoHorizon client panel, not by upstream game updates.
+        assert_eq!(offered(&[]), None);
         // Who installed the withdrawn one is not told to "update" to an older version.
         assert_eq!(offered(&["v2026.10.15.1", "v2026.10.14"]), None);
     }
@@ -5240,7 +5434,8 @@ mod tests {
             let installed: Vec<String> = installed.iter().map(|t| t.to_string()).collect();
             horizon_update(&installable_updates(releases), &installed).map(|r| r.tag)
         };
-        assert_eq!(offered(&releases, &[]), Some("v0.2.13".into()));
+        // A fresh install is not bootstrapped from the upstream game catalog.
+        assert_eq!(offered(&releases, &[]), None);
         assert_eq!(offered(&releases, &["v0.2.0"]), Some("v0.2.13".into()));
         assert_eq!(offered(&releases, &["v0.2.12"]), Some("v0.2.13".into()));
         assert_eq!(offered(&releases, &["v0.2.13"]), None);
@@ -5397,7 +5592,6 @@ mod tests {
         let r = |tag: String| Release {
             tag,
             name: String::new(),
-            body: String::new(),
             date: String::new(),
             time: String::new(),
             asset: Some(("u".into(), 1)),
@@ -5417,7 +5611,6 @@ mod tests {
         let nightly = |tag: &str| Release {
             tag: tag.into(),
             name: String::new(),
-            body: String::new(),
             date: String::new(),
             time: String::new(),
             asset: Some(("u".into(), 1)),
@@ -5472,7 +5665,6 @@ mod tests {
         let r = |tag: &str| Release {
             tag: tag.into(),
             name: String::new(),
-            body: String::new(),
             date: String::new(),
             time: String::new(),
             asset: Some(("u".into(), 1)),
@@ -5535,9 +5727,7 @@ mod tests {
         let temp = Path::new("/tmp/t");
         let inside = |dir: &str| in_temp_folder(Path::new(dir), temp);
         assert!(inside("/tmp/t"));
-        assert!(inside(
-            "/tmp/t/Temp12_horizon-launcher-windows-x64.zip/inner"
-        ));
+        assert!(inside("/tmp/t/Temp12_PavoHorizon-windows-x64.zip/inner"));
         assert!(inside("/tmp/t/7zO8A1B2C3D"));
         assert!(!inside("/tmp/tools"));
         assert!(!inside("/home/me/Temp1_horizon.zip"));
@@ -5875,7 +6065,6 @@ mod tests {
         let r = |tag: &str| Release {
             tag: tag.into(),
             name: String::new(),
-            body: String::new(),
             date: String::new(),
             time: String::new(),
             asset: Some(("u".into(), 1)),
@@ -5901,10 +6090,9 @@ mod tests {
         ));
     }
 
-    /// The Nightly is the only build Horizon ships (docs/release-flow.md): every launcher takes the
-    /// current one as its update, over every release; the last week's are listed, never offered.
+    /// Nightly releases may be imported explicitly, but are never automatic updates.
     #[test]
-    fn every_launcher_updates_to_the_current_nightly() {
+    fn launchers_never_update_automatically_to_nightly() {
         let asset = ASSET.unwrap_or("horizon-linux-x86_64.tar.gz");
         let build = |url: &str| {
             serde_json::json!([
@@ -5948,11 +6136,11 @@ mod tests {
             let installed: Vec<String> = installed.iter().map(|t| t.to_string()).collect();
             horizon_update(&installable_updates(&releases), &installed).map(|r| r.tag)
         };
-        let current = Some("nightly-2026-10-28-9b772b2".to_string());
-        // A player of the release channel, a new player, one on an older Nightly of the same day.
-        assert_eq!(offered(&["v0.2.95", "v0.2.94"]), current);
-        assert_eq!(offered(&[]), current);
-        assert_eq!(offered(&["nightly-2026-10-28-83f15fa", "v0.2.95"]), current);
+        // No automatic install or update may select Nightly, even when it is the only
+        // signed/current upstream build. It remains present in the release data for imports.
+        assert_eq!(offered(&["v0.2.95", "v0.2.94"]), None);
+        assert_eq!(offered(&[]), None);
+        assert_eq!(offered(&["nightly-2026-10-28-83f15fa", "v0.2.95"]), None);
         assert_eq!(offered(&["nightly-2026-10-28-9b772b2"]), None);
         // Nightlies come after every release in every list.
         assert!(compare_versions("nightly-2026-10-27-7954902", "v0.2.95").is_gt());
@@ -6033,7 +6221,6 @@ mod tests {
     fn links_fall_back_to_the_built_in_ones() {
         let defaults = Links::default();
         assert_eq!(defaults.discord, "https://discord.gg/playhorizon");
-        assert_eq!(defaults.sponsor, "https://github.com/sponsors/ludovic111");
         assert_eq!(defaults.website, "https://playhorizon.dev");
         // The file on main says the same thing as the defaults.
         assert_eq!(Links::parse(include_str!("../links.json")), defaults);
@@ -6051,10 +6238,9 @@ mod tests {
             }
         );
         assert_eq!(
-            Links::parse(r#"{"discord": "", "sponsor": " "}"#),
+            Links::parse(r#"{"discord": ""}"#),
             Links {
                 discord: String::new(),
-                sponsor: String::new(),
                 ..defaults.clone()
             }
         );
@@ -6651,7 +6837,8 @@ mod tests {
             stale_versions(&installed, 2, &tags(&["v0.2.85"])),
             tags(&["v0.2.88", "v0.2.80"])
         );
-        // A protected version among the newest still leaves the newest `keep` in place.
+        // A PavoHorizon import protects its original base even when it falls outside the
+        // newest-version retention window; the newest `keep` are still retained as usual.
         assert_eq!(
             stale_versions(&installed, 2, &tags(&["v0.2.91"])),
             tags(&["v0.2.88", "v0.2.85", "v0.2.80"])
@@ -6687,17 +6874,6 @@ mod tests {
         assert_eq!(tail_of(&log, 100).unwrap(), "a\nb\nc\n");
         assert!(tail_of(&dir.join("missing.log"), 5).is_err());
         let _ = fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn plain_notes() {
-        let text = markdown_to_text(
-            "# Title\n\nSome *words* and [a link](https://x.y).\n\n- one\n- two\n",
-        );
-        assert_eq!(
-            text,
-            "Title\n\nSome words and a link (https://x.y).\n\n- one\n- two\n"
-        );
     }
 
     #[test]

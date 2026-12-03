@@ -30,8 +30,8 @@
 - **Offline play stays available.** You can start the game under your own name without signing in. Builds configured with their own Microsoft application can also sign in optionally, verify Java Edition ownership and download Minecraft 26.3 directly from Mojang. This is needed for the automatic download and online-mode authentication; it does not remove offline play.
 - **Your own skin and cape.** Pick a skin PNG (classic or slim arms) and a cape PNG in Settings → Account: you wear them in single player and on servers that send no skin of their own.
 - **You can pick your own jar.** "Choose jar…" takes a `26.3.jar` from anywhere: TLauncher, your Downloads folder, a USB stick. Without a choice, the launcher finds it by itself in the folders of the official launcher, TLauncher, Prism, MultiMC, Modrinth, AstralRinth, ATLauncher, GDLauncher, Dawn and SKLauncher.
-- **PavoHorizon keeps its identity.** The launcher does not replace itself with an upstream binary. Update the launcher by installing the newest Windows artifact from this repository's Actions; game releases continue to come from the upstream Horizon Offline Launcher channel.
-- **Horizon's latest fixes.** The game is built from Horizon's current Nightly with this fork's changes on top.
+- **PavoHorizon keeps its identity.** The launcher never replaces itself with an upstream binary. Its own executable updates are accepted only from PavoHorizon releases whose Ed25519 signature verifies. The default game catalog contains PavoHorizon 1.0 client builds only; their archive SHA-256 is checked against GitHub's release digest, while the underlying Horizon game files must pass the built-in Ed25519 release-signature check. Compatible external builds are kept separately in Imported.
+- **PavoHorizon client.** The Windows client is built from this fork with the PavoHorizon fixes and safety checks; Nightly distributions are available only when imported manually.
 - **A Windows installer** with Start menu and optional desktop shortcuts. Current automated builds are published as GitHub Actions artifacts.
 
 Everything else works as in Horizon: mods, resource packs, instances, servers, playing with friends by invite code.
@@ -50,14 +50,14 @@ Everything else works as in Horizon: mods, resource packs, instances, servers, p
 2. **Run it.** If Windows says "Windows protected your PC", click **More info → Run anyway** (the file just isn't code-signed).
 3. **Install → Finish.** The launcher opens by itself; its shortcuts are in the Start menu and, if you ticked it, on the desktop.
 
-No administrator rights needed: it installs for your user only, in `%LOCALAPPDATA%\Programs\HorizonOfflineLauncher`. To remove it: Settings → Apps → PavoHorizon → Uninstall. Your worlds and settings stay.
+No administrator rights needed: it installs for your user only, in `%LOCALAPPDATA%\Programs\PavoHorizon`. To remove it: Settings → Apps → PavoHorizon → Uninstall. Your worlds and settings stay.
 
 Currently, automated downloadable builds are provided for Windows. Linux and macOS can be built from source (see below).
 
 ## First run
 
 1. **Choose how to get the game files.** If you already have Minecraft 26.3, start it once in any launcher (official, TLauncher, Prism…). If you don't have the files, choose **Download and prepare**; the launcher downloads them directly from Mojang without a Microsoft sign-in. See [Mojang download setup](docs/descarga-minecraft-mojang.md).
-2. **Open PavoHorizon.** It downloads the latest Horizon by itself.
+2. **Open PavoHorizon.** It checks for the latest PavoHorizon 1.0 client build and a signed Horizon game base. If no compatible signed base is available, the launcher explains that instead of silently installing an external Nightly; you can add a compatible game build through Imported.
 3. **Press "Prepare"** on the Resources row. The launcher finds your `26.3.jar` and builds the textures and sounds from it: once, in a few minutes. If it can't find the jar, press **"Choose jar…"** and pick `26.3.jar`; it is usually in `.minecraft\versions\26.3\`.
 4. **Press "Play".**
 
@@ -85,7 +85,7 @@ The launcher can fetch the version JSON, client JAR, libraries and assets direct
 
 **Where are my worlds?** Where the official Horizon launcher keeps them: both use the same data folder, so worlds, instances and settings are shared.
 
-**How do I update?** Install the newest `PavoHorizon-Setup` artifact from this repository's Windows Actions workflow. The launcher does not self-replace from upstream releases. Game versions continue to be offered from the upstream Horizon Offline Launcher channel. Worlds and settings stay.
+**How do I update?** The launcher checks for newer PavoHorizon 1.0 client builds in its own catalog and checks each downloaded client archive against GitHub's SHA-256 release digest. Its own executable updates are offered only when the PavoHorizon Ed25519 signature and checksum manifest verify. External distributions, including Nightly, stay in Imported and are not installed as default updates. Worlds and settings stay.
 
 ## Building from source
 
@@ -109,10 +109,10 @@ Linux and macOS can be compiled from source with `cargo build --release` after i
 | Your own skin offline | no | yes, Settings → Account |
 | Windows installer | no, a zip | yes, Setup.exe |
 | Your own jar file | no, launcher folders only | yes, "Choose jar…" |
-| Launcher updates | automatic, from Horizon | install the latest PavoHorizon Actions artifact |
-| The game | Horizon releases | upstream Horizon Offline Launcher releases |
+| Launcher updates | automatic, from Horizon | only signed PavoHorizon releases |
+| The game | Horizon releases | PavoHorizon 1.0 client; signed Horizon game base; external builds imported separately |
 
-The launcher's changes: `launcher/src/account.rs` (signing in is no longer required), `launcher/src/sources.rs` (`from_jar`), `launcher/src/main.rs` (the UI), `launcher/src/backend.rs` (upstream game release channel and no upstream launcher self-replacement). In the game: `crates/horizon-protocol/src/frame.rs` (compressed packets as vanilla reads them), `crates/horizon-client/src/skins.rs` (the offline skin). The installer: `packaging/windows/setup.iss`.
+The launcher's changes: `launcher/src/account.rs` (optional sign-in), `launcher/src/sources.rs` (`from_jar`), `launcher/src/main.rs` (the UI), `launcher/src/backend.rs` (PavoHorizon-only default catalog and signed-only launcher updates). In the game: `crates/horizon-protocol/src/frame.rs` (compressed packets as vanilla reads them), `crates/horizon-client/src/skins.rs` (the offline skin). The installer: `packaging/windows/setup.iss`.
 
 ## Credits and license
 
@@ -139,8 +139,8 @@ The game and nearly all of the code are [Horizon](https://github.com/horizon-rus
 - **Аккаунт не нужен.** «Играть» запускает игру офлайн под вашим ником, и без аккаунта работает всё: моды, ресурс-паки, шейдеры, сборки, серверы, друзья. Входа через Microsoft в этих сборках нет вообще.
 - **Свой скин и плащ.** PNG скина (обычные или тонкие руки) и PNG плаща выбираются в «Настройки → Аккаунт»: они видны на вас в одиночной игре и на серверах, которые не дают свой скин.
 - **Можно выбрать свой jar.** Кнопка «Выбрать jar…» берёт файл `26.3.jar` откуда угодно: из TLauncher, папки «Загрузки» или с флешки. Без выбора лаунчер сам ищет его в папках официального лаунчера, TLauncher, Prism, MultiMC, Modrinth, AstralRinth, ATLauncher, GDLauncher и Dawn.
-- **PavoHorizon сохраняет своё имя и изменения.** Лаунчер не заменяет себя бинарником из upstream. Чтобы обновить лаунчер, установите свежий артефакт Windows из Actions этого репозитория; версии игры по-прежнему берутся из upstream Horizon Offline Launcher.
-- **Свежие исправления Horizon.** Игра собирается из текущего Nightly Horizon с изменениями этого форка поверх.
+- **PavoHorizon сохраняет своё имя и изменения.** Лаунчер не заменяет себя бинарником из upstream. Обновления самого лаунчера принимаются только из релизов PavoHorizon с проверенной подписью Ed25519. В обычном каталоге игры доступны только версии PavoHorizon 1.0; внешние сборки находятся отдельно в «Импортированных».
+- **Клиент PavoHorizon.** Windows-клиент собирается из этого форка с исправлениями и проверками безопасности PavoHorizon; Nightly можно добавить только вручную в «Импортированные».
 - **Установщик для Windows** с ярлыком в меню «Пуск» и необязательным ярлыком на рабочем столе.
 
 Всё остальное — как в Horizon: моды, ресурс-паки, сборки, серверы, игра с друзьями по коду.
@@ -166,7 +166,7 @@ The game and nearly all of the code are [Horizon](https://github.com/horizon-rus
 ### Первый запуск
 
 1. **Нужен Minecraft 26.3.** Если его ещё нет, скачайте и один раз запустите версию **26.3** в любом лаунчере (официальном, TLauncher, Prism и т. д.).
-2. **Откройте PavoHorizon.** Он сам скачает последнюю версию Horizon.
+2. **Откройте PavoHorizon.** Он проверит каталог на наличие подписанной игровой базы PavoHorizon 1.0. Если она ещё не опубликована, лаунчер сообщит об этом; существующую совместимую сборку можно добавить через «Импортированные».
 3. **Нажмите «Подготовить»** в строке «Ресурсы». Лаунчер найдёт ваш `26.3.jar` и соберёт из него текстуры и звуки. Это делается один раз и занимает несколько минут. Если jar не нашёлся, нажмите **«Выбрать jar…»** и укажите файл `26.3.jar`; обычно он лежит в `.minecraft\versions\26.3\`.
 4. **Нажмите «Играть».**
 
@@ -190,7 +190,7 @@ The game and nearly all of the code are [Horizon](https://github.com/horizon-rus
 
 **Где мои миры?** Там же, где у официального лаунчера Horizon: обе программы используют одну папку данных, так что миры, сборки и настройки общие.
 
-**Как обновиться?** Установите свежий артефакт `PavoHorizon-Setup` из Windows Actions этого репозитория. Лаунчер не заменяет себя бинарником upstream. Версии игры по-прежнему предлагаются из канала Horizon Offline Launcher. Миры и настройки сохраняются.
+**Как обновиться?** Лаунчер проверяет новые версии PavoHorizon 1.0 в собственном каталоге. Обновление самого лаунчера предлагается только при успешной проверке подписи Ed25519 и контрольной суммы релиза PavoHorizon. Внешние сборки, включая Nightly, остаются в «Импортированных» и не подменяют установку по умолчанию. Миры и настройки сохраняются.
 
 ### Сборка из исходников
 
@@ -214,10 +214,10 @@ Linux и macOS можно собрать из исходников команд�
 | Свой скин без аккаунта | нет | да, «Настройки → Аккаунт» |
 | Установщик для Windows | нет, zip | да, Setup.exe |
 | Свой jar-файл | нет, только папки лаунчеров | да, кнопка «Выбрать jar…» |
-| Обновление лаунчера | автоматически, из Horizon | установить свежий артефакт PavoHorizon из Actions |
-| Игра | релизы Horizon | upstream-релизы Horizon Offline Launcher |
+| Обновление лаунчера | автоматически, из Horizon | только релизы PavoHorizon с подписью |
+| Игра | релизы Horizon | подписанная PavoHorizon 1.0 после публикации; внешние сборки импортируются отдельно |
 
-Изменения лаунчера: `launcher/src/account.rs` (вход больше не обязателен), `launcher/src/sources.rs` (`from_jar`), `launcher/src/main.rs` (интерфейс), `launcher/src/backend.rs` (upstream-канал релизов игры и отключённая самозамена лаунчера). В игре: `crates/horizon-protocol/src/frame.rs` (сжатые пакеты читаются как в ванилле), `crates/horizon-client/src/skins.rs` (офлайн-скин). Установщик: `packaging/windows/setup.iss`.
+Изменения лаунчера: `launcher/src/account.rs` (вход необязателен), `launcher/src/sources.rs` (`from_jar`), `launcher/src/main.rs` (интерфейс), `launcher/src/backend.rs` (каталог PavoHorizon по умолчанию и обновление лаунчера только из подписанных релизов). В игре: `crates/horizon-protocol/src/frame.rs` (сжатые пакеты читаются как в ванилле), `crates/horizon-client/src/skins.rs` (офлайн-скин). Установщик: `packaging/windows/setup.iss`.
 
 ### Благодарности и лицензия
 

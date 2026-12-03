@@ -16,21 +16,23 @@ MCP: none: the player's switch.
 
 ## `horizon-launcher versions`
 
-List Horizon releases, or the installed versions.
+List the current PavoHorizon client build, the explicit Imported game-base catalog, or installed versions.
 
     horizon-launcher versions
 
 - `--installed`: Only the versions installed here (no network)
+- `--imported`: List signed Horizon game bases, including Nightlies, for explicit installation into Imported
 
 MCP: `versions`.
 
 ## `horizon-launcher install`
 
-Download and install a release (a tag such as v2026.10.13, or "latest").
+Install the current PavoHorizon client build ("latest" or its exact build tag); `--imported` installs a signed game base into Imported.
 
     horizon-launcher install <TAG>
 
 - `TAG`
+- `--imported`: Install this signed game release or Nightly into the separate Imported catalog
 
 MCP: `install`.
 
@@ -120,19 +122,9 @@ Native mods (docs/native-mods.md): compile mixin bundles on the Horizon revision
 
 MCP: none: the player's switch.
 
-## `horizon-launcher notes`
-
-Show a release's patch notes (default: the newest).
-
-    horizon-launcher notes [TAG]
-
-- `TAG`
-
-MCP: `notes`.
-
 ## `horizon-launcher links`
 
-Show the Discord, sponsor and website links.
+Show the community and website links.
 
     horizon-launcher links
 
@@ -302,81 +294,6 @@ Linux: put Horizon in the applications menu (an entry and the icon, under $XDG_D
 - `--remove`: Remove the entry and the icon, and stop adding them back
 
 MCP: `desktop_entry`.
-
-## `horizon-launcher data status`
-
-What is allowed, the install ID and how many items wait (the default).
-
-    horizon-launcher data status
-
-MCP: `data_status`.
-
-## `horizon-launcher data allow`
-
-Turn kinds on: performance, crashes, bugs, benchmarks, or all.
-
-    horizon-launcher data allow <KINDS>...
-
-- `KINDS`
-
-MCP: `data_allow`, only when the player asks.
-
-## `horizon-launcher data deny`
-
-Turn kinds off: performance, crashes, bugs, benchmarks, or all.
-
-    horizon-launcher data deny <KINDS>...
-
-- `KINDS`
-
-MCP: `data_deny`.
-
-## `horizon-launcher data show`
-
-Print exactly what would be sent.
-
-    horizon-launcher data show
-
-MCP: `data_show`.
-
-## `horizon-launcher data delete`
-
-Delete everything sent from here, and what waits, and take a new install ID.
-
-    horizon-launcher data delete
-
-MCP: `data_delete`, needs `confirm: true`.
-
-## `horizon-launcher data send`
-
-Send what is waiting now.
-
-    horizon-launcher data send
-
-MCP: `data_send`, only when the player asks.
-
-## `horizon-launcher data bug`
-
-Send a bug report you write; it is printed first, as it would leave.
-
-    horizon-launcher data bug <TEXT>
-
-- `TEXT`
-- `--log`: Add the end of the game's log (scrubbed, without chat)
-- `--yes`: Send without asking
-
-MCP: `data_bug`, only when the player asks.
-
-## `horizon-launcher data benchmark`
-
-Upload a benchmark report (docs/benchmark-report.md); it is printed first.
-
-    horizon-launcher data benchmark <FILE>
-
-- `FILE`
-- `--yes`
-
-MCP: `data_benchmark`, only when the player asks.
 
 ## `horizon-launcher instance list`
 
@@ -1057,7 +974,7 @@ MCP: none: it prints how to connect a client to `mcp`.
 
 ## `horizon-launcher no-ai`
 
-Show or set No AI: on hides and turns off every AI feature (the companion, agent control, horizon-ctl and both MCP servers); off, the default, makes them available.
+Show or set No AI: on (the default) hides and turns off every AI feature (the companion, agent control, horizon-ctl and both MCP servers); off is an explicit opt-in.
 
     horizon-launcher no-ai [STATE]
 

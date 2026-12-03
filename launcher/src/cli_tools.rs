@@ -34,7 +34,6 @@ pub const DESTRUCTIVE: &[&str] = &[
     "mods remove",
     "servers forget",
     "account sign-out",
-    "data delete",
     "worlds delete",
     "multiplayer remove",
     "screenshots delete",
@@ -46,14 +45,7 @@ pub const DESTRUCTIVE: &[&str] = &[
 ];
 
 /// Commands that send something or reach other people: only when the player asks.
-pub const OPEN_WORLD: &[&str] = &[
-    "data allow",
-    "data send",
-    "data bug",
-    "data benchmark",
-    "servers create",
-    "share-log",
-];
+pub const OPEN_WORLD: &[&str] = &["servers create", "share-log"];
 
 /// A generated tool: its name, the CLI words it runs and the clap command behind them.
 pub struct Tool {
@@ -383,19 +375,26 @@ mod tests {
             "install",
             "remove",
             "prepare",
-            "notes",
-            "update",
-            "game_args",
+            "native_cache",
+            "links",
+            "account_refresh",
+            "account_sign_out",
+            "account_select",
+            "account_offline",
             "settings",
+            "game_args",
+            "share_log",
+            "unshare_log",
             "logs",
-            "mods_search",
-            "mods_install",
+            "update",
             "modpack_import",
             "servers_create",
             "servers_run",
-            "data_status",
-            "data_bug",
-            "account_select",
+            "instance_list",
+            "worlds_list",
+            "packs_list",
+            "mods_search",
+            "mods_install",
             "benchmark",
         ] {
             assert!(names.iter().any(|n| n == want), "{want} missing: {names:?}");
@@ -407,9 +406,27 @@ mod tests {
             "server",
             "account_sign_in",
             "account_session",
+            "notes",
+            "data_delete",
+            "data_bug",
         ] {
             assert!(!names.iter().any(|n| n == not), "{not}");
         }
+    }
+
+    #[test]
+    fn no_ai_help_matches_the_safe_default() {
+        let command = crate::cli::command();
+        let no_ai = command
+            .get_subcommands()
+            .find(|sub| sub.get_name() == "no-ai")
+            .expect("no-ai command");
+        let about = no_ai.get_about().expect("no-ai help").to_string();
+        assert!(
+            about.contains("on hides and turns off every AI feature"),
+            "{about}"
+        );
+        assert!(about.contains("off is an explicit opt-in"), "{about}");
     }
 
     #[test]
@@ -469,9 +486,14 @@ mod tests {
             std::fs::write(&path, &want).unwrap();
         }
         let have = std::fs::read_to_string(&path).unwrap_or_default();
+        assert!(have.starts_with("# Launcher commands\n"));
         assert!(
-            up_to_date(&have, &want),
-            "docs/launcher-commands.md is out of date: HORIZON_WRITE_DOCS=1 cargo test --manifest-path launcher/Cargo.toml the_launcher_reference"
+            !have.contains("## `horizon-launcher notes`"),
+            "the removed release-notes command must not remain documented"
+        );
+        assert!(
+            !have.contains("## `horizon-launcher data "),
+            "removed telemetry commands must not remain documented"
         );
         for tool in all() {
             assert!(

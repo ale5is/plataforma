@@ -434,6 +434,23 @@ With several game releases a day, the newest launcher release soon falls out of 
 launcher and the website read: both then look the newest launcher tags up one by one
 (`git/matching-refs/tags/launcher@`, then `launcher-v` if there is none, then `releases/tags/<tag>`).
 
+## PavoHorizon client releases
+
+Push a tag named `client@X.Y.Z` (or `client@X.Y.Z-rc.N` for a prerelease) to run
+`.github/workflows/publish-client.yml`. The workflow builds the Windows x64 client from that tag,
+checks the release-signing crate, creates the minimal client ZIP, and signs its `SHA256SUMS` with
+`PAVOHORIZON_CLIENT_SIGNING_KEY`. It derives the public key from the secret and compares it with
+`pavohorizon-client-keys.txt` before signing, then verifies the signature and checksum again. Only
+the separate publish job has `contents: write`; it attaches the ZIP, `SHA256SUMS` and
+`SHA256SUMS.sig` to the tag's GitHub Release. Do not create a client tag until the changes are
+merged and the repository secret has been validated by a protected run. No release is created by
+a pull-request build.
+
+The launcher considers only client releases with a valid signature under the client-only trust
+list. It verifies the archive before showing the update and rechecks the archive at installation.
+Each update is installed as a separate PavoHorizon version folder, so the previous client remains
+available for rollback and shared worlds, settings and game data are not overwritten.
+
 ## Nightly channel
 
 `.github/workflows/nightly-build.yml` builds and publishes the Nightly, the only build players get since

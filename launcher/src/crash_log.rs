@@ -55,14 +55,13 @@ fn report(panic: &str) -> String {
         .map(|h| format!("What to do: {h}\n\n"))
         .unwrap_or_default();
     format!(
-        "Horizon Offline Launcher {} crashed\n\
+        "PavoHorizon Launcher {} crashed\n\
          Time: {}\n\
          System: {} {}\n\n\
          {panic}\n\n\
          {hint}\
          Backtrace:\n{}\n\n\
-         Please attach this file to an issue: \
-         https://github.com/gerdaroot/Horizon-Offline-Launcher/issues/new?template=crash.yml\n",
+         This report is stored locally. Open it from PavoHorizon to inspect or copy it.\n",
         backend::VERSION,
         chrono::Local::now().format("%Y-%m-%d %H:%M:%S"),
         std::env::consts::OS,
@@ -81,11 +80,10 @@ fn tell(file: &std::path::Path, hint: Option<&str>) {
     let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
     let hint = hint.map(|h| format!("{h}\n\n")).unwrap_or_default();
     let text = wide(&format!(
-        "Horizon Offline Launcher crashed.\n\n{hint}The report is in:\n{}\n\nPlease attach it to an \
-         issue on github.com/gerdaroot/Horizon-Offline-Launcher.",
+        "PavoHorizon Launcher crashed.\n\n{hint}The report is saved locally at:\n{}\n\nOpen PavoHorizon to view or copy it.",
         file.display()
     ));
-    let caption = wide("Horizon Offline Launcher");
+    let caption = wide("PavoHorizon Launcher");
     // MB_OK | MB_ICONERROR
     unsafe { MessageBoxW(0, text.as_ptr(), caption.as_ptr(), 0x10) };
 }
@@ -96,11 +94,15 @@ fn tell(_file: &std::path::Path, _hint: Option<&str>) {}
 #[cfg(test)]
 mod tests {
     #[test]
-    fn the_report_names_the_panic_and_where_to_send_it() {
+    fn the_report_names_the_panic_and_confirms_local_storage() {
         let report = super::report("panicked at src/main.rs:1:1: no GPU");
         assert!(report.contains("no GPU"));
         assert!(report.contains("Backtrace:"));
-        assert!(report.contains("issues/new?template=crash.yml"));
+        assert!(report.contains("PavoHorizon Launcher"));
+        assert!(report.contains("stored locally"));
+        assert!(!report.contains("Please attach this file to an issue"));
+        assert!(!report.contains("discord"));
+        assert!(!report.contains("gerdaroot/Horizon-Offline-Launcher"));
         assert!(!report.contains("What to do"));
     }
 

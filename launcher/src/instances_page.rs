@@ -249,7 +249,16 @@ impl Launcher {
             out.push(
                 shell::row(format!("side-instance-{}", i.id), open, &t)
                     .child(div().relative().child(icon))
-                    .child(shell::row_text(i.name.clone(), sub, state, &t))
+                    .child(shell::row_text(
+                        if i.id == "horizon" {
+                            "PavoHorizon".to_owned()
+                        } else {
+                            i.name.clone()
+                        },
+                        sub,
+                        state,
+                        &t,
+                    ))
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                         match clicked.kind {
                             InstanceKind::Default | InstanceKind::Own => {

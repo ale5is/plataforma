@@ -1,5 +1,5 @@
 [workspace]
-exclude = ["launcher", "crates/horizon-telemetry-server", "crates/horizon-mod-registry", "third_party/wgpu-hal", "third_party/naga", "third_party/libmimalloc-sys"]
+exclude = ["launcher", "crates/horizon-mod-registry", "third_party/wgpu-hal", "third_party/naga", "third_party/libmimalloc-sys"]
 members = [
     "crates/horizon-core",
     "crates/horizon-dualsense",
@@ -26,7 +26,7 @@ members = [
     "crates/horizon-protocol",
     "crates/horizon-theme",
     "crates/horizon-prepare",
-    "crates/horizon-telemetry",
+    "crates/horizon-system-info",
     "crates/horizon-bench",
     "crates/horizon-friends",
     "crates/horizon-relay",

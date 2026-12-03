@@ -1,0 +1,41 @@
+name: Refresh PavoHorizon Rust lockfiles
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: pavohorizon-lockfiles-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
+          fetch-depth: 0
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Resolve workspace lockfiles without rebuilding binaries
+        run: |
+          cargo update --workspace
+          cargo update --manifest-path launcher/Cargo.toml --workspace
+
+      - name: Commit lockfile changes when required
+        shell: bash
+        run: |
+          set -euo pipefail
+          if git diff --quiet -- Cargo.lock launcher/Cargo.lock; then
+            echo "Both lockfiles already match the workspace manifests."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Cargo.lock launcher/Cargo.lock
+          git commit -m "Refresh PavoHorizon Rust lockfiles"
+          git push origin "HEAD:${GITHUB_REF_NAME}"

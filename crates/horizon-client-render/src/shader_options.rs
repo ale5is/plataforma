@@ -236,14 +236,16 @@ impl ShaderOptions {
 
     /// `Name: value`, in the pack's words, the value yellow when it is not the default.
     pub fn option_label(&self, name: &str) -> Text {
-        Text::option_name_value(
-            self.named(&format!("option.{name}"), name),
-            self.value_text(name),
-        )
+        Text::option_name_value(self.option_name(name), self.value_text(name))
+    }
+
+    /// The option's name in the pack's language, or its key.
+    pub(crate) fn option_name(&self, name: &str) -> Text {
+        self.named(&format!("option.{name}"), name)
     }
 
     /// The value of option `name` as the pack names it, yellow when it is not the default.
-    fn value_text(&self, name: &str) -> Text {
+    pub(crate) fn value_text(&self, name: &str) -> Text {
         let Some(option) = self.options.get(name) else {
             return Text::literal(String::new());
         };

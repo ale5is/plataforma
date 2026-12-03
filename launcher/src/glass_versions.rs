@@ -1,10 +1,6 @@
-//! The Versions page in the glass look: the mockup's `VersionsView`. Each Nightly on its own glass
-//! card (its name, Newest on the first, when it came out and which instances play it), Install
-//! or a bin on the right, and Install new versions automatically by the page's title.
-//!
-//! Not in the mockup, kept in its patterns: Use and In use (the version instances without their
-//! own play), the space versions take, Import a game build, the native and imported builds,
-//! install progress and errors, the confirmation before a removal.
+//! PavoHorizon's published client release and locally installed builds. The default install
+//! catalog is deliberately separate from upstream game releases: imported builds may still use
+//! any compatible source version, while Nightly is never offered as a default installation.
 
 use super::*;
 use crate::glass_ui::{self as ui, Tone};
@@ -39,7 +35,7 @@ pub(super) fn published(date: &str, time: &str) -> String {
     }
 }
 
-/// A version's state beside its name: a dot and a word, 13 px at 70 % (`Newest`).
+/// A version's state beside its name: a dot and a word, 13 px at 70 % (`Latest`).
 fn badge(tone: Tone, label: &str) -> Div {
     div()
         .flex()
@@ -59,44 +55,23 @@ impl Launcher {
         cx: &mut Context<Self>,
     ) -> Div {
         let t = self.theme;
-        let auto = switch("versions-auto-install", self.settings.auto_install(), &t).on_click(
-            cx.listener(|this, _: &ClickEvent, _, cx| {
-                this.settings.install_new_versions = Some(!this.settings.auto_install());
-                this.save_settings();
-                if this.settings.auto_install() {
-                    this.install_update();
-                }
-                cx.notify();
-            }),
-        );
-        let head = div()
-            .flex()
-            .items_end()
-            .justify_between()
-            .gap(px(20.))
-            .mb(px(28.))
-            .child(
-                ui::page_head(
-                    tr("Versions"),
-                    tr(
-                        "Horizon's Nightly builds, newest first. Your worlds live in the game \
-                        folder, so removing a version never touches them.",
-                    ),
-                )
-                .mb_0(),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_none()
-                    .items_center()
-                    .gap(px(12.))
-                    .child(
-                        ui::text(14., FontWeight::NORMAL, 0.85)
-                            .child(tr("Install new versions automatically")),
-                    )
-                    .child(auto),
-            );
+        let wide = self.window_width >= crate::glass_home::SIDE_BY_SIDE;
+        let page_title = ui::page_head(
+            tr("Versions"),
+            tr(
+                "Install and update the published PavoHorizon 1.0 client. Imported builds remain separate.",
+            ),
+        )
+        .mb(px(28.));
+        let head = if wide {
+            div().flex().flex_row().items_end().child(page_title)
+        } else {
+            div()
+                .flex()
+                .flex_col()
+                .items_start()
+                .child(page_title.w_full())
+        };
         // The space they take and Import a game build (not in the mockup): a quiet line above
         // the list.
         let import: AnyElement = if self.importing_build {
@@ -113,23 +88,28 @@ impl Launcher {
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.import_build(cx)))
                 .into_any_element()
         };
-        let mut page = div().flex().flex_col().child(head).child(
-            div()
-                .flex()
-                .items_center()
-                .justify_between()
-                .gap(px(16.))
-                .mb(px(10.))
-                .child(
-                    ui::text(13., FontWeight::NORMAL, ink::QUIET).when(used > 0, |d| {
-                        d.child(trf(
-                            "Installed versions use {size}.",
-                            &[("size", &megabytes(used))],
-                        ))
-                    }),
-                )
-                .child(import),
-        );
+        let mut page = div()
+            .flex()
+            .flex_col()
+            .child(head)
+            .child(self.pavo_build_panel(cx))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap(px(16.))
+                    .mb(px(10.))
+                    .child(
+                        ui::text(13., FontWeight::NORMAL, ink::QUIET).when(used > 0, |d| {
+                            d.child(trf(
+                                "Installed versions use {size}.",
+                                &[("size", &megabytes(used))],
+                            ))
+                        }),
+                    )
+                    .child(import),
+            );
         page = page
             .children(self.import_error.clone().map(|e| notice(e, &t).mb(px(10.))))
             .children(self.glass_local_builds(
@@ -140,64 +120,24 @@ impl Launcher {
                 cx,
             ))
             .children(self.glass_local_builds(
-                "Imported builds",
-                build_import::is_imported,
+                "Imported versions",
+                build_import::is_visible_imported_version,
                 Some(tr(
-                    "Unsigned: you picked these programs yourself, and Horizon can't \
-                    check where they came from. Updates never replace them.",
+                    "Includes manually imported builds and game versions installed from external release catalogs. Select a version to use it, or remove it here.",
                 )),
                 on_disk,
                 cx,
+            ))
+            .children(self.glass_local_builds(
+                "PavoHorizon",
+                build_import::is_pavo,
+                None,
+                on_disk,
+                cx,
             ));
-        let releases = match &self.releases {
-            Load::Loading => return page.child(centered(tr("Loading releases…"), &t)),
-            Load::Failed(e) => {
-                return page.child(
-                    centered(&trf("Couldn't load releases. {error}", &[("error", e)]), &t).child(
-                        button("retry", "Try again", Kind::Secondary, &t).on_click(cx.listener(
-                            |this, _: &ClickEvent, _, cx| {
-                                this.fetch_releases();
-                                cx.notify();
-                            },
-                        )),
-                    ),
-                )
-            }
-            Load::Ready(r) if r.is_empty() => {
-                return page.child(centered(tr("No releases yet."), &t));
-            }
-            Load::Ready(r) => r,
-        };
-        let keep = |i: usize| {
-            let tag = &releases[i].tag;
-            self.installing.as_ref().is_some_and(|(t, _)| t == tag)
-                || self.install_error.as_ref().is_some_and(|(t, _)| t == tag)
-                || self.confirm_remove.as_ref() == Some(tag)
-                || self.removing.contains(tag)
-        };
-        let list = self.long_list.clone().column(
-            &self.content_scroll.handle,
-            releases.len(),
-            10.,
-            keep,
-            |i| {
-                let release = releases[i].clone();
-                let title = release
-                    .name
-                    .split_once(": ")
-                    .map(|(_, rest)| rest.to_string())
-                    .unwrap_or_else(|| release.name.clone());
-                let title = if title.is_empty() {
-                    release.tag.clone()
-                } else {
-                    title
-                };
-                let mut line = published(&release.date, &release.time);
-                let right = self.glass_release_action(&release, cx);
-                self.glass_version_card(&release.tag, title, &mut line, i == 0, on_disk, right)
-            },
-        );
-        page.child(list)
+        // Default installation is intentionally limited to the PavoHorizon release panel.
+        // Upstream game releases (including Nightly) are only internal base resources or explicit imports.
+        page
     }
 
     /// One version's card: its name (Newest on the first, In use on the one in use), `line`
@@ -459,8 +399,13 @@ impl Launcher {
                     line.push(trf("Built on {base}", &[("base", &about.base)]));
                 }
                 if let Some(about) = build_import::about(&tag) {
-                    let base = horizon_launcher::nightly::label(&about.base).unwrap_or(about.base);
+                    let base = build_import::label(&about.base)
+                        .or_else(|| horizon_launcher::nightly::label(&about.base))
+                        .unwrap_or(about.base);
                     line.push(trf("Game files from {base}", &[("base", &base)]));
+                    if let Some(release) = build_import::pavo_release_tag(&tag) {
+                        line.push(release);
+                    }
                     line.push(about.file);
                 }
                 let mut line = line.join(" · ");
@@ -470,8 +415,8 @@ impl Launcher {
                 } else {
                     self.glass_version_actions(&tag, cx).into_any_element()
                 };
-                let title = horizon_launcher::nightly::label(&tag)
-                    .or_else(|| build_import::label(&tag))
+                let title = build_import::label(&tag)
+                    .or_else(|| horizon_launcher::nightly::label(&tag))
                     .unwrap_or_else(|| tag.trim_start_matches('v').to_string());
                 d = d.child(self.glass_version_card(&tag, title, &mut line, false, on_disk, right));
             }

@@ -157,6 +157,14 @@ pub fn keep(dir: &Path, name: &str, file: &Path, cape: bool) -> Result<(), Strin
     std::fs::write(&to, bytes).map_err(|e| format!("{}: {e}", to.display()))
 }
 
+/// Keeps a validated skin PNG returned by a skin provider.
+pub fn keep_bytes(dir: &Path, name: &str, bytes: &[u8]) -> Result<(), String> {
+    read_skin(bytes)?;
+    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    let (skin, _) = files(dir, name);
+    std::fs::write(&skin, bytes).map_err(|e| e.to_string())
+}
+
 /// Drops a forgotten name's files (`Accounts::remove_offline`); missing files are fine.
 pub fn forget(dir: &Path, name: &str) {
     let (skin, cape) = files(dir, name);

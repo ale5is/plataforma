@@ -104,9 +104,9 @@ passes on without checking it).
 | Extra game arguments | Settings | yes | no | yes | yes | `game-args` |
 | Applications menu entry (Linux) | Settings | yes | no | yes | yes | `desktop-entry` |
 | Updates: check and install | Settings | yes | part | yes | yes | MCP could only check |
-| Patch notes, links | Patch notes, footer | yes | yes | yes | yes | |
+| Links | Footer | yes | yes | yes | yes | |
 | Game log, crash reports | Settings | yes | yes | yes | yes | `logs [--crash]` |
-| Data collection: status, allow, deny, show, delete, send, bug, benchmark upload | Settings > Data | yes | part | yes | yes | sending was missing in MCP; `data_delete` needs `confirm` |
+
 | Mod browser: search, check, install, update, remove, list (mods, resource packs, modpacks) | Mods | yes | no | yes | yes | `mods ...`; `mods_remove` needs `confirm` |
 | Modpacks: import, port, play, remove, list | Modpacks | yes | no | yes | yes | `modpack ...`; `modpack_remove` needs `confirm` |
 | Launcher benchmark | (none) | yes | no | yes | yes | |
@@ -154,12 +154,13 @@ passes on without checking it).
 ## No AI
 
 One switch hides and turns off every AI feature: `noAi:true` in `<game home>/horizon-extras.txt`.
-The game home is `HORIZON_HOME`, else the data dir's `horizon`. The game reads its extras from
-its working directory, which is that folder. `horizon_core::no_ai` reads and writes the switch:
+AI is disabled by default: a missing or unreadable extras file is treated as `noAi:true`. The player
+must explicitly turn **No AI** off in Settings > AI to opt in; this writes `noAi:false`. The game home
+is `HORIZON_HOME`, else the data dir's `horizon`. The game reads its extras from its working
+directory, which is that folder. `horizon_core::no_ai` reads and writes the switch:
 
-- `is_on(home)` and `check(home)` read it;
-- `set(home, on)` keeps the file's other lines, and writes no file to turn off a switch that was
-  never on;
+- `is_on(home)` and `check(home)` fail closed when the setting is missing or unreadable;
+- `set(home, on)` keeps the file's other lines and writes the explicit choice, including `noAi:false` on opt-in;
 - `REFUSAL` is the one line every surface prints.
 
 The switch is in three places: Settings > AI in the launcher, Horizon Settings in the game
@@ -254,14 +255,14 @@ turn the switch off.
 - **Confirm what can't be undone.** A command that deletes the player's things requires
   `confirm` and carries the MCP `destructiveHint`. In the game these are `world-delete`, `fill`
   and `setblock` (the table's `DESTRUCTIVE`); in the launcher, `remove`, `modpack remove`,
-  `mods remove`, `servers forget`, `account sign-out` and `data delete` (`cli_tools::DESTRUCTIVE`).
+  `mods remove`, `servers forget` and `account sign-out` (`cli_tools::DESTRUCTIVE`).
   Without `confirm: true` the call is refused and the message says to ask the player. In the game
   CLI the flag is `--confirm`. The launcher CLI asks nothing: a person typing `remove` meant it.
 - **Ask before reaching out.** A command that sends data or reaches other people carries
   `openWorldHint`, and its description says "only when the player asks". In the game these are
-  `connect`, `lan`, `friends`, `chat` and `command`; in the launcher, `data allow`, `data send`,
-  `data bug`, `data benchmark` and `servers create`. `play`'s `join` argument says the same.
-  Telemetry stays opt-in, and only `data allow` turns it on.
+  `connect`, `lan`, `friends`, `chat` and `command`; in the launcher, only `servers create`.
+  `play`'s `join` argument says the same. Crash reports and repro exports remain local until the
+  player explicitly copies or shares them.
 - **No secrets.** No surface returns tokens, session files, keychain entries or invite secrets
   the player didn't ask to share:
   - accounts are names and UUIDs;

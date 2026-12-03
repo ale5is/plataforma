@@ -170,6 +170,10 @@ impl<P: Copy, S: Copy> Lines<P, S> {
         }
         self.y += style::GROUP_GAP;
     }
+    /// A group of rows under its page's own name, for screens named at run time.
+    pub(crate) fn titled(&mut self, page: P, rows: Vec<S>) {
+        self.group(page, "", rows);
+    }
     /// The lines and the content's height.
     pub(crate) fn finish(self) -> (Vec<Line<P, S>>, f32) {
         (self.lines, (self.y - style::GROUP_GAP).max(0.0))
@@ -299,7 +303,7 @@ pub(crate) fn list<P: Copy, S: Copy>(
     cols: &Columns,
     lines: &[Line<P, S>],
     scroll: f32,
-    page_name: impl Fn(P) -> &'static str,
+    page_name: impl Fn(P) -> String,
     mut row: impl FnMut(&mut HudBatch, S, f32),
 ) {
     let start = batch.vertices.len();
@@ -325,10 +329,11 @@ pub(crate) fn list<P: Copy, S: Copy>(
         }
         let Some(setting) = line.setting else {
             let (name, color, dy) = match line.group {
-                Some((name, _)) => (name, style::MUTED, 3.0),
+                Some(("", _)) => (page_name(line.page), style::MUTED, 3.0),
+                Some((name, _)) => (lang::get(name), style::MUTED, 3.0),
                 None => (page_name(line.page), style::ACCENT, 4.0),
             };
-            let name = Text::literal(lang::get(name));
+            let name = Text::literal(name);
             batch.text_styled(atlas, &name, cols.list_x + 2.0, y + dy, color, true);
             continue;
         };
@@ -409,6 +414,8 @@ pub(crate) struct RowView<'a> {
     pub(crate) focused: bool,
     /// Its slider is being dragged.
     pub(crate) held: bool,
+    /// Whether a key binding row is waiting for its key.
+    pub(crate) key: Option<bool>,
 }
 
 /// A setting's row at `y`, its name on the left and its control on the right.
@@ -423,6 +430,7 @@ pub(crate) fn row(batch: &mut HudBatch, atlas: &HudAtlas, cols: &Columns, y: f32
         hover,
         focused,
         held,
+        key: _,
     } = view;
     let rect = cols.row(y);
     let (tx, tw) = cols.track();

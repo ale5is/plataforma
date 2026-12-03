@@ -51,9 +51,16 @@ impl Launcher {
 
     pub(super) fn glass_mods_page(&mut self, cx: &mut Context<Self>) -> Div {
         let t = self.theme;
-        let instance = self
-            .selected_instance()
-            .map_or_else(|| "Horizon".to_owned(), |i| i.name.clone());
+        let instance = self.selected_instance().map_or_else(
+            || "PavoHorizon".to_owned(),
+            |i| {
+                if i.id == "horizon" {
+                    "PavoHorizon".to_owned()
+                } else {
+                    i.name.clone()
+                }
+            },
+        );
         let head = ui::page_head(
             tr("Mods"),
             trf(
@@ -79,15 +86,34 @@ impl Launcher {
                 })),
             );
         }
-        let header = div()
-            .flex()
-            .items_end()
-            .justify_between()
-            .gap(px(20.))
-            .pt(px(40. - crate::glass::CONTENT_INSET))
-            .mb(px(28.))
-            .child(head.min_w_0())
-            .child(tabs);
+        let wide = self.window_width >= crate::glass_home::SIDE_BY_SIDE;
+        let header = if wide {
+            div()
+                .flex()
+                .flex_row()
+                .items_end()
+                .justify_between()
+                .gap(px(20.))
+                .pt(px(40. - crate::glass::CONTENT_INSET))
+                .mb(px(28.))
+                .child(head.min_w_0())
+                .child(tabs)
+        } else {
+            div()
+                .flex()
+                .flex_col()
+                .items_start()
+                .gap(px(16.))
+                .pt(px(40. - crate::glass::CONTENT_INSET))
+                .mb(px(28.))
+                .child(head.w_full().min_w_0())
+                .child(
+                    tabs.id("mods-kind-tabs")
+                        .w_full()
+                        .overflow_x_scroll()
+                        .on_scroll(|_, _, cx| cx.stop_propagation()),
+                )
+        };
 
         // Installation can pause for consent in either view. Keep the notice before
         // the project or results, rather than below a potentially long detail card.
@@ -166,15 +192,15 @@ impl Launcher {
         let detail = self.glass_mod_detail(&instance, cx).map(|d| {
             let down = self.mods_sticky.offset(&self.content_scroll.handle);
             d.flex_none()
-                .w(px(DETAIL))
-                .top(px(down))
+                .when(wide, |d| d.w(px(DETAIL)).top(px(down)))
+                .when(!wide, |d| d.w_full())
                 .child(self.mods_sticky.panel())
         });
         let cards = div()
             .relative()
             .flex()
-            .items_start()
-            .gap(px(10.))
+            .when(wide, |d| d.flex_row().items_start().gap(px(10.)))
+            .when(!wide, |d| d.flex_col().gap(px(10.)))
             .child(self.mods_sticky.row(&self.content_scroll.handle))
             .child(list)
             .children(detail);

@@ -268,6 +268,7 @@ impl Opt {
             // Horizon's own options: vanilla has no keys for them, so they read
             // the namespace the client bundles (assets/horizon/lang).
             Opt::PadEnabled => "horizon.options.controller",
+            Opt::PadHud => "horizon.options.controller_hud",
             Opt::PadVibration => "horizon.options.vibration",
             Opt::PadAdaptiveTriggers => "horizon.options.adaptive_triggers",
             Opt::PadLightbar => "horizon.options.lightbar",
@@ -800,6 +801,7 @@ impl Opt {
             Opt::ForceUnicode => on_off(s.force_unicode),
             Opt::JapaneseGlyphs => on_off(s.japanese_glyphs),
             Opt::PadEnabled => on_off(s.controller.enabled),
+            Opt::PadHud => on_off(s.controller.hud),
             Opt::PadVibration => on_off(s.controller.vibration),
             Opt::PadAdaptiveTriggers => on_off(s.controller.adaptive_triggers),
             Opt::PadInvertX => on_off(s.controller.invert_x),
@@ -1096,6 +1098,7 @@ impl Opt {
             Opt::ForceUnicode => s.force_unicode = !s.force_unicode,
             Opt::JapaneseGlyphs => s.japanese_glyphs = !s.japanese_glyphs,
             Opt::PadEnabled => s.controller.enabled = !s.controller.enabled,
+            Opt::PadHud => s.controller.hud = !s.controller.hud,
             Opt::PadVibration => s.controller.vibration = !s.controller.vibration,
             Opt::PadAdaptiveTriggers => {
                 s.controller.adaptive_triggers = !s.controller.adaptive_triggers
@@ -1606,6 +1609,8 @@ pub struct OptionsUi {
     center_language: bool,
     pub graphics: crate::graphics_ui::GraphicsUi,
     pub controller: crate::controller_ui::ControllerUi,
+    /// Nightly shader pack list and pack-specific options screens.
+    pub shader: crate::shader_ui::ShaderUi,
     pub split_profiles: crate::split_profiles::SplitProfiles,
     /// HDR calibration while its page is open.
     pub calibration: Option<crate::hdr_calibration::Calibration>,
@@ -1678,6 +1683,7 @@ impl Default for OptionsUi {
             center_language: false,
             graphics: Default::default(),
             controller: Default::default(),
+            shader: Default::default(),
             split_profiles: Default::default(),
             calibration: None,
             calibration_fullscreen: None,
@@ -2155,6 +2161,8 @@ impl OptionsUi {
                     self.graphics.typing()
                 }
                 Page::Controller | Page::PadBinds => self.controller.typing(),
+                Page::ShaderPacks => false,
+                Page::ShaderOptions => self.shader.typing(),
                 _ => self.settings_search_active(),
             }
     }
@@ -2277,6 +2285,9 @@ impl OptionsUi {
         if let Some(at) = Self::controller_page(page) {
             self.controller.open(at);
         }
+        if let Some(at) = Self::shader_page(page) {
+            self.shader.open(at);
+        }
         if page == Page::SplitSetup {
             self.split_setup.reset();
         }
@@ -2305,10 +2316,53 @@ impl OptionsUi {
                     self.calibration = Some(crate::hdr_calibration::Calibration::new(s));
                     self.push(Page::HdrCalibration);
                 }
+                // The Video Settings shader shortcut opens the same pack list as Horizon Settings.
+                Action::ShaderPacks => {
+                    events.push(Event::ListShaderPacks);
+                    s.shader_options = None;
+                    self.push(Page::ShaderPacks);
+                }
                 Action::Done => events.extend(self.back(s)),
             }
         }
         events
+    }
+    /// Actions emitted by the Nightly shader pack screen.
+    fn shader_events(
+        &mut self,
+        s: &mut Settings,
+        actions: Vec<crate::shader_ui::Action>,
+    ) -> Vec<Event> {
+        use crate::shader_ui::Action;
+        let mut events = Vec::new();
+        for action in actions {
+            match action {
+                Action::ButtonClick => events.push(Event::ButtonClick),
+                Action::Changed => events.push(Event::Changed),
+                Action::SliderDrag => events.push(Event::SliderDrag),
+                Action::Picked => {
+                    if s.shader_options.as_ref().is_some_and(|o| o.changed) {
+                        events.push(Event::ShaderOptions);
+                    }
+                    events.push(Event::ShaderPack);
+                    events.push(Event::OpenShaderOptions);
+                }
+                Action::OpenFolder => events.push(Event::OpenShaderPackFolder),
+                Action::Apply => {
+                    events.push(Event::ShaderOptions);
+                    events.push(Event::OpenShaderOptions);
+                }
+                Action::NativeChanged(pack) => events.push(Event::NativePackOptions(pack)),
+                Action::Done => events.extend(self.back(s)),
+            }
+        }
+        events
+    }
+    fn shader_page(page: Page) -> Option<crate::shader_ui::Tab> {
+        match page {
+            Page::ShaderOptions => Some(crate::shader_ui::Tab::Screen(0)),
+            _ => None,
+        }
     }
     /// What the controller screen's actions do to these options.
     fn controller_events(
@@ -2902,7 +2956,7 @@ impl OptionsUi {
                 let picked = s
                     .shader_packs
                     .iter()
-                    .position(|p| p.file == s.horizon.shader_pack);
+                    .position(|p| p.key == s.horizon.shader_pack);
                 let options = picked.and_then(|i| {
                     let pack = &s.shader_packs[i];
                     let act = match pack.kind {
@@ -2924,7 +2978,7 @@ impl OptionsUi {
                         };
                         let label = Text::option_name_value(
                             Text::literal(format!("{}{kind}", pack.title)),
-                            on_off(s.horizon.shader_pack == pack.file),
+                            on_off(s.horizon.shader_pack == pack.key),
                         );
                         Row::Buttons(button(0.0, 0.0, 310.0, label, Act::PickShaderPack(i)), None)
                     }))
@@ -3576,6 +3630,10 @@ impl OptionsUi {
             self.controller.draw(s, batch, atlas, cursor, self.in_world);
             return;
         }
+        if Self::shader_page(self.page()).is_some() {
+            self.shader.draw(s, batch, atlas, cursor, self.in_world);
+            return;
+        }
         if self.page() == Page::SplitSetup {
             self.split_setup.on = s.extras.splitscreen;
             // The controller picks a tile up between presses: the screen's size from the draw.
@@ -4032,6 +4090,10 @@ impl OptionsUi {
                     .click(s, (x, y), size, framebuffer, drag, right, self.shift);
             return self.controller_events(s, actions);
         }
+        if Self::shader_page(self.page()).is_some() {
+            let actions = self.shader.click(s, (x, y), size, drag, right, self.shift);
+            return self.shader_events(s, actions);
+        }
         if self.page() == Page::Packs {
             let mut events = Vec::new();
             if drag {
@@ -4220,6 +4282,8 @@ impl OptionsUi {
                         Act::Push(p) => {
                             if p == Page::ShaderPacks {
                                 events.push(Event::ListShaderPacks);
+                                s.shader_options = None;
+                                events.push(Event::OpenShaderOptions);
                             }
                             if p == Page::Music {
                                 events.push(Event::ListMusicTracks);
@@ -4281,10 +4345,10 @@ impl OptionsUi {
                         Act::AccessibilityHelp => events.push(Event::AccessibilityHelp),
                         Act::PickShaderPack(i) => {
                             if let Some(pack) = s.shader_packs.get(i) {
-                                s.horizon.shader_pack = if s.horizon.shader_pack == pack.file {
+                                s.horizon.shader_pack = if s.horizon.shader_pack == pack.key {
                                     String::new()
                                 } else {
-                                    pack.file.clone()
+                                    pack.key.clone()
                                 };
                                 events.push(Event::ShaderPack);
                             }
@@ -4410,7 +4474,8 @@ impl OptionsUi {
         let pack = self.pack_dragging.take();
         let slider =
             self.dragging.take().is_some() | self.shader_dragging.take().is_some() | pack.is_some();
-        let graphics_slider = self.graphics.release() | self.controller.release();
+        let (shader_slider, shader_pack) = self.shader.release();
+        let graphics_slider = self.graphics.release() | self.controller.release() | shader_slider;
         let calibration_slider = self.calibration.as_mut().is_some_and(|c| c.release());
         let split_drop = self.split_setup.release();
         if slider || graphics_slider || calibration_slider {
@@ -4419,6 +4484,7 @@ impl OptionsUi {
             if let Some((pack, _, _, true)) = pack {
                 events.push(Event::NativePackOptions(pack));
             }
+            events.extend(shader_pack.map(Event::NativePackOptions));
             events
         } else if split_drop {
             vec![Event::ButtonClick]
@@ -4427,6 +4493,10 @@ impl OptionsUi {
         }
     }
     pub fn scroll(&mut self, s: &Settings, size: (f32, f32), amount: f32) {
+        if Self::shader_page(self.page()).is_some() {
+            self.shader.scroll(s, size, amount);
+            return;
+        }
         let (_, top, bottom, content) = self.layout(s, size.0, size.1);
         self.scroll -= amount * 18.0;
         self.clamp_scroll(top, bottom, content);
@@ -4501,6 +4571,10 @@ impl OptionsUi {
         if Self::controller_page(self.page()).is_some() {
             let actions = self.controller.wheel(s, size, cursor, framebuffer, amount);
             return self.controller_events(s, actions);
+        }
+        if Self::shader_page(self.page()).is_some() {
+            self.shader.scroll(s, size, amount);
+            return Vec::new();
         }
         let plain = self.resource_error.is_none()
             && !(self.pack_screen.is_some() && self.stack.last() == Some(&Page::Packs));
@@ -4590,6 +4664,10 @@ impl OptionsUi {
         }
         if Self::controller_page(self.page()).is_some() {
             self.controller.scroll(s, size, amount);
+            return;
+        }
+        if Self::shader_page(self.page()).is_some() {
+            self.shader.scroll(s, size, amount);
             return;
         }
         match &mut self.pack_screen {
@@ -4693,12 +4771,8 @@ impl OptionsUi {
     }
     pub fn back(&mut self, s: &mut Settings) -> Vec<Event> {
         let mut events = Vec::new();
-        // A pack's screen goes back to the one that opened it.
-        if self.page() == Page::ShaderOptions
-            && let Some(options) = &mut s.shader_options
-            && options.path.pop().is_some()
-        {
-            self.scroll = 0.0;
+        // A nested pack screen returns to the screen that opened it before leaving Shader Packs.
+        if Self::shader_page(self.page()).is_some() && self.shader.back() {
             return events;
         }
         let page = self.stack.pop().unwrap_or(Page::Main);
@@ -4776,6 +4850,8 @@ impl OptionsUi {
             self.graphics.type_text(text);
         } else if Self::controller_page(self.page()).is_some() && self.controller.typing() {
             self.controller.type_text(text);
+        } else if Self::shader_page(self.page()).is_some() && self.shader.typing() {
+            self.shader.type_text(text);
         } else if self.settings_search_active() {
             self.settings_search.insert_text(text);
             self.scroll = 0.0;
@@ -4812,6 +4888,9 @@ impl OptionsUi {
         }
         if Self::controller_page(self.page()).is_some() {
             return self.controller.shortcut(shortcut, clipboard);
+        }
+        if Self::shader_page(self.page()).is_some() {
+            return self.shader.shortcut(shortcut, clipboard);
         }
         if self.settings_search_active() {
             if self.settings_search.shortcut(shortcut, clipboard) {
@@ -4943,6 +5022,15 @@ impl OptionsUi {
             let (actions, _) = self.controller.key_modifiers(s, key, text, shift, size, fb);
             let mut events = self.controller_events(s, actions);
             if key == K::Escape {
+                events.extend(self.back(s));
+            }
+            return events;
+        }
+        if Self::shader_page(self.page()).is_some() {
+            let size = (self.size.0.max(480.0), self.size.1.max(240.0));
+            let (actions, handled) = self.shader.key_modifiers(s, key, text, shift, size);
+            let mut events = self.shader_events(s, actions);
+            if key == K::Escape && !handled {
                 events.extend(self.back(s));
             }
             return events;
@@ -5175,6 +5263,8 @@ impl OptionsUi {
                             self.can_change_value = false;
                             if p == Page::ShaderPacks {
                                 events.push(Event::ListShaderPacks);
+                                s.shader_options = None;
+                                events.push(Event::OpenShaderOptions);
                             }
                             if p == Page::Music {
                                 events.push(Event::ListMusicTracks);
@@ -5243,10 +5333,10 @@ impl OptionsUi {
                         Act::AccessibilityHelp => events.push(Event::AccessibilityHelp),
                         Act::PickShaderPack(i) => {
                             if let Some(pack) = s.shader_packs.get(i) {
-                                s.horizon.shader_pack = if s.horizon.shader_pack == pack.file {
+                                s.horizon.shader_pack = if s.horizon.shader_pack == pack.key {
                                     String::new()
                                 } else {
-                                    pack.file.clone()
+                                    pack.key.clone()
                                 };
                                 events.push(Event::ShaderPack);
                             }
@@ -5562,6 +5652,24 @@ mod tests {
     }
 
     #[test]
+    fn video_settings_shader_shortcut_opens_the_shader_pack_screen() {
+        let mut settings = Settings::default();
+        let mut ui = OptionsUi::default();
+        ui.open_at(false, Page::Graphics);
+        let events = ui.graphics_events(
+            &mut settings,
+            vec![
+                crate::graphics_ui::Action::ButtonClick,
+                crate::graphics_ui::Action::ShaderPacks,
+            ],
+        );
+        assert_eq!(events, [Event::ButtonClick, Event::ListShaderPacks]);
+        assert_eq!(ui.page(), Page::ShaderPacks);
+        assert_eq!(OptionsUi::shader_page(ui.page()), None);
+        assert!(!ui.typing(), "the native pack list has no text-input focus");
+    }
+
+    #[test]
     fn sprint_window_and_new_control_switches_round_trip() {
         let mut settings = Settings::default();
         set_slider(Opt::SprintWindow, &mut settings, 0.5);
@@ -5657,6 +5765,7 @@ mod tests {
         s.horizon.shader_pack = "p".into();
         s.shader_packs = vec![crate::shader_pack_list::Entry {
             file: "p".into(),
+            key: "p".into(),
             title: "P".into(),
             kind: crate::shader_pack_list::Kind::Horizon,
             options: vec![horizon_shader_api::PackOption {
@@ -5737,6 +5846,7 @@ mod tests {
         };
         let pack = crate::shader_pack_list::Entry {
             file: "p".into(),
+            key: "p".into(),
             title: "P".into(),
             kind: crate::shader_pack_list::Kind::Horizon,
             options: vec![
@@ -5899,7 +6009,7 @@ mod tests {
         }
         let s = Settings::default();
         let ui = OptionsUi::default();
-        for (code, shown) in [("fr_fr", "Sans IA : Non"), ("zh_cn", "关闭 AI：关")] {
+        for (code, shown) in [("fr_fr", "Sans IA : Oui"), ("zh_cn", "关闭 AI：开")] {
             let (label, _) = lang::scoped(lang::Language::load(&[&Vanilla], code), || {
                 match ui.extra_button(&s, crate::extras::Item::NoAi).kind {
                     WKind::Button { label, .. } => label.plain(),
@@ -7600,13 +7710,10 @@ mod tests {
                 Page::SplitSetup,
                 Page::Pvp,
                 Page::Studio,
-                Page::Agent,
             ]
         );
-        // No AI hides the AI Agent page.
-        let mut no_ai = Settings::default();
-        no_ai.extras.no_ai = true;
-        let (widgets, _, _, _) = ui.layout(&no_ai, 427.0, 240.0);
+        // No AI is the default: the AI Agent page is hidden until the player opts in.
+        let (widgets, _, _, _) = ui.layout(&s, 427.0, 240.0);
         assert!(!widgets.iter().any(|w| matches!(
             &w.kind,
             WKind::Button {
@@ -7614,10 +7721,20 @@ mod tests {
                 ..
             }
         )));
-        // The AI Agent page: the switch, Copy and the status the game sets.
+        let mut opted_in = Settings::default();
+        opted_in.extras.no_ai = false;
+        let (widgets, _, _, _) = ui.layout(&opted_in, 427.0, 240.0);
+        assert!(widgets.iter().any(|w| matches!(
+            &w.kind,
+            WKind::Button {
+                act: Act::Push(Page::Agent),
+                ..
+            }
+        )));
+        // The AI Agent page: the switch, Copy and the status the game sets, after opt-in.
         ui.push(Page::Agent);
         ui.agent_status = vec!["Waiting for an agent.".into()];
-        let (widgets, _, _, _) = ui.layout(&s, 427.0, 240.0);
+        let (widgets, _, _, _) = ui.layout(&opted_in, 427.0, 240.0);
         let acts: Vec<&Act> = widgets
             .iter()
             .filter_map(|w| match &w.kind {

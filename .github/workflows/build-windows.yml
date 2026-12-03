@@ -1,51 +1,92 @@
-name: Build PavoHorizon (Windows)
+name: Build PavoHorizon launcher (Windows)
 
 on:
-  workflow_dispatch:
+  pull_request:
+    branches: [main]
   push:
-    branches: [main, port/horizon-nightly-2026-11-22, fix/resource-pack-textures]
-    paths:
-      - "launcher/**"
-      - "packaging/windows/**"
-      - "crates/horizon-prepare/**"
-      - "crates/horizon-core/**"
-      - "crates/horizon-client/src/game/pad/**"
-      - "crates/horizon-client-render/src/controller_ui.rs"
-      - "crates/horizon-client/assets/horizon/lang/es_es.json"
-      - ".github/workflows/build-windows.yml"
+    branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: pavohorizon-windows-${{ github.ref }}
+  group: pavohorizon-launcher-windows-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: true
 
 jobs:
+  detect-launcher-changes:
+    runs-on: ubuntu-latest
+    outputs:
+      launcher: ${{ steps.filter.outputs.launcher }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+
+      - name: Detect launcher and shared dependency changes across the full event diff
+        id: filter
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BEFORE_SHA: ${{ github.event.before }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+            echo "launcher=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [[ "$EVENT_NAME" == "pull_request" ]]; then
+            base="$BASE_SHA"
+          else
+            base="$BEFORE_SHA"
+            if [[ -z "$base" || "$base" =~ ^0+$ ]]; then
+              base="$(git rev-parse "$HEAD_SHA^")"
+            fi
+          fi
+
+          files="$(git diff --name-only "$base" "$HEAD_SHA")"
+          if printf '%s\n' "$files" | grep -Eq '^(\.github/workflows/(build-windows|check-resource-pack-textures|publish-client)\.yml$|launcher/|packaging/windows/|packaging/icons/horizon\.ico$|tools/ci/sign_release\.sh$|Cargo\.toml$|crates/(horizon-(core|bench|system-info|theme|cosmetics|mcp|prepare|friends|port-pack|mods|release-sign|protocol|world|mod-api-gen|items|assets|threads|anticheat|chat-filter|server-files|optifine|shader-api))/)' ; then
+            echo "launcher=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "launcher=false" >> "$GITHUB_OUTPUT"
+          fi
+
   build-windows:
+    needs: detect-launcher-changes
+    if: needs.detect-launcher-changes.outputs.launcher == 'true'
     runs-on: windows-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
     defaults:
       run:
         working-directory: launcher
         shell: pwsh
     env:
       HORIZON_MSA_CLIENT_ID: ${{ vars.HORIZON_MSA_CLIENT_ID }}
-      HORIZON_TELEMETRY_URL: "off"
     steps:
       - uses: actions/checkout@v4
 
       - name: Install stable Rust
         uses: dtolnay/rust-toolchain@stable
 
-      - name: Build launcher with optional Microsoft sign-in
+      - name: Check launcher formatting
+        run: cargo fmt --check
+
+      - name: Cache launcher build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: launcher -> target
+          shared-key: pavohorizon-launcher-windows
+
+      - name: Test the complete launcher suite
+        run: cargo test --locked
+
+      - name: Build PavoHorizon launcher
         run: cargo build --release --locked
-
-      - name: Test responsive launcher window sizing
-        run: cargo test --locked launcher_window_fits_small_and_high_dpi_displays
-
-      - name: Test the Nightly signature gate
-        run: cargo test --locked a_nightly_without_its_own_signature_is_never_offered
 
       - name: Build Windows installer
         run: |
@@ -54,8 +95,80 @@ jobs:
             choco install innosetup -y --no-progress
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
           }
-          & $iscc /Q "/DAppVersion=1.4.4" "/DSource=$PWD\target\release\horizon-launcher.exe" "/O$PWD\..\dist" ..\packaging\windows\setup.iss
+          if (-not (Test-Path $iscc)) { throw "Inno Setup compiler was not installed" }
+          $versionMatch = Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"' | Select-Object -First 1
+          $version = $versionMatch.Matches[0].Groups[1].Value
+          if (-not $version) { throw "Could not read launcher version from Cargo.toml" }
+          New-Item -ItemType Directory -Force ..\dist | Out-Null
+          & $iscc /Q "/DAppVersion=$version" "/DSource=$PWD\target\release\horizon-launcher.exe" "/O$PWD\..\dist" ..\packaging\windows\setup.iss
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if (-not (Test-Path ..\dist\PavoHorizon-Setup.exe)) { throw "PavoHorizon installer was not produced" }
+
+      - name: Prepare branded standalone executable
+        run: |
+          New-Item -ItemType Directory -Force ..\dist | Out-Null
+          Copy-Item target\release\horizon-launcher.exe ..\dist\PavoHorizon.exe
+          if (-not (Test-Path ..\dist\PavoHorizon.exe)) { throw "PavoHorizon.exe was not produced" }
+
+      - name: Package PavoHorizon launcher update archive
+        run: |
+          $stage = Join-Path $PWD "..\dist\launcher-update"
+          New-Item -ItemType Directory -Force $stage | Out-Null
+          Copy-Item target\release\horizon-launcher.exe (Join-Path $stage "horizon-launcher.exe")
+          Compress-Archive -LiteralPath (Join-Path $stage "horizon-launcher.exe") -DestinationPath ..\dist\PavoHorizon-windows-x64.zip -CompressionLevel Optimal -Force
+          if ((Get-Item ..\dist\PavoHorizon-windows-x64.zip).Length -le 0) { throw "Launcher update ZIP is empty" }
+
+      - name: Sign PavoHorizon launcher update archive on protected main-branch pushes only
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        id: sign-update
+        shell: bash
+        env:
+          RELEASE_SIGNING_KEY: ${{ secrets.PAVOHORIZON_LAUNCHER_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          version="$(grep -m1 '^version' Cargo.toml | cut -d '"' -f2)"
+          test -n "$version"
+          public_key_file="../crates/horizon-release-sign/pavohorizon-launcher-keys.txt"
+          trusted_public_key="$(grep -E '^[A-Za-z0-9+/=]{40,}$' "$public_key_file" | head -n1 | tr -d '\r\n' || true)"
+          key_der="$(mktemp)"
+          pub_der="$(mktemp)"
+          pub_pem="$(mktemp)"
+          message="$(mktemp)"
+          signature="$(mktemp)"
+          trap 'rm -f "$key_der" "$pub_der" "$pub_pem" "$message" "$signature"' EXIT
+          signing_ready=0
+
+          if [[ -n "$trusted_public_key" && -n "$RELEASE_SIGNING_KEY" ]] &&
+             printf '%s' "$RELEASE_SIGNING_KEY" | base64 --decode > "$key_der" 2>/dev/null &&
+             openssl pkey -inform DER -in "$key_der" -pubout -outform DER > "$pub_der" 2>/dev/null; then
+            derived_public_key="$(tail -c 32 "$pub_der" | base64 | tr -d '\r\n')"
+            if [[ "$derived_public_key" == "$trusted_public_key" ]]; then
+              if bash ../tools/ci/sign_release.sh "launcher@$version" ../dist/PavoHorizon-windows-x64.zip &&
+                 test -s ../dist/SHA256SUMS.sig; then
+                printf '\x30\x2a\x30\x05\x06\x03\x2b\x65\x70\x03\x21\x00' > "$pub_der"
+                printf '%s' "$trusted_public_key" | base64 --decode >> "$pub_der"
+                openssl pkey -inform DER -pubin -in "$pub_der" -out "$pub_pem"
+                printf 'horizon release launcher@%s\n' "$version" > "$message"
+                cat ../dist/SHA256SUMS >> "$message"
+                sed -n '1p' ../dist/SHA256SUMS.sig | base64 --decode > "$signature"
+                if openssl pkeyutl -verify -rawin -pubin -inkey "$pub_pem" -in "$message" -sigfile "$signature"; then
+                  signing_ready=1
+                else
+                  rm -f ../dist/SHA256SUMS ../dist/SHA256SUMS.sig
+                  echo "::warning::Launcher signature verification failed; installer and standalone executable will still be produced, but the update archive will not be uploaded."
+                fi
+              else
+                rm -f ../dist/SHA256SUMS ../dist/SHA256SUMS.sig
+                echo "::warning::Launcher signing failed; installer and standalone executable will still be produced, but the update archive will not be uploaded."
+              fi
+            else
+              echo "::warning::Signing secret does not match the pinned launcher public key; installer and standalone executable will still be produced, but the update archive will not be uploaded."
+            fi
+          else
+            echo "::warning::No valid matching launcher signing key is configured; installer and standalone executable will still be produced, but the update archive will not be uploaded."
+          fi
+
+          echo "update_signed=$([[ "$signing_ready" == "1" ]] && echo true || echo false)" >> "$GITHUB_OUTPUT"
 
       - name: Upload Windows installer
         uses: actions/upload-artifact@v4
@@ -64,14 +177,29 @@ jobs:
           path: dist/PavoHorizon-Setup.exe
           if-no-files-found: error
 
-      - name: Prepare branded standalone executable
-        run: |
-          New-Item -ItemType Directory -Force ..\dist | Out-Null
-          Copy-Item target\release\horizon-launcher.exe ..\dist\PavoHorizon.exe
-
       - name: Upload standalone executable
         uses: actions/upload-artifact@v4
         with:
-          name: PavoHorizon-windows-x64
+          name: PavoHorizon-standalone-windows-x64
           path: dist/PavoHorizon.exe
           if-no-files-found: error
+
+      - name: Upload signed launcher update archive
+        if: steps.sign-update.outputs.update_signed == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: PavoHorizon-windows-x64
+          path: |
+            dist/PavoHorizon-windows-x64.zip
+            dist/SHA256SUMS
+            dist/SHA256SUMS.sig
+          if-no-files-found: error
+
+      - name: Upload signed launcher manifest when configured
+        if: steps.sign-update.outputs.update_signed == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: PavoHorizon-launcher-signature
+          path: dist/SHA256SUMS.sig
+          if-no-files-found: error
+

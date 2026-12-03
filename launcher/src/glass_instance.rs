@@ -1080,7 +1080,6 @@ mod tests {
         Release {
             tag: tag.into(),
             name: String::new(),
-            body: String::new(),
             date: String::new(),
             time: String::new(),
             asset: asset.then(|| ("horizon.tar.gz".into(), 1)),

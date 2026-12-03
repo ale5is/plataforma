@@ -1,26 +1,64 @@
-name: Check and release PavoHorizon client
+name: Check PavoHorizon resource-pack texture safety
 
 on:
+  pull_request:
+    branches: [main]
   push:
-    branches: [main, fix/resource-pack-textures]
-    paths:
-      - "crates/horizon-client-render/**"
-      - "crates/horizon-client/**"
-      - "third_party/wgpu-hal/src/dx12/**"
-      - ".github/workflows/check-resource-pack-textures.yml"
-      - "Cargo.toml"
-      - "Cargo.lock"
+    branches: [main]
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
-  group: resource-pack-texture-check-${{ github.ref }}
+  group: resource-pack-texture-check-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: true
 
 jobs:
+  detect-client-changes:
+    runs-on: ubuntu-latest
+    outputs:
+      client: ${{ steps.filter.outputs.client }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+
+      - name: Detect texture and renderer changes across the full event diff
+        id: filter
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BEFORE_SHA: ${{ github.event.before }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+            echo "client=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [[ "$EVENT_NAME" == "pull_request" ]]; then
+            base="$BASE_SHA"
+          else
+            base="$BEFORE_SHA"
+            if [[ -z "$base" || "$base" =~ ^0+$ ]]; then
+              base="$(git rev-parse "$HEAD_SHA^")"
+            fi
+          fi
+
+          files="$(git diff --name-only "$base" "$HEAD_SHA")"
+          if printf '%s\n' "$files" | grep -Eq '^(\.github/workflows/(check-resource-pack-textures|publish-client)\.yml|Cargo\.toml|Cargo\.lock|crates/)'; then
+            echo "client=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "client=false" >> "$GITHUB_OUTPUT"
+          fi
+
   check:
+    needs: detect-client-changes
+    if: needs.detect-client-changes.outputs.client == 'true'
     runs-on: windows-latest
     timeout-minutes: 120
     defaults:
@@ -32,25 +70,57 @@ jobs:
       - name: Install stable Rust
         uses: dtolnay/rust-toolchain@stable
 
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: pavohorizon-resource-textures-windows
+
       - name: Check formatting
         run: cargo fmt --all --check
 
-      - name: Check renderer and game client
-        run: cargo check --locked -p horizon-client-render -p horizon-client
+      - name: Check renderer, client library and game client with the committed lockfile
+        run: cargo check --locked -p horizon-client-render -p horizon-client-lib -p horizon-client
+
+      - name: Test local repro privacy scrubbing
+        run: cargo test --locked -p horizon-client --bin horizon-client game::scrub::tests
+
+      - name: Test graphics settings UI
+        run: cargo test --locked -p horizon-client-render --lib graphics_ui::tests
+
+      - name: Test shader pack screens and options
+        run: |
+          cargo test --locked -p horizon-client-render --lib shader_pack_list::tests
+          cargo test --locked -p horizon-client-render --lib shader_options::tests
+          cargo test --locked -p horizon-client-render --lib options_ui::tests
+          cargo test --locked -p horizon-client-render --lib shader_ui::tests
+
+      - name: Test controller UI, glyph art and input settings
+        run: |
+          cargo test --locked -p horizon-client-render --lib controller_ui::tests
+          cargo test --locked -p horizon-client-render --lib pad_glyph::tests
+          cargo test --locked -p horizon-client-input --lib gamepad::tests
+
+      - name: Test No AI default and explicit opt-in
+        run: |
+          cargo test --locked -p horizon-core no_ai::tests
+          cargo test --locked -p horizon-client-render extras::tests::no_ai_fails_closed_until_the_player_explicitly_opts_in
+
+      - name: Test the complete client library suite
+        run: cargo test --locked -p horizon-client-lib
+
+      - name: Test the complete game client suite
+        run: cargo test --locked -p horizon-client --bin horizon-client
+
+      - name: Test texture resource identifier validation
+        run: cargo test --locked -p horizon-client-render texture_
+
+      - name: Test texture atlas source handling
+        run: "cargo test --locked -p horizon-client-render atlas_sources::"
 
       - name: Build Windows game executable
         env:
           RUSTFLAGS: -C target-feature=+crt-static
         run: cargo build --release --locked -p horizon-client --bin horizon-client
-
-      - name: Test controller settings Spanish translations
-        run: cargo test --locked -p horizon-client-render controller_settings_and_button_explanations_are_translated_to_spanish
-
-      - name: Test XOutput virtual controller selection
-        run: cargo test --locked -p horizon-client xoutput_tests
-
-      - name: Test invalid texture resource paths
-        run: cargo test --locked -p horizon-client-render texture_
 
       - name: Create minimal client ZIP
         shell: pwsh
@@ -58,26 +128,94 @@ jobs:
           New-Item -ItemType Directory -Force dist | Out-Null
           $client = Resolve-Path "target/release/horizon-client.exe"
           Compress-Archive -LiteralPath $client.Path -DestinationPath "dist/PavoHorizon-client-windows-x64.zip" -CompressionLevel Optimal -Force
-          Get-Item "dist/PavoHorizon-client-windows-x64.zip" | Select-Object Name,Length | Format-Table -AutoSize
+          $archive = Get-Item "dist/PavoHorizon-client-windows-x64.zip"
+          if ($archive.Length -le 0) { throw "Client ZIP is empty" }
+          $inspection = Join-Path $env:RUNNER_TEMP "pavohorizon-client-zip-check"
+          Remove-Item $inspection -Recurse -Force -ErrorAction SilentlyContinue
+          Expand-Archive -LiteralPath $archive.FullName -DestinationPath $inspection -Force
+          $exe = Join-Path $inspection "horizon-client.exe"
+          if (-not (Test-Path $exe) -or (Get-Item $exe).Length -le 0) { throw "Client ZIP does not contain a non-empty horizon-client.exe" }
+          $stream = [System.IO.File]::OpenRead($exe)
+          try {
+            $reader = [System.IO.BinaryReader]::new($stream)
+            $stream.Position = 0x3c
+            $peOffset = $reader.ReadInt32()
+            $stream.Position = $peOffset + 4
+            $machine = $reader.ReadUInt16()
+            if ($machine -ne 0x8664) { throw ("Expected Windows x64 PE (0x8664), found 0x{0:X4}" -f $machine) }
+          } finally {
+            $stream.Dispose()
+          }
+          Write-Host ("Verified PavoHorizon client archive: {0} bytes, PE x64." -f $archive.Length)
 
-      - name: Upload minimal ZIP artifact
+      - name: Sign PavoHorizon client archive on protected main-branch pushes only
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        id: sign-client
+        shell: bash
+        working-directory: .
+        env:
+          RELEASE_SIGNING_KEY: ${{ secrets.PAVOHORIZON_CLIENT_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          tag="client-build-${GITHUB_SHA}"
+          public_key_file="crates/horizon-release-sign/pavohorizon-client-keys.txt"
+          trusted_public_key="$(grep -E '^[A-Za-z0-9+/=]{40,}' "$public_key_file" | head -n1 | tr -d '\r\n' || true)"
+          key_der="$(mktemp)"
+          pub_der="$(mktemp)"
+          pub_pem="$(mktemp)"
+          message="$(mktemp)"
+          signature="$(mktemp)"
+          trap 'rm -f "$key_der" "$pub_der" "$pub_pem" "$message" "$signature"' EXIT
+          signing_ready=0
+
+          if [[ -n "$trusted_public_key" && -n "$RELEASE_SIGNING_KEY" ]] &&
+             printf '%s' "$RELEASE_SIGNING_KEY" | base64 --decode > "$key_der" 2>/dev/null &&
+             openssl pkey -inform DER -in "$key_der" -pubout -outform DER > "$pub_der" 2>/dev/null; then
+            derived_public_key="$(tail -c 32 "$pub_der" | base64 | tr -d '\r\n')"
+            if [[ "$derived_public_key" == "$trusted_public_key" ]]; then
+              if RELEASE_SIGNING_KEY="$RELEASE_SIGNING_KEY" bash tools/ci/sign_release.sh "$tag" dist/PavoHorizon-client-windows-x64.zip &&
+                 test -s dist/SHA256SUMS.sig; then
+                printf '\x30\x2a\x30\x05\x06\x03\x2b\x65\x70\x03\x21\x00' > "$pub_der"
+                printf '%s' "$trusted_public_key" | base64 --decode >> "$pub_der"
+                openssl pkey -inform DER -pubin -in "$pub_der" -out "$pub_pem"
+                printf 'horizon release %s\n' "$tag" > "$message"
+                cat dist/SHA256SUMS >> "$message"
+                sed -n '1p' dist/SHA256SUMS.sig | base64 --decode > "$signature"
+                if openssl pkeyutl -verify -rawin -pubin -inkey "$pub_pem" -in "$message" -sigfile "$signature"; then
+                  signing_ready=1
+                else
+                  rm -f dist/SHA256SUMS dist/SHA256SUMS.sig
+                  echo "::warning::Client signature verification failed; only the unsigned CI diagnostic artifact will be uploaded."
+                fi
+              else
+                rm -f dist/SHA256SUMS dist/SHA256SUMS.sig
+                echo "::warning::Client signing failed; only the unsigned CI diagnostic artifact will be uploaded."
+              fi
+            else
+              echo "::warning::PAVOHORIZON_CLIENT_SIGNING_KEY does not match the pinned client public key; no signed update artifact will be uploaded."
+            fi
+          else
+            echo "::warning::No valid matching client signing key is configured; no signed update artifact will be uploaded."
+          fi
+
+          echo "client_signed=$([[ "$signing_ready" == "1" ]] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
+      - name: Upload signed PavoHorizon client package
+        if: steps.sign-client.outputs.client_signed == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: PavoHorizon-client-signed-windows-x64
+          path: |
+            dist/PavoHorizon-client-windows-x64.zip
+            dist/SHA256SUMS
+            dist/SHA256SUMS.sig
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload verified client artifact
         uses: actions/upload-artifact@v4
         with:
           name: PavoHorizon-client-windows-x64
           path: dist/PavoHorizon-client-windows-x64.zip
           if-no-files-found: error
           retention-days: 14
-
-      - name: Publish successful main build to GitHub Releases
-        if: ${{ github.ref == 'refs/heads/main' && github.event_name == 'push' }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          tag="build-${GITHUB_RUN_NUMBER}"
-          gh release create "$tag" "dist/PavoHorizon-client-windows-x64.zip" \
-            --repo "${GITHUB_REPOSITORY}" \
-            --target "${GITHUB_SHA}" \
-            --title "PavoHorizon Windows x64 ${tag}" \
-            --notes "Compilación automática de PavoHorizon. Incluye únicamente el cliente Windows x64; requiere los archivos del juego ya instalados." \
-            --prerelease

@@ -57,15 +57,16 @@ and some are waiting for Ludovic:
   install by themselves, so the release run publishes it only after its smoke test passed (the game started and
   drew a world on the Mac mini) and only while no issue labelled `release-blocker` is open; otherwise nothing is
   published.
-- **Signed updates.** Each release carries a list of its files' checksums, signed with Horizon's release key. The
-  launcher (for the game and for itself) and `horizon-server update` check that signature against the public key
-  built into them, then check the download against the list. Anything unsigned, signed with another key, signed
-  for another version, or changed in any way is refused with a message saying why. Releases from before signing
-  stay installable, for going back to an older version, but only with the exact files they had when signing
-  began: their checksums are built into the launcher and the server too. The private key exists only as
-  a secret of GitHub's `release` environment, which only real releases from main can use. The job that signs runs
-  nothing from the repository but a short script calling OpenSSL, so no pull request can read the key by changing
-  the code that gets built. Nobody, Ludovic included, ever needs to see it.
+- **Signed game and server updates.** Mirrored game and server archives retain the upstream Horizon
+  signature and are checked with `release-keys.txt`. PavoHorizon launcher binaries use a separate trust list,
+  `pavohorizon-launcher-keys.txt`, and the `PAVOHORIZON_LAUNCHER_SIGNING_KEY` repository secret. The upstream
+  key can never authorize replacing the PavoHorizon launcher. A launcher update is offered only after the
+  `launcher@X.Y.Z` release's checksum manifest verifies with the dedicated PavoHorizon key; the downloaded
+  archive is checked against that signed digest again before it can replace the running executable. If the
+  signing secret is missing, malformed or mismatched, the build still produces the installer and standalone
+  executable, but does not upload an update archive.
+- **PavoHorizon client updates.** The Windows client archive is signed independently from both the launcher and upstream Horizon game files. Its public key is pinned in `crates/horizon-release-sign/pavohorizon-client-keys.txt`; only `PAVOHORIZON_CLIENT_SIGNING_KEY` can sign a `client@X.Y.Z` release. The launcher verifies the tag-bound `SHA256SUMS.sig` with that client-only trust list before showing the update, then checks the downloaded ZIP against the signed digest again. Unsigned legacy builds and signatures from the launcher or upstream game are not accepted as client updates. A new client is installed as a separate PavoHorizon version folder, preserving the previous install for rollback and leaving shared worlds and settings untouched.
+- **PavoHorizon client updates.** The Windows client archive is signed independently from both the launcher and upstream Horizon game files. Its public key is pinned in `crates/horizon-release-sign/pavohorizon-client-keys.txt`; only `PAVOHORIZON_CLIENT_SIGNING_KEY` can sign a `client@X.Y.Z` release. The launcher verifies the tag-bound `SHA256SUMS.sig` with that client-only trust list before showing the update, then checks the downloaded ZIP against the signed digest again at installation. Unsigned legacy builds and signatures from the launcher or upstream game are not accepted as client updates. A new client is installed as a separate PavoHorizon version folder, preserving the previous install for rollback and leaving shared worlds and settings untouched.
 - **Nightly signatures.** A Nightly carries two signatures over the same `SHA256SUMS`. `SHA256SUMS.sig` is signed
   for the channel (`horizon release nightly`), for launchers and servers from before this change, which read only
   that one. `SHA256SUMS.v2.sig` is signed for the Nightly's own version (`horizon release nightly-<date>-<commit>`),
@@ -77,9 +78,9 @@ and some are waiting for Ludovic:
   or picked with `--version` any more; they leave GitHub with the 7-day rotation. Until a v2 Nightly exists, a
   launcher has nothing to update to, so the first Nightly is built right after this merges. A server can still go back
   to a build it already has with `horizon-server rollback`, which checks nothing it hasn't already checked.
-  **When the old signature can go:** once every launcher and server still updating reads v2. That is, when the
-  telemetry live count shows no launcher (and the server update log no `horizon-server`) older than the first build
-  with this change, or at the latest 60 days after it shipped. Then drop `SHA256SUMS.sig` from nightly-build.yml's
+  **When the old signature can go:** once every launcher and server still updating reads v2. PavoHorizon no
+  longer runs a launcher-presence collector, so it does not track a live telemetry count. Then drop
+  `SHA256SUMS.sig` from nightly-build.yml's
   publish step and the `--tag nightly` check before it, and remove `NIGHTLY` from horizon-release-sign. Releases (not
   Nightlies) keep their single `SHA256SUMS.sig`, which is already signed for their tag.
 - **The release machinery needs Ludovic.** The workflows, the release and signing tools, the update-checking code

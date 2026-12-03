@@ -14,7 +14,8 @@ use crate::native_mods::{self, Target};
 use sha2::{Digest, Sha256};
 use std::fs;
 use std::io::{Cursor, Read, Seek};
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 const PREFIX: &str = "imported-";
 /// What an import was made from, in its folder.
@@ -22,15 +23,208 @@ const RECORD: &str = "imported.json";
 /// The most a program may take: a game build is ~100 MB.
 const MAX_PROGRAM: u64 = 1 << 30;
 
+const REMOTE_REPO: &str = "ale5is/plataforma";
+const REMOTE_ASSET: &str = "PavoHorizon-client-windows-x64.zip";
+
+/// The latest PavoHorizon client release signed by this fork's client-only key.
+#[derive(Clone, Debug)]
+pub struct RemoteRelease {
+    pub tag: String,
+    pub name: String,
+    pub date: String,
+    pub url: String,
+    pub size: u64,
+    pub sha256: String,
+}
+
+/// Reads the newest published PavoHorizon build (including its prerelease builds) and its
+/// Windows x64 client asset. GitHub's /releases/latest excludes prereleases, so use the release list.
+pub fn latest_remote_release() -> Result<RemoteRelease, String> {
+    if !cfg!(all(target_os = "windows", target_arch = "x86_64")) {
+        return Err("The published PavoHorizon client is currently for Windows x64.".into());
+    }
+    let response = backend::get(&format!(
+        "https://api.github.com/repos/{REMOTE_REPO}/releases?per_page=100"
+    ))?;
+    let body = response.into_string().map_err(|e| e.to_string())?;
+    let releases: serde_json::Value =
+        serde_json::from_str(&body).map_err(|e| format!("GitHub release data: {e}"))?;
+    let mut selected = None;
+    let mut signature_error = None;
+    for release in releases.as_array().into_iter().flatten() {
+        if release["draft"].as_bool().unwrap_or(true) {
+            continue;
+        }
+        let Some(tag) = release["tag_name"].as_str() else {
+            continue;
+        };
+        if !(tag.starts_with("client@")
+            || tag.starts_with("client-build-")
+            || tag.starts_with("build-"))
+        {
+            continue;
+        }
+        let Some(asset) = release["assets"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|asset| asset["name"].as_str() == Some(REMOTE_ASSET))
+        else {
+            continue;
+        };
+        // Never trust the GitHub API digest by itself. The signed SHA256SUMS must authorize
+        // this exact tag and client archive using the dedicated PavoHorizon client key.
+        let digest = match crate::signed::client_digest(tag, REMOTE_ASSET, backend::fetch_small) {
+            Ok(digest) => digest,
+            Err(error) => {
+                signature_error = Some(format!("{tag}: {error}"));
+                continue;
+            }
+        };
+        selected = Some((release, digest));
+        break;
+    }
+    let (release, digest) = selected.ok_or_else(|| {
+        signature_error.unwrap_or_else(|| {
+            "No signed PavoHorizon client release was found. Unsigned builds cannot be installed as updates.".into()
+        })
+    })?;
+    let tag = release["tag_name"]
+        .as_str()
+        .ok_or("The latest PavoHorizon build has no tag.")?
+        .to_owned();
+    let asset = release["assets"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|asset| asset["name"].as_str() == Some(REMOTE_ASSET))
+        .ok_or_else(|| format!("{tag} has no {REMOTE_ASSET} asset."))?;
+    let url = asset["browser_download_url"]
+        .as_str()
+        .filter(|url| url.starts_with("https://github.com/ale5is/plataforma/releases/download/"))
+        .ok_or("The PavoHorizon asset has an unexpected download URL.")?;
+    Ok(RemoteRelease {
+        tag,
+        name: release["name"].as_str().unwrap_or("PavoHorizon").to_owned(),
+        date: release["published_at"]
+            .as_str()
+            .unwrap_or_default()
+            .chars()
+            .take(10)
+            .collect(),
+        url: url.to_owned(),
+        size: asset["size"]
+            .as_u64()
+            .ok_or("The PavoHorizon asset has no size.")?,
+        sha256: digest.to_owned(),
+    })
+}
+
+/// Downloads the client archive to a unique temporary file and verifies its signed SHA-256 digest.
+pub fn download_remote_release(
+    release: &RemoteRelease,
+    progress: impl Fn(f32),
+) -> Result<PathBuf, String> {
+    static DOWNLOADS: AtomicUsize = AtomicUsize::new(0);
+    let sequence = DOWNLOADS.fetch_add(1, Ordering::Relaxed);
+    let safe_tag: String = release
+        .tag
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || matches!(c, '-' | '@' | '.') {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let path = std::env::temp_dir().join(format!(
+        "pavohorizon-{safe_tag}-{}-{sequence}.zip",
+        std::process::id()
+    ));
+    let _ = fs::remove_file(&path);
+    if let Err(error) = backend::download(
+        &release.url,
+        release.size,
+        &release.sha256,
+        &path,
+        &progress,
+    ) {
+        let _ = fs::remove_file(&path);
+        return Err(error);
+    }
+    Ok(path)
+}
+
 /// Whether an installed version is an imported build.
 pub fn is_imported(version: &str) -> bool {
     version.starts_with(PREFIX)
 }
 
-/// An imported build as a player reads it: `Imported · 2026-11-01`, or None for any other version.
+const PAVO_RECORD: &str = "pavohorizon.json";
+
+/// Whether an installed game version belongs in the user's Imported versions list.
+/// This includes explicit program imports and ordinary game releases installed from an external
+/// catalog (including legacy Horizon Offline Launcher releases). PavoHorizon and native mod
+/// builds have their own sections.
+pub fn is_visible_imported_version(version: &str) -> bool {
+    visible_imported_version(version, is_pavo(version), native_mods::is_native(version))
+}
+
+/// A PavoHorizon client is stored under an imported-version tag, but belongs only in the
+/// dedicated PavoHorizon section. Native builds likewise have their own section.
+fn visible_imported_version(version: &str, pavo: bool, native: bool) -> bool {
+    !pavo
+        && !native
+        && (is_imported(version)
+            || backend::is_game_tag(version)
+            || crate::nightly::date_of(version).is_some())
+}
+
+/// Whether this installed game folder has the PavoHorizon client replacing its original program.
+pub fn is_pavo(version: &str) -> bool {
+    backend::version_dir(version).join(PAVO_RECORD).is_file()
+}
+
+/// The visible name of a PavoHorizon client or a manually imported build.
 pub fn label(version: &str) -> Option<String> {
+    if is_pavo(version) {
+        return Some("PavoHorizon 1.0".to_string());
+    }
     let date = version.strip_prefix(PREFIX)?.get(..10)?;
-    Some(trf("Imported · {date}", &[("date", date)]))
+    if date.len() == 10
+        && date.as_bytes()[4] == b'-'
+        && date.as_bytes()[7] == b'-'
+        && date
+            .bytes()
+            .enumerate()
+            .all(|(i, byte)| i == 4 || i == 7 || byte.is_ascii_digit())
+    {
+        Some(trf("Imported · {date}", &[("date", date)]))
+    } else {
+        None
+    }
+}
+
+/// The upstream release identifier recorded in an installed PavoHorizon folder.
+/// Older in-place installations have no release tag and are offered an update once.
+pub fn pavo_release_tag(version: &str) -> Option<String> {
+    let record = fs::read_to_string(backend::version_dir(version).join(PAVO_RECORD)).ok()?;
+    serde_json::from_str::<serde_json::Value>(&record).ok()?["release_tag"]
+        .as_str()
+        .map(str::to_owned)
+}
+
+/// The game version whose files an installed PavoHorizon client is based on.
+pub fn pavo_base(version: &str) -> Option<String> {
+    let record = fs::read_to_string(backend::version_dir(version).join(PAVO_RECORD)).ok()?;
+    pavo_base_from_record(&record)
+}
+
+fn pavo_base_from_record(record: &str) -> Option<String> {
+    serde_json::from_str::<serde_json::Value>(record).ok()?["base"]
+        .as_str()
+        .map(str::to_owned)
 }
 
 /// What an imported build was made from: its `imported.json`.
@@ -55,6 +249,26 @@ pub fn about(version: &str) -> Option<About> {
         base: field("base")?,
         file: field("file")?,
     })
+}
+
+/// The original game installation used by a player-imported client. PavoHorizon installs
+/// are complete copies of the prepared base folder, so their source Nightly is not a runtime
+/// dependency and need not be kept installed after the copy succeeds.
+pub fn base_version(version: &str) -> Option<String> {
+    about(version).map(|about| about.base)
+}
+
+/// Source versions needed by player-imported clients. PavoHorizon copies all carried-over game
+/// files into its own version folder; keeping its original Nightly installed only makes that
+/// unrelated Nightly appear in other launchers sharing the versions directory. None means at
+/// least one player import has unreadable metadata, so callers must not prune from an incomplete
+/// dependency list.
+pub fn base_versions(installed: &[String]) -> Option<Vec<String>> {
+    installed
+        .iter()
+        .filter(|version| is_imported(version) && !is_pavo(version))
+        .map(|version| base_version(version))
+        .collect()
 }
 
 /// A version Horizon published and signed: a release or a Nightly.
@@ -87,28 +301,223 @@ fn base_for(
     }
 }
 
+/// A prepared official or imported installation that can supply the game files for a
+/// remotely published PavoHorizon build.
+fn remote_base_for(
+    installed: &[String],
+    requested: Option<&str>,
+    selected: Option<&str>,
+) -> Result<String, String> {
+    let usable = |version: &str| {
+        (official(version) || is_imported(version))
+            && installed.iter().any(|tag| tag == version)
+            && backend::is_prepared(version)
+    };
+    match requested {
+        Some(base) if usable(base) => Ok(base.to_owned()),
+        Some(base) => Err(format!("{base} is not an installed, prepared game build.")),
+        None => selected
+            .filter(|version| usable(version))
+            .map(str::to_owned)
+            .or_else(|| installed.iter().find(|version| usable(version)).cloned())
+            .ok_or_else(|| {
+                tr("Install and prepare a release first: PavoHorizon needs its game files.")
+                    .to_string()
+            }),
+    }
+}
+
 /// Installs the game program at `path` (or the one inside an archive there) as a new version on
 /// the game files of `requested` (default: [`base_for`]), prepared from another version where it
 /// can be, and selects it. Importing the same program again selects the version it made before.
 pub fn import(path: &Path, requested: Option<&str>) -> Result<String, String> {
-    let file = path.file_name().map_or_else(
-        || path.display().to_string(),
-        |n| n.to_string_lossy().into_owned(),
+    import_inner(path, requested, false, None)
+}
+
+/// Imports the remotely published PavoHorizon client. If the same executable is already
+/// installed, keep and select that copy even when its original base version differs.
+pub fn import_remote(path: &Path, requested: Option<&str>) -> Result<String, String> {
+    import_inner(path, requested, true, None)
+}
+
+/// Installs a published PavoHorizon release as its own version folder. Existing PavoHorizon
+/// folders are never overwritten, so the player can roll back after an update.
+pub fn import_pavo_remote(path: &Path, requested: Option<&str>) -> Result<String, String> {
+    let release_tag = remote_tag_from_path(path)
+        .ok_or("The downloaded PavoHorizon release has no valid version tag.")?;
+    verify_remote_archive(path, &release_tag)?;
+    import_inner(path, requested, true, Some(&release_tag))
+}
+
+/// Re-check the tag-bound signature and archive digest at the installation boundary. This
+/// protects callers other than the normal download button too, and closes a temp-file swap gap.
+fn verify_remote_archive(path: &Path, tag: &str) -> Result<(), String> {
+    let expected = crate::signed::client_digest(tag, REMOTE_ASSET, backend::fetch_small)?;
+    verify_archive_sha256(path, &expected)
+}
+
+fn verify_archive_sha256(path: &Path, expected: &str) -> Result<(), String> {
+    let bytes =
+        fs::read(path).map_err(|error| format!("Could not read the client archive: {error}"))?;
+    let actual: String = Sha256::digest(&bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    if actual != expected {
+        return Err(
+            "The PavoHorizon client archive does not match its signed SHA-256 digest.".into(),
+        );
+    }
+    Ok(())
+}
+
+fn pavo_record(base: &str, sha256: &str, release_tag: &str) -> serde_json::Value {
+    serde_json::json!({
+        "base": base,
+        "file": REMOTE_ASSET,
+        "sha256": sha256,
+        "release_tag": release_tag,
+        "display_version": "1.0"
+    })
+}
+
+/// Replaces the marker through a same-directory staging file, preserving the old complete
+/// record if the new metadata cannot be committed.
+fn write_pavo_record(dir: &Path, record: &serde_json::Value) -> Result<(), String> {
+    static WRITES: AtomicUsize = AtomicUsize::new(0);
+    let suffix = format!(
+        "{}-{}",
+        std::process::id(),
+        WRITES.fetch_add(1, Ordering::Relaxed)
     );
+    let marker = dir.join(PAVO_RECORD);
+    let staged = dir.join(format!(".pavohorizon-record-{suffix}.tmp"));
+    let backup = dir.join(format!(".pavohorizon-record-{suffix}.bak"));
+    let result = (|| -> Result<(), String> {
+        fs::write(&staged, record.to_string())
+            .map_err(|e| format!("Could not stage PavoHorizon metadata: {e}"))?;
+        let had_marker = marker.exists();
+        if had_marker {
+            fs::rename(&marker, &backup)
+                .map_err(|e| format!("Could not preserve existing PavoHorizon metadata: {e}"))?;
+        }
+        if let Err(error) = fs::rename(&staged, &marker) {
+            if had_marker {
+                let _ = fs::rename(&backup, &marker);
+            }
+            return Err(format!("Could not commit PavoHorizon metadata: {error}"));
+        }
+        if had_marker {
+            let _ = fs::remove_file(&backup);
+        }
+        Ok(())
+    })();
+    let _ = fs::remove_file(&staged);
+    if result.is_ok() {
+        let _ = fs::remove_file(&backup);
+    }
+    result
+}
+
+/// The download filename carries the exact release tag through preparation and installation.
+fn remote_tag_from_path(path: &Path) -> Option<String> {
+    let name = path.file_name()?.to_str()?;
+    let stem = name.strip_prefix("pavohorizon-")?.strip_suffix(".zip")?;
+    let mut parts = stem.rsplitn(3, '-');
+    let sequence = parts.next()?;
+    let process = parts.next()?;
+    let tag = parts.next()?;
+    if sequence.is_empty()
+        || process.is_empty()
+        || !sequence.bytes().all(|b| b.is_ascii_digit())
+        || !process.bytes().all(|b| b.is_ascii_digit())
+        || !(tag.starts_with("build-")
+            || tag.starts_with("client-build-")
+            || tag.starts_with("client@"))
+    {
+        return None;
+    }
+    Some(tag.to_owned())
+}
+
+fn import_inner(
+    path: &Path,
+    requested: Option<&str>,
+    keep_existing: bool,
+    pavo_release_tag: Option<&str>,
+) -> Result<String, String> {
+    let file = if keep_existing {
+        REMOTE_ASSET.to_owned()
+    } else {
+        path.file_name().map_or_else(
+            || path.display().to_string(),
+            |n| n.to_string_lossy().into_owned(),
+        )
+    };
     let program = read_program(path, &file)?;
     if !is_game(&program) {
         return Err(not_a_game(&file));
     }
     let selected = backend::Settings::load().selected;
-    let base = base_for(&backend::installed(), requested, selected.as_deref())?;
+    let installed = backend::installed();
+    if keep_existing {
+        let hash: String = Sha256::digest(&program)
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        let suffix = format!("-{}", &hash[..7]);
+        if let Some(existing) = installed
+            .iter()
+            .find(|tag| is_imported(tag) && tag.ends_with(&suffix))
+            .cloned()
+        {
+            if let Some(release_tag) = pavo_release_tag {
+                let imported = about(&existing)
+                    .ok_or("The installed PavoHorizon build has no import record.")?;
+                let client = fs::read(backend::version_dir(&existing).join(CLIENT))
+                    .map_err(|e| format!("Could not verify PavoHorizon: {e}"))?;
+                let sha256: String = Sha256::digest(&client)
+                    .iter()
+                    .map(|byte| format!("{byte:02x}"))
+                    .collect();
+                let marker = pavo_record(&imported.base, &sha256, release_tag);
+                write_pavo_record(&backend::version_dir(&existing), &marker)?;
+            }
+            let mut settings = backend::Settings::load();
+            settings.selected = Some(existing.clone());
+            settings.save()?;
+            return Ok(existing);
+        }
+    }
+    let base = if keep_existing {
+        remote_base_for(&installed, requested, selected.as_deref())?
+    } else {
+        base_for(&installed, requested, selected.as_deref())?
+    };
     let date = chrono::Local::now().format("%Y-%m-%d").to_string();
-    let tag = install_in(&backend::version_dir(""), &base, &program, &file, &date)?;
-    if let Some(made) = about(&tag).filter(|a| requested.is_some() && a.base != base) {
-        return Err(format!(
-            "{tag} is this program already, on the game files of {}: remove it to import it \
-             on {base}.",
-            made.base
-        ));
+    let marker = pavo_release_tag.map(|release_tag| {
+        let sha256: String = Sha256::digest(&program)
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        pavo_record(&base, &sha256, release_tag)
+    });
+    let tag = install_in_with_pavo(
+        &backend::version_dir(""),
+        &base,
+        &program,
+        &file,
+        &date,
+        marker.as_ref(),
+    )?;
+    if !keep_existing {
+        if let Some(made) = about(&tag).filter(|a| requested.is_some() && a.base != base) {
+            return Err(format!(
+                "{tag} is this program already, on the game files of {}: remove it to import it \
+                 on {base}.",
+                made.base
+            ));
+        }
     }
     backend::reuse_prepared_for(&tag);
     // Read again: the window may have saved other settings during the copy.
@@ -116,6 +525,92 @@ pub fn import(path: &Path, requested: Option<&str>) -> Result<String, String> {
     settings.selected = Some(tag.clone());
     settings.save()?;
     Ok(tag)
+}
+
+/// Replaces the executable inside an installed, prepared game version with the
+/// published PavoHorizon client. The game files and version folder remain in place.
+pub fn replace_remote(path: &Path, requested: Option<&str>) -> Result<String, String> {
+    let program = read_program(path, REMOTE_ASSET)?;
+    if !is_game(&program) {
+        return Err(not_a_game(REMOTE_ASSET));
+    }
+    let installed = backend::installed();
+    let selected = backend::Settings::load().selected;
+    let base = remote_base_for(&installed, requested, selected.as_deref())?;
+    let dir = backend::version_dir(&base);
+    let client = dir.join(CLIENT);
+    if !client.is_file() || !dir.join(".installed").is_file() {
+        return Err(format!("{base} is missing its installed game executable."));
+    }
+    let hash: String = Sha256::digest(&program)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    static PAVO_REPLACEMENTS: AtomicUsize = AtomicUsize::new(0);
+    let sequence = PAVO_REPLACEMENTS.fetch_add(1, Ordering::Relaxed);
+    let suffix = format!("{}-{sequence}", std::process::id());
+    let staged = dir.join(format!(".pavohorizon-{suffix}.tmp"));
+    let backup = dir.join(format!(".pavohorizon-{suffix}.bak"));
+    let marker = dir.join(PAVO_RECORD);
+    let marker_staged = dir.join(format!(".pavohorizon-{suffix}.json"));
+    let marker_backup = dir.join(format!(".pavohorizon-{suffix}.old.json"));
+    let record = serde_json::json!({
+        "base": base.as_str(),
+        "file": REMOTE_ASSET,
+        "sha256": hash
+    });
+    let result = (|| -> Result<(), String> {
+        fs::write(&staged, &program).map_err(|e| format!("Could not stage PavoHorizon: {e}"))?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&staged, fs::Permissions::from_mode(0o755))
+                .map_err(|e| e.to_string())?;
+        }
+        fs::write(&marker_staged, record.to_string())
+            .map_err(|e| format!("Could not stage PavoHorizon metadata: {e}"))?;
+        let had_marker = marker.exists();
+        if had_marker {
+            fs::rename(&marker, &marker_backup)
+                .map_err(|e| format!("Could not stage existing PavoHorizon metadata: {e}"))?;
+        }
+        if let Err(error) = fs::rename(&client, &backup) {
+            if had_marker {
+                let _ = fs::rename(&marker_backup, &marker);
+            }
+            return Err(format!(
+                "Could not replace the existing game client (is the game running?): {error}"
+            ));
+        }
+        if let Err(error) = fs::rename(&staged, &client) {
+            let _ = fs::rename(&backup, &client);
+            if had_marker {
+                let _ = fs::rename(&marker_backup, &marker);
+            }
+            return Err(format!("Could not install the PavoHorizon client: {error}"));
+        }
+        if let Err(error) = fs::rename(&marker_staged, &marker) {
+            let _ = fs::remove_file(&client);
+            let _ = fs::rename(&backup, &client);
+            if had_marker {
+                let _ = fs::rename(&marker_backup, &marker);
+            }
+            return Err(format!("Could not save PavoHorizon metadata: {error}"));
+        }
+        let _ = fs::remove_file(backup);
+        let _ = fs::remove_file(&marker_backup);
+        Ok(())
+    })();
+    let _ = fs::remove_file(staged);
+    let _ = fs::remove_file(marker_staged);
+    if result.is_ok() {
+        let _ = fs::remove_file(&marker_backup);
+    }
+    result?;
+    let mut settings = backend::Settings::load();
+    settings.selected = Some(base.clone());
+    settings.save()?;
+    Ok(base)
 }
 
 /// Whether `path` holds a game build this computer can run: the program itself,
@@ -261,6 +756,17 @@ fn install_in(
     file: &str,
     date: &str,
 ) -> Result<String, String> {
+    install_in_with_pavo(versions, base, program, file, date, None)
+}
+
+fn install_in_with_pavo(
+    versions: &Path,
+    base: &str,
+    program: &[u8],
+    file: &str,
+    date: &str,
+    pavo_record: Option<&serde_json::Value>,
+) -> Result<String, String> {
     let sha256: String = Sha256::digest(program)
         .iter()
         .map(|b| format!("{b:02x}"))
@@ -273,10 +779,15 @@ fn install_in(
         .flatten()
         .find_map(|e| {
             let name = e.file_name().into_string().ok()?;
-            (is_imported(&name)
-                && name.ends_with(&format!("-{short}"))
-                && e.path().join(".installed").exists())
-            .then_some(name)
+            if !is_imported(&name)
+                || !name.ends_with(&format!("-{short}"))
+                || !e.path().join(".installed").exists()
+            {
+                return None;
+            }
+            let saved = fs::read_to_string(e.path().join(RECORD)).ok()?;
+            let saved: serde_json::Value = serde_json::from_str(&saved).ok()?;
+            (saved["sha256"].as_str() == Some(sha256.as_str())).then_some(name)
         });
     if let Some(tag) = made {
         return Ok(tag);
@@ -294,7 +805,9 @@ fn install_in(
     let made = fs::create_dir_all(&partial)
         .map_err(|e| e.to_string())
         .and_then(|()| native_mods::copy_base(&versions.join(base), &partial, Target::Client))
-        .and_then(|()| finish(&partial, &dir, program, &record).map_err(|e| e.to_string()));
+        .and_then(|()| {
+            finish(&partial, &dir, program, &record, pavo_record).map_err(|e| e.to_string())
+        });
     let _ = retried(|| fs::remove_dir_all(&partial).or_else(|_| gone(&partial)));
     if let Err(e) = made {
         return Err(trf("Could not import the build: {error}", &[("error", &e)]));
@@ -310,6 +823,7 @@ fn finish(
     dir: &Path,
     program: &[u8],
     record: &serde_json::Value,
+    pavo_record: Option<&serde_json::Value>,
 ) -> std::io::Result<()> {
     fs::write(partial.join(CLIENT), program)?;
     #[cfg(unix)]
@@ -318,9 +832,26 @@ fn finish(
         fs::set_permissions(partial.join(CLIENT), fs::Permissions::from_mode(0o755))?;
     }
     fs::write(partial.join(RECORD), record.to_string())?;
+    if let Some(pavo_record) = pavo_record {
+        fs::write(partial.join(PAVO_RECORD), pavo_record.to_string())?;
+    }
     fs::write(partial.join(".installed"), "")?;
     retried(|| match fs::rename(partial, dir) {
-        Err(_) if dir.join(".installed").exists() => Ok(()),
+        Err(_) if dir.join(".installed").exists() => {
+            // A concurrent import of the same executable is harmless; a seven-digit tag
+            // collision is not. Never report success for a different executable in that folder.
+            let saved = fs::read_to_string(dir.join(RECORD))?;
+            let saved: serde_json::Value = serde_json::from_str(&saved)
+                .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
+            if saved["sha256"] == record["sha256"] {
+                Ok(())
+            } else {
+                Err(std::io::Error::new(
+                    std::io::ErrorKind::AlreadyExists,
+                    "an imported version with the same short tag contains a different executable",
+                ))
+            }
+        }
         Err(e) => {
             // No mark: not a version, but what a removal left while its game still ran.
             let _ = fs::remove_dir_all(dir);
@@ -356,6 +887,13 @@ fn gone(path: &Path) -> std::io::Result<()> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn imported_versions_list_includes_external_game_releases() {
+        assert!(is_visible_imported_version("imported-20261202-abcdef0"));
+        assert!(is_visible_imported_version("v0.2.97"));
+        assert!(!is_visible_imported_version("launcher@1.2.3"));
+    }
+
     fn dir(name: &str) -> std::path::PathBuf {
         let d = std::env::temp_dir().join(format!("horizon-import-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&d);
@@ -382,6 +920,82 @@ mod tests {
             b"\x7fELF"
         };
         [magic, body, &horizon_mods::api_level::MARK[..]].concat()
+    }
+
+    #[test]
+    fn imported_versions_exclude_pavohorizon_and_native_builds() {
+        let imported = "imported-2026-12-01-abcdef0";
+        assert!(visible_imported_version(imported, false, false));
+        assert!(!visible_imported_version(imported, true, false));
+        assert!(!visible_imported_version(imported, false, true));
+        assert!(visible_imported_version("v0.2.97", false, false));
+        assert!(visible_imported_version(
+            "nightly-2026-12-01-abcdef0",
+            false,
+            false
+        ));
+    }
+
+    #[test]
+    fn pavo_metadata_is_staged_before_an_imported_version_is_published() {
+        let root = dir("pavo-staged");
+        let partial = root.join(".importing/partial");
+        let installed = root.join("imported-2026-12-01-abcdef0");
+        fs::create_dir_all(&partial).unwrap();
+        let program = program(b"pavo client");
+        let imported = serde_json::json!({
+            "base": "v0.2.97",
+            "file": REMOTE_ASSET,
+            "sha256": "client-hash"
+        });
+        let pavo = pavo_record("v0.2.97", "client-hash", "build-2026-12-01");
+        finish(&partial, &installed, &program, &imported, Some(&pavo)).unwrap();
+        assert!(installed.join(".installed").is_file());
+        let saved: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(installed.join(PAVO_RECORD)).unwrap())
+                .unwrap();
+        assert_eq!(saved["release_tag"], "build-2026-12-01");
+        assert_eq!(fs::read(installed.join(CLIENT)).unwrap(), program);
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn pavo_base_is_read_from_its_installation_record() {
+        let record = serde_json::json!({
+            "base": "nightly-2026-11-30-abcdef0",
+            "file": REMOTE_ASSET,
+            "sha256": "client-hash"
+        });
+        assert_eq!(
+            pavo_base_from_record(&record.to_string()).as_deref(),
+            Some("nightly-2026-11-30-abcdef0")
+        );
+        assert_eq!(pavo_base_from_record("{}"), None);
+    }
+
+    #[test]
+    fn pavo_metadata_updates_replace_the_complete_record() {
+        let root = dir("pavo-record-update");
+        let first = pavo_record("v0.2.97", "old-hash", "build-old");
+        let second = pavo_record("v0.2.97", "new-hash", "build-new");
+        write_pavo_record(&root, &first).unwrap();
+        write_pavo_record(&root, &second).unwrap();
+        let saved: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(root.join(PAVO_RECORD)).unwrap()).unwrap();
+        assert_eq!(saved["release_tag"], "build-new");
+        assert_eq!(saved["sha256"], "new-hash");
+        assert_eq!(
+            fs::read_dir(&root)
+                .unwrap()
+                .flatten()
+                .filter(|entry| entry
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with(".pavohorizon-record-"))
+                .count(),
+            0
+        );
+        let _ = fs::remove_dir_all(root);
     }
 
     #[test]
@@ -437,6 +1051,29 @@ mod tests {
         assert_eq!(again.unwrap(), tag);
         assert_eq!(listed(&versions), 2);
         let _ = fs::remove_dir_all(versions);
+    }
+
+    #[test]
+    fn import_tag_collision_never_reuses_a_different_executable() {
+        let root = dir("import-tag-collision");
+        let partial = root.join(".importing/partial");
+        let installed = root.join("imported-2026-12-01-abcdef0");
+        fs::create_dir_all(&partial).unwrap();
+        fs::create_dir_all(&installed).unwrap();
+        fs::write(installed.join(".installed"), "").unwrap();
+        fs::write(
+            installed.join(RECORD),
+            serde_json::json!({ "sha256": "different-executable" }).to_string(),
+        )
+        .unwrap();
+        let program = program(b"new executable");
+        let record = serde_json::json!({ "sha256": "new-executable" });
+        assert!(finish(&partial, &installed, &program, &record, None).is_err());
+        let saved: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(installed.join(RECORD)).unwrap()).unwrap();
+        assert_eq!(saved["sha256"], "different-executable");
+        assert!(installed.join(".installed").is_file());
+        let _ = fs::remove_dir_all(root);
     }
 
     #[test]
@@ -590,5 +1227,49 @@ mod tests {
         ] {
             assert!(asked(b).is_err(), "{b}");
         }
+    }
+    #[test]
+    fn externally_installed_nightlies_are_listed_as_imported_versions() {
+        assert!(is_visible_imported_version("nightly-2026-11-30-1234567"));
+        assert!(is_visible_imported_version("v0.2.97"));
+        assert!(is_visible_imported_version("imported-2026-11-30-abcdef0"));
+        assert!(!is_visible_imported_version("launcher@1.0.0"));
+        assert!(!is_visible_imported_version("native-abcdef0-0123456789ab"));
+    }
+
+    #[test]
+    fn signed_client_archive_digest_is_checked_again_before_installation() {
+        let root = dir("signed-client-digest");
+        let archive = root.join(REMOTE_ASSET);
+        fs::write(&archive, b"trusted client package").unwrap();
+        let expected = Sha256::digest(b"trusted client package")
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>();
+        assert!(verify_archive_sha256(&archive, &expected).is_ok());
+        assert!(verify_archive_sha256(&archive, &"0".repeat(64)).is_err());
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn remote_download_filename_keeps_the_full_release_tag() {
+        assert_eq!(
+            remote_tag_from_path(Path::new("pavohorizon-build-2026-11-30-12345-2.zip")),
+            Some("build-2026-11-30".to_string())
+        );
+        assert_eq!(
+            remote_tag_from_path(Path::new(
+                "pavohorizon-client-build-47095582052-12345-2.zip"
+            )),
+            Some("client-build-47095582052".to_string())
+        );
+        assert_eq!(
+            remote_tag_from_path(Path::new("pavohorizon-client@1.0.0-12345-3.zip")),
+            Some("client@1.0.0".to_string())
+        );
+        assert_eq!(
+            remote_tag_from_path(Path::new("pavohorizon-not-a-release-12345-2.zip")),
+            None
+        );
     }
 }

@@ -219,7 +219,8 @@ impl Default for Extras {
             sort_key: "key.keyboard.unknown".into(),
             chat_animation: false,
             chat_indicator: true,
-            no_ai: false,
+            // Fail closed: AI stays disabled until the player explicitly opts in.
+            no_ai: true,
             agent_control: false,
             repro_keys: false,
             discord_presence: true,
@@ -1050,6 +1051,7 @@ mod tests {
         assert!(!d.hide_block_particles);
         assert!(!d.music_page && d.music_off.is_empty());
         assert!(d.discord_presence && d.wheel_cycles_settings);
+        assert!(d.no_ai, "AI is disabled by default until explicit opt-in");
         assert_eq!(Extras::parse(""), d);
         assert_eq!(Extras::parse(&d.serialize()), d);
         let mut e = d.clone();
@@ -1100,6 +1102,16 @@ mod tests {
         Item::MusicPage.cycle(&mut e, false);
         assert_eq!(Item::MusicPage.switch(&e), Some(true));
         assert_eq!(Extras::parse(&e.serialize()), e);
+    }
+
+    #[test]
+    fn no_ai_fails_closed_until_the_player_explicitly_opts_in() {
+        assert!(Extras::default().no_ai);
+        assert!(Extras::load(Path::new("missing-horizon-home")).no_ai);
+        assert!(Extras::parse("agentControl:true\n").no_ai);
+        assert!(Extras::parse("noAi:maybe\n").no_ai);
+        assert!(Extras::parse("noAi:true\n").no_ai);
+        assert!(!Extras::parse("noAi:false\n").no_ai);
     }
 
     #[test]

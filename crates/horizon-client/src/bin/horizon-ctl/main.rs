@@ -795,6 +795,8 @@ mod tests {
         let home =
             std::env::temp_dir().join(format!("horizon-ctl-unreachable-{}", std::process::id()));
         std::fs::create_dir_all(&home).unwrap();
+        // Exercise the connection failure path with AI explicitly allowed; No AI is on by default.
+        horizon_core::no_ai::set(&home, false).unwrap();
         let mut s = Session::new(home.join("nobody.sock"), None);
         s.home = home.clone();
         let f = s.run(&["state".to_owned()]).unwrap_err();
@@ -811,10 +813,8 @@ mod tests {
         let _ = std::fs::remove_dir_all(&home);
         let mut s = Session::new(std::env::temp_dir().join("horizon-ctl-nobody.sock"), None);
         s.home = home.clone();
-        assert_eq!(
-            s.run(&["state".to_owned()]).unwrap_err().status,
-            UNREACHABLE
-        );
+        // A fresh launcher home defaults to No AI, so even the first command is refused.
+        assert_eq!(s.run(&["state".to_owned()]).unwrap_err().status, DENIED);
         horizon_core::no_ai::set(&home, true).unwrap();
         for words in [vec!["state"], vec!["logs"], vec!["launch", "--world", "A"]] {
             let words: Vec<String> = words.into_iter().map(str::to_owned).collect();

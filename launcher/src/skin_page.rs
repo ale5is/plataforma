@@ -79,6 +79,74 @@ impl Launcher {
         .detach();
     }
 
+    pub(super) fn fetch_ely_skin(&mut self) {
+        let Some(name) = self.skin.as_ref().map(|p| p.name.clone()) else {
+            return;
+        };
+        if name.is_empty()
+            || name.len() > 16
+            || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+        {
+            if let Some(panel) = &mut self.skin {
+                panel.note = Some(Err(tr(
+                    "Ely.by skin lookup requires a valid Minecraft player name (1–16 letters, numbers or underscores).",
+                ).to_string()));
+            }
+            return;
+        }
+        if !Accounts::load()
+            .offline
+            .iter()
+            .any(|n| n.eq_ignore_ascii_case(&name))
+        {
+            return;
+        }
+        if let Some(panel) = &mut self.skin {
+            panel.note = Some(Ok(tr("Getting skin from Ely.by…").to_string()));
+        }
+        let tx = self.tx.clone();
+        std::thread::spawn(move || {
+            let url = format!("https://skinsystem.ely.by/skins/{name}.png");
+            let result = backend::get_bytes(&url);
+            let _ = tx.send(Msg::ElySkinDownloaded(name, result));
+        });
+    }
+
+    pub(super) fn ely_skin_downloaded(&mut self, name: &str, result: Result<Vec<u8>, String>) {
+        let Some(current) = self.skin.as_ref().map(|p| p.name.clone()) else {
+            return;
+        };
+        if !current.eq_ignore_ascii_case(name)
+            || !Accounts::load()
+                .offline
+                .iter()
+                .any(|n| n.eq_ignore_ascii_case(name))
+        {
+            return;
+        }
+        let done = result.and_then(|bytes| {
+            skins::keep_bytes(&skins::dir(), name, &bytes)?;
+            self.save_look(|look| look.skin = true)
+        });
+        if let Some(panel) = &mut self.skin {
+            panel.seen = None;
+            panel.note = Some(
+                done.map(|()| {
+                    trf(
+                        "{name}'s skin was downloaded from Ely.by.",
+                        &[("name", name)],
+                    )
+                })
+                .map_err(|error| {
+                    trf(
+                        "Could not import skin from Ely.by: {error}",
+                        &[("error", &error)],
+                    )
+                }),
+            );
+        }
+    }
+
     pub(super) fn take_look_file(&mut self, path: PathBuf, cape: bool) {
         let Some(name) = self.skin.as_ref().map(|p| p.name.clone()) else {
             return;
@@ -144,6 +212,7 @@ impl Launcher {
         let frame = |w: f32, h: f32, image: Preview, empty: &'static str| {
             div()
                 .flex()
+                .flex_none()
                 .items_center()
                 .justify_center()
                 .w(px(w + 24.))
@@ -160,18 +229,28 @@ impl Launcher {
                 })
         };
         let weak = cx.entity().downgrade();
-        let model = segments(
-            "skin-model",
-            &[(Model::Classic, "Classic arms"), (Model::Slim, "Slim arms")],
-            look.model,
-            &t,
-            move |m, _, cx| {
-                let _ = weak.update(cx, |this, cx| {
-                    let _ = this.save_look(|l| l.model = m);
-                    cx.notify();
-                });
-            },
-        );
+        let model = div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap(px(12.))
+            .child(text(theme::UI).text_color(t.ink).child(tr("Slim arms")))
+            .child(
+                switch("skin-model-slim", look.model == Model::Slim, &t).on_click(
+                    move |_, _, cx| {
+                        let _ = weak.update(cx, |this, cx| {
+                            let _ = this.save_look(|l| {
+                                l.model = if l.model == Model::Slim {
+                                    Model::Classic
+                                } else {
+                                    Model::Slim
+                                };
+                            });
+                            cx.notify();
+                        });
+                    },
+                ),
+            );
         let pick = |id: &'static str, label: &'static str, cape: bool, cx: &mut Context<Self>| {
             button(id, label, Kind::Secondary, &t).on_click(cx.listener(
                 move |this, _: &ClickEvent, _, cx| {
@@ -191,54 +270,81 @@ impl Launcher {
                 },
             ))
         };
-        let mut skin_buttons =
-            div()
-                .flex()
-                .gap(px(6.))
-                .child(pick("skin-choose", "Choose a skin…", false, cx));
+        let mut skin_buttons = div().flex().flex_wrap().gap(px(6.)).child(pick(
+            "skin-choose",
+            tr("Choose a skin…"),
+            false,
+            cx,
+        ));
         if look.skin {
-            skin_buttons = skin_buttons.child(drop("skin-remove", "Default skin", false, cx));
+            skin_buttons = skin_buttons.child(drop("skin-remove", tr("Default skin"), false, cx));
         }
-        let mut cape_buttons =
-            div()
-                .flex()
-                .gap(px(6.))
-                .child(pick("cape-choose", "Choose a cape…", true, cx));
+        let ely_button = button("skin-ely-by", tr("Ely.by"), Kind::Secondary, &t).on_click(
+            cx.listener(|this, _: &ClickEvent, _, cx| {
+                this.fetch_ely_skin();
+                cx.notify();
+            }),
+        );
+        let ely_buttons = div().flex().flex_wrap().gap(px(6.)).child(ely_button);
+        let mut cape_buttons = div().flex().flex_wrap().gap(px(6.)).child(pick(
+            "cape-choose",
+            tr("Choose a cape…"),
+            true,
+            cx,
+        ));
         if look.cape {
-            cape_buttons = cape_buttons.child(drop("cape-remove", "No cape", true, cx));
+            cape_buttons = cape_buttons.child(drop("cape-remove", tr("No cape"), true, cx));
         }
         let note = self.skin.as_ref().and_then(|p| p.note.clone());
         Some(
             plate(&t)
                 .flex()
-                .gap(px(20.))
+                .flex_col()
+                .gap(px(12.))
                 .px(px(16.))
-                .py(px(14.))
-                .ml(px(40.))
-                .child(frame(16. * TEXEL, 32. * TEXEL, skin, "Default"))
-                .child(frame(10. * TEXEL, 16. * TEXEL, cape, "No cape"))
+                .py(px(12.))
+                .when(!t.glass, |d| d.ml(px(40.)))
                 .child(
                     div()
                         .flex()
-                        .flex_col()
-                        .flex_1()
-                        .min_w_0()
-                        .gap(px(12.))
-                        .child(caps(trf("{name}'s skin", &[("name", &name)])).text_color(t.muted))
-                        .child(skin_buttons)
-                        .child(model)
-                        .child(cape_buttons)
-                        .children(note.map(|n| match n {
-                            Ok(said) => text(theme::CAPTION).text_color(t.muted).child(said),
-                            Err(e) => text(theme::CAPTION).text_color(t.danger).child(e),
-                        }))
-                        .child(text(theme::CAPTION).text_color(t.muted).child(tr(
+                        .gap(px(16.))
+                        .child(frame(16. * TEXEL, 32. * TEXEL, skin, "Default"))
+                        .child(frame(10. * TEXEL, 16. * TEXEL, cape, "No cape"))
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .items_start()
+                                .flex_1()
+                                .min_w_0()
+                                .gap(px(10.))
+                                .child(
+                                    caps(trf("{name}'s skin", &[("name", &name)]))
+                                        .text_color(t.muted),
+                                )
+                                .child(skin_buttons)
+                                .child(ely_buttons)
+                                .child(model)
+                                .child(cape_buttons)
+                                .children(note.map(|n| match n {
+                                    Ok(said) => {
+                                        text(theme::CAPTION).text_color(t.muted).child(said)
+                                    }
+                                    Err(e) => text(theme::CAPTION).text_color(t.danger).child(e),
+                                })),
+                        ),
+                )
+                .child(
+                    text(theme::CAPTION)
+                        .text_color(t.muted)
+                        .line_height(px(16.))
+                        .child(tr(
                             "A 64×64 (or 64×32) skin PNG and a 64×32 cape PNG, kept by the \
-                             launcher and given to the game when this name plays. You see them \
-                             on yourself in single player and on servers that send no skin of \
-                             their own; other players see them only where the server shows \
-                             skins for names (SkinsRestorer: /skin).",
-                        ))),
+                     launcher and given to the game when this name plays. You see them \
+                     on yourself in single player and on servers that send no skin of \
+                     their own; other players see them only where the server shows \
+                     skins for names (SkinsRestorer: /skin).",
+                        )),
                 ),
         )
     }

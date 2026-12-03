@@ -2,7 +2,7 @@
 //! command goes through `backend`; this file only parses arguments and prints.
 use clap::{Parser, Subcommand};
 use horizon_launcher::account::{self, Accounts};
-use horizon_launcher::backend::{self, Release};
+use horizon_launcher::backend;
 use horizon_launcher::build_import;
 use horizon_launcher::github_mods;
 use horizon_launcher::i18n::{tr, trf};
@@ -152,44 +152,6 @@ enum AccountCmd {
         /// Take the cape off
         #[arg(long)]
         no_cape: bool,
-    },
-}
-
-#[derive(Subcommand)]
-enum DataCmd {
-    /// What is allowed, the install ID and how many items wait (the default)
-    Status,
-    /// Turn kinds on: performance, crashes, bugs, benchmarks, or all
-    Allow {
-        #[arg(required = true)]
-        kinds: Vec<String>,
-    },
-    /// Turn kinds off: performance, crashes, bugs, benchmarks, or all
-    Deny {
-        #[arg(required = true)]
-        kinds: Vec<String>,
-    },
-    /// Print exactly what would be sent
-    Show,
-    /// Delete everything sent from here, and what waits, and take a new install ID
-    Delete,
-    /// Send what is waiting now
-    Send,
-    /// Send a bug report you write; it is printed first, as it would leave
-    Bug {
-        text: String,
-        /// Add the end of the game's log (scrubbed, without chat)
-        #[arg(long)]
-        log: bool,
-        /// Send without asking
-        #[arg(long)]
-        yes: bool,
-    },
-    /// Upload a benchmark report (docs/benchmark-report.md); it is printed first
-    Benchmark {
-        file: PathBuf,
-        #[arg(long)]
-        yes: bool,
     },
 }
 
@@ -703,14 +665,22 @@ impl SourceArg {
 enum Cmd {
     /// Write a shell completion script to stdout
     Completions { shell: clap_complete::Shell },
-    /// List Horizon releases, or the installed versions
+    /// List the current PavoHorizon client build, or the installed versions
     Versions {
         /// Only the versions installed here (no network)
-        #[arg(long)]
+        #[arg(long, conflicts_with = "imported")]
         installed: bool,
+        /// List signed Horizon game bases available for explicit installation into Imported
+        #[arg(long)]
+        imported: bool,
     },
-    /// Download and install a release (a tag such as v2026.10.13, or "latest")
-    Install { tag: String },
+    /// Install the current PavoHorizon client build, or a game base with --imported
+    Install {
+        tag: String,
+        /// Install a signed Horizon game base into the separate Imported catalog
+        #[arg(long)]
+        imported: bool,
+    },
     /// Remove an installed version
     Remove { tag: String },
     /// Install a game program you have, such as a horizon-client built on your fork's Actions,
@@ -835,9 +805,7 @@ enum Cmd {
         #[arg(long, value_parser = ["performance", "dev", "release"])]
         profile: Option<String>,
     },
-    /// Show a release's patch notes (default: the newest)
-    Notes { tag: Option<String> },
-    /// Show the Discord, sponsor and website links
+    /// Show the Discord and website links
     Links,
     /// Microsoft accounts: list them (the default), sign in, sign out, or pick the one that plays
     Account {
@@ -905,12 +873,6 @@ enum Cmd {
         /// Remove the entry and the icon, and stop adding them back
         #[arg(long)]
         remove: bool,
-    },
-    /// Opt-in data collection (docs/telemetry.md): what is allowed, what would be sent, and
-    /// deleting it; all off until you allow a kind
-    Data {
-        #[command(subcommand)]
-        action: Option<DataCmd>,
     },
     /// Instances: separate game folders, each with its own worlds, options and packs
     Instance {
@@ -981,7 +943,7 @@ enum Cmd {
         test: bool,
     },
     /// Show or set No AI: on hides and turns off every AI feature (the companion, agent control,
-    /// horizon-ctl and both MCP servers); off, the default, makes them available
+    /// horizon-ctl and both MCP servers); off is an explicit opt-in that makes them available
     NoAi {
         /// Omit to show the current state
         #[arg(value_parser = ["on", "off"])]
@@ -1229,13 +1191,6 @@ fn attached(cmd: Command) -> Result<(), String> {
     }
 }
 
-fn release_json(r: &Release) -> serde_json::Value {
-    serde_json::json!({
-        "tag": r.tag, "name": r.name, "date": r.date, "prerelease": r.prerelease,
-        "available_here": r.asset.is_some(), "installed": backend::installed().contains(&r.tag),
-    })
-}
-
 fn execute(command: Cmd, as_json: bool) -> Result<(), String> {
     if matches!(command, Cmd::Versions { .. } | Cmd::Update { .. }) {
         for (tag, from) in backend::reuse_prepared_everywhere() {
@@ -1253,7 +1208,9 @@ fn execute(command: Cmd, as_json: bool) -> Result<(), String> {
                 &mut std::io::stdout(),
             );
         }
-        Cmd::Versions { installed: true } => {
+        Cmd::Versions {
+            installed: true, ..
+        } => {
             let installed = backend::installed();
             let selected = backend::resolve_version(None).ok();
             if as_json {
@@ -1277,36 +1234,114 @@ fn execute(command: Cmd, as_json: bool) -> Result<(), String> {
                 println!("{mark} {tag}  {state}");
             }
         }
-        Cmd::Versions { installed: false } => {
+        Cmd::Versions {
+            installed: false,
+            imported: true,
+        } => {
             let releases = backend::releases()?;
-            if as_json {
-                json(releases.iter().map(release_json).collect());
-                return Ok(());
-            }
             let installed = backend::installed();
-            for r in &releases {
-                let state = match (installed.contains(&r.tag), r.asset.is_some()) {
-                    (true, _) => "installed",
-                    (false, true) => "",
-                    (false, false) => "no build for this platform",
-                };
-                println!("{:<15} {}  {}", r.tag, r.date, state);
+            if as_json {
+                json(serde_json::json!({
+                    "catalog": "imported",
+                    "versions": releases.iter().map(|release| serde_json::json!({
+                        "tag": release.tag,
+                        "name": release.name,
+                        "date": release.date,
+                        "available_here": release.asset.is_some(),
+                        "installed": installed.contains(&release.tag),
+                    })).collect::<Vec<_>>(),
+                }));
+            } else {
+                for release in &releases {
+                    let state = match (installed.contains(&release.tag), release.asset.is_some()) {
+                        (true, _) => "installed",
+                        (false, true) => "",
+                        (false, false) => "no build for this platform",
+                    };
+                    println!("{:<28} {}  {}", release.tag, release.date, state);
+                }
             }
         }
-        Cmd::Install { tag } => {
-            let label = format!("Installing {tag}");
-            let tag = backend::install_tag(&tag, false, progress(label))?;
+        Cmd::Versions {
+            installed: false,
+            imported: false,
+        } => {
+            // The private signed Horizon game base is a dependency of PavoHorizon, not a
+            // player-facing version choice. The default CLI catalog mirrors the GUI's Pavo-only
+            // client panel. Nightlies and other game distributions require --imported.
+            let release = build_import::latest_remote_release()?;
+            let installed = backend::installed();
+            let is_installed = installed.iter().any(|version| {
+                build_import::is_pavo(version)
+                    && build_import::pavo_release_tag(version).as_deref()
+                        == Some(release.tag.as_str())
+            });
+            let item = serde_json::json!({
+                "tag": release.tag,
+                "name": release.name,
+                "date": release.date,
+                "available_here": true,
+                "installed": is_installed,
+            });
             if as_json {
-                json(
-                    serde_json::json!({ "installed": tag, "prepared": backend::is_prepared(&tag) }),
-                );
-            } else if backend::is_prepared(&tag) {
-                println!(
-                    "Installed {tag}. It is prepared already, from another installed version."
-                );
+                json(serde_json::Value::Array(vec![item]));
             } else {
                 println!(
-                    "Installed {tag}. Prepare it next: horizon-launcher prepare --version {tag}"
+                    "{:<24} {}  {}",
+                    release.tag,
+                    release.date,
+                    if is_installed {
+                        "installed"
+                    } else {
+                        "PavoHorizon 1.0"
+                    }
+                );
+            }
+        }
+        Cmd::Install {
+            tag,
+            imported: true,
+        } => {
+            let installed =
+                backend::install_tag(&tag, false, progress(format!("Importing {tag}")))?;
+            if as_json {
+                json(serde_json::json!({
+                    "installed": installed,
+                    "catalog": "imported",
+                    "prepared": backend::is_prepared(&installed),
+                }));
+            } else {
+                println!("Installed {installed} in Imported.");
+            }
+        }
+        Cmd::Install {
+            tag,
+            imported: false,
+        } => {
+            let release = build_import::latest_remote_release()?;
+            if tag != "latest" && tag != release.tag {
+                return Err(format!(
+                    "{tag} is not a PavoHorizon client release. The default install command accepts only latest ({}) ; use versions --imported and install --imported for a Horizon game base.",
+                    release.tag
+                ));
+            }
+            let path = build_import::download_remote_release(
+                &release,
+                progress(format!("Downloading PavoHorizon 1.0 · {}", release.tag)),
+            )?;
+            let imported = build_import::import_pavo_remote(&path, None);
+            let _ = std::fs::remove_file(&path);
+            let installed = imported?;
+            if as_json {
+                json(serde_json::json!({
+                    "installed": installed,
+                    "pavo_release": release.tag,
+                    "prepared": backend::is_prepared(&installed),
+                }));
+            } else {
+                println!(
+                    "Installed PavoHorizon 1.0 ({}) as {installed}.",
+                    release.tag
                 );
             }
         }
@@ -1569,44 +1604,270 @@ fn execute(command: Cmd, as_json: bool) -> Result<(), String> {
             // The server inherits this terminal, so typed lines reach its console.
             attached(backend::server(&tag, &dir, accept_eula)?)?
         }
-        Cmd::Notes { tag } => {
-            let r = backend::release_notes(tag.as_deref())?;
-            if as_json {
-                json(
-                    serde_json::json!({ "tag": r.tag, "name": r.name, "date": r.date, "notes": r.body }),
-                );
-            } else {
-                let title = if r.name.is_empty() { &r.tag } else { &r.name };
-                println!(
-                    "{title}\n{}  {}\n\n{}",
-                    r.tag,
-                    r.date,
-                    backend::markdown_to_text(&r.body)
-                );
-            }
-        }
-        Cmd::Account { action } => account_command(action.unwrap_or(AccountCmd::List), as_json)?,
-        Cmd::Benchmark { repeats } => {
-            let path = crate::perf::benchmark(repeats.max(1))?;
-            if as_json {
-                json(serde_json::json!({ "report": path }));
-            } else {
-                println!("{}", path.display());
-            }
-        }
         Cmd::Links => {
             let links = backend::links();
             if as_json {
                 json(serde_json::to_value(&links).unwrap());
             } else {
-                for (name, url) in [
-                    ("Discord", &links.discord),
-                    ("Sponsor", &links.sponsor),
-                    ("Website", &links.website),
-                ] {
+                for (name, url) in [("Discord", &links.discord), ("Website", &links.website)] {
                     println!("{name:<8} {}", if url.is_empty() { "(none)" } else { url });
                 }
             }
+        }
+        Cmd::Account { action } => {
+            let mut accounts = Accounts::load();
+            match action.unwrap_or(AccountCmd::List) {
+                AccountCmd::List => {
+                    if as_json {
+                        json(serde_json::json!({
+                            "accounts": accounts.accounts.iter().map(|a| serde_json::json!({
+                                "name": a.name, "uuid": a.uuid,
+                                "selected": accounts.selected.as_ref() == Some(&a.uuid)
+                            })).collect::<Vec<_>>(),
+                            "offline": accounts.offline,
+                            "offline_selected": accounts.offline_selected
+                        }));
+                    } else if accounts.accounts.is_empty() {
+                        println!("No Microsoft accounts are saved.");
+                    } else {
+                        for a in &accounts.accounts {
+                            let selected = if accounts.selected.as_ref() == Some(&a.uuid) {
+                                "*"
+                            } else {
+                                " "
+                            };
+                            println!("{selected} {} ({})", a.name, a.uuid);
+                        }
+                    }
+                }
+                AccountCmd::Select { who } => {
+                    let uuid = accounts
+                        .find(&who)
+                        .map(|a| a.uuid.clone())
+                        .ok_or_else(|| format!("No signed-in account {who}."))?;
+                    accounts.play_as(account::store(), account::Player::Microsoft(uuid))?;
+                    accounts.save()?;
+                    println!(
+                        "Selected {}.",
+                        accounts
+                            .selected()
+                            .map(|a| a.name.as_str())
+                            .unwrap_or("account")
+                    );
+                }
+                AccountCmd::SignOut { who } => {
+                    let uuid = accounts
+                        .find(&who)
+                        .map(|a| a.uuid.clone())
+                        .ok_or_else(|| format!("No signed-in account {who}."))?;
+                    accounts.remove(account::store(), &uuid)?;
+                    accounts.save()?;
+                    println!("Signed out {who}.");
+                }
+                AccountCmd::Offline { name } => {
+                    let player = name
+                        .map(account::Player::Offline)
+                        .unwrap_or(account::Player::GameName);
+                    accounts.play_as(account::store(), player)?;
+                    accounts.save()?;
+                    println!("Offline player selected.");
+                }
+                AccountCmd::ForgetOffline { name } => {
+                    accounts.remove_offline(&name, &backend::data_dir().join("skins"))?;
+                    accounts.save()?;
+                    println!("Forgot offline player {name}.");
+                }
+                AccountCmd::SignIn { target } => {
+                    let sign_in = if let Some(who) = target {
+                        let existing = accounts
+                            .find(&who)
+                            .cloned()
+                            .ok_or_else(|| format!("No signed-in account {who} to renew."))?;
+                        account::SignIn::start_for(existing)
+                    } else {
+                        account::SignIn::start()
+                    };
+                    let mut shown_code = false;
+                    loop {
+                        match sign_in.state() {
+                            account::SignInState::Starting => {}
+                            account::SignInState::Code(code) if !shown_code => {
+                                println!(
+                                    "Open {} and enter {}",
+                                    code.verification_uri, code.user_code
+                                );
+                                shown_code = true;
+                            }
+                            account::SignInState::Working(_) | account::SignInState::Code(_) => {}
+                            account::SignInState::Done(Ok(a)) => {
+                                println!("Signed in as {}.", a.name);
+                                break;
+                            }
+                            account::SignInState::Done(Err(e)) => return Err(e),
+                        }
+                        std::thread::sleep(std::time::Duration::from_millis(150));
+                    }
+                }
+                AccountCmd::Refresh { who } => {
+                    let existing = accounts
+                        .find(&who)
+                        .cloned()
+                        .ok_or_else(|| format!("No signed-in account {who}."))?;
+                    let sign_in = account::SignIn::start_for(existing);
+                    let mut shown_code = false;
+                    loop {
+                        match sign_in.state() {
+                            account::SignInState::Code(code) if !shown_code => {
+                                println!(
+                                    "Open {} and enter {}",
+                                    code.verification_uri, code.user_code
+                                );
+                                shown_code = true;
+                            }
+                            account::SignInState::Done(Ok(a)) => {
+                                println!("Refreshed {}.", a.name);
+                                break;
+                            }
+                            account::SignInState::Done(Err(e)) => return Err(e),
+                            account::SignInState::Starting
+                            | account::SignInState::Working(_)
+                            | account::SignInState::Code(_) => {
+                                std::thread::sleep(std::time::Duration::from_millis(150));
+                            }
+                        }
+                    }
+                }
+                AccountCmd::Session { who } => {
+                    let uuid = accounts
+                        .find(&who)
+                        .map(|a| a.uuid.clone())
+                        .ok_or_else(|| format!("No signed-in account {who}."))?;
+                    let home = std::env::current_dir().map_err(|e| e.to_string())?;
+                    let session =
+                        account::session_for_game_as(&home, &account::Player::Microsoft(uuid))?;
+                    match session.file {
+                        Some(file) if as_json => json(serde_json::json!({"session_file": file})),
+                        Some(file) => println!("{}", file.display()),
+                        None => {
+                            let reason = session.offline.unwrap_or_else(|| {
+                                "The account could not authenticate this game session.".into()
+                            });
+                            if as_json {
+                                json(serde_json::json!({"authentication": reason}));
+                            } else {
+                                return Err(reason);
+                            }
+                        }
+                    }
+                }
+                AccountCmd::Skin {
+                    name,
+                    file,
+                    model,
+                    cape,
+                    no_skin,
+                    no_cape,
+                } => {
+                    if !account::valid_offline_name(&name) {
+                        return Err(
+                            "Offline player names must be 3 to 16 letters, digits or underscores."
+                                .into(),
+                        );
+                    }
+                    if no_skin && file.is_some() {
+                        return Err("Use either --no-skin or a skin file, not both.".into());
+                    }
+                    if no_cape && cape.is_some() {
+                        return Err("Use either --no-cape or a cape file, not both.".into());
+                    }
+                    let key = name.to_ascii_lowercase();
+                    let (skin_path, cape_path) =
+                        horizon_launcher::skins::files(&horizon_launcher::skins::dir(), &name);
+                    let mut look = accounts.looks.get(&key).cloned().unwrap_or_default();
+                    if let Some(model) = model.as_deref() {
+                        look.model = match model {
+                            "classic" => horizon_launcher::skins::Model::Classic,
+                            "slim" => horizon_launcher::skins::Model::Slim,
+                            _ => return Err("Skin model must be classic or slim.".into()),
+                        };
+                    }
+                    let remove_file = |path: &std::path::Path| -> Result<(), String> {
+                        match std::fs::remove_file(path) {
+                            Ok(()) => Ok(()),
+                            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+                            Err(e) => Err(e.to_string()),
+                        }
+                    };
+                    if no_skin {
+                        remove_file(&skin_path)?;
+                        look.skin = false;
+                    }
+                    if let Some(file) = file {
+                        let bytes = std::fs::read(&file).map_err(|e| e.to_string())?;
+                        horizon_launcher::skins::read_skin(&bytes)?;
+                        std::fs::create_dir_all(horizon_launcher::skins::dir())
+                            .map_err(|e| e.to_string())?;
+                        std::fs::copy(&file, &skin_path).map_err(|e| e.to_string())?;
+                        look.skin = true;
+                    }
+                    if no_cape {
+                        remove_file(&cape_path)?;
+                        look.cape = false;
+                    }
+                    if let Some(file) = cape {
+                        let bytes = std::fs::read(&file).map_err(|e| e.to_string())?;
+                        horizon_launcher::skins::read_cape(&bytes)?;
+                        std::fs::create_dir_all(horizon_launcher::skins::dir())
+                            .map_err(|e| e.to_string())?;
+                        std::fs::copy(&file, &cape_path).map_err(|e| e.to_string())?;
+                        look.cape = true;
+                    }
+                    accounts.looks.insert(key, look.clone());
+                    accounts.save()?;
+                    if as_json {
+                        json(
+                            serde_json::json!({"name": name, "model": look.model.name(), "skin": look.skin, "cape": look.cape}),
+                        );
+                    } else {
+                        println!(
+                            "{name}: model {}, skin {}, cape {}.",
+                            look.model.name(),
+                            if look.skin { "set" } else { "default" },
+                            if look.cape { "set" } else { "none" }
+                        );
+                    }
+                }
+            }
+        }
+        Cmd::Benchmark { repeats } => {
+            if repeats == 0 || repeats > 50 {
+                return Err("benchmark --repeats must be between 1 and 50.".into());
+            }
+            let dir = backend::data_dir().join("benchmarks");
+            std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+            for index in 0..repeats {
+                let out = dir.join(format!(
+                    "launcher-cli-{}-{index}.json",
+                    std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .unwrap_or_default()
+                        .as_secs()
+                ));
+                let status = Command::new(std::env::current_exe().map_err(|e| e.to_string())?)
+                    .env("HORIZON_LAUNCHER_BENCH", &out)
+                    .status()
+                    .map_err(|e| e.to_string())?;
+                if !status.success() || !out.is_file() {
+                    return Err(format!(
+                        "Benchmark run {} did not produce a report.",
+                        index + 1
+                    ));
+                }
+            }
+            println!(
+                "Saved {repeats} local benchmark reports in {}.",
+                dir.display()
+            );
         }
         Cmd::NoAi { state } => {
             if let Some(state) = state {
@@ -1741,7 +2002,6 @@ fn execute(command: Cmd, as_json: bool) -> Result<(), String> {
             }
         }
         Cmd::Update { check } => update(check, as_json)?,
-        Cmd::Data { action } => data(action.unwrap_or(DataCmd::Status), as_json)?,
         Cmd::DesktopEntry { remove } => {
             let mut settings = backend::Settings::load();
             settings.desktop_entry = Some(!remove);
@@ -2121,81 +2381,6 @@ fn account_command(action: AccountCmd, as_json: bool) -> Result<(), String> {
             accounts.remove_offline(&name, &horizon_launcher::skins::dir())?;
             accounts.save()?;
             println!("Forgot the offline name {name}.");
-        }
-    }
-    Ok(())
-}
-
-/// `data`: the same consent as Settings → Data collection.
-fn data(action: DataCmd, as_json: bool) -> Result<(), String> {
-    use horizon_launcher::telemetry;
-    let review = |item: &horizon_telemetry::Item, yes: bool| -> Result<bool, String> {
-        println!(
-            "{}",
-            serde_json::to_string_pretty(item).map_err(|e| e.to_string())?
-        );
-        if yes {
-            return Ok(true);
-        }
-        if !std::io::stdin().is_terminal() {
-            return Err("Add --yes to send it without asking.".into());
-        }
-        eprint!("Send this? [y/N] ");
-        let mut line = String::new();
-        std::io::stdin()
-            .read_line(&mut line)
-            .map_err(|e| e.to_string())?;
-        Ok(line.trim().eq_ignore_ascii_case("y"))
-    };
-    match action {
-        DataCmd::Status => {
-            let status = telemetry::status_json();
-            if as_json {
-                json(status);
-                return Ok(());
-            }
-            let consent = telemetry::consent();
-            if consent.needs_asking() {
-                println!("Not answered yet: nothing is collected.");
-            }
-            for (kind, name, _) in telemetry::SWITCHES {
-                let on = consent.allows(kind);
-                println!("{name}: {}", if on { "on" } else { "off" });
-            }
-            println!("Waiting to be sent: {}", status["waiting"]);
-            match horizon_telemetry::endpoint() {
-                Some(url) => println!("Server: {url}"),
-                None => println!("Server: turned off (HORIZON_TELEMETRY_URL=off), nothing is sent"),
-            }
-        }
-        DataCmd::Allow { kinds } => {
-            telemetry::set(&telemetry::parse_kinds(&kinds)?, true)?;
-            return data(DataCmd::Status, as_json);
-        }
-        DataCmd::Deny { kinds } => {
-            telemetry::set(&telemetry::parse_kinds(&kinds)?, false)?;
-            return data(DataCmd::Status, as_json);
-        }
-        DataCmd::Show => {
-            let (what, text) = telemetry::preview();
-            eprintln!("{what}");
-            println!("{text}");
-        }
-        DataCmd::Delete => println!("{}", telemetry::delete_my_data()?),
-        DataCmd::Send => println!("{:?}", telemetry::send()),
-        DataCmd::Bug { text, log, yes } => {
-            telemetry::ensure_allowed(horizon_telemetry::Kind::Bug)?;
-            let item = telemetry::bug_report(&text, log)?;
-            if review(&item, yes)? {
-                println!("{}", telemetry::submit(&item)?);
-            }
-        }
-        DataCmd::Benchmark { file, yes } => {
-            telemetry::ensure_allowed(horizon_telemetry::Kind::Benchmark)?;
-            let item = telemetry::benchmark_report(&file)?;
-            if review(&item, yes)? {
-                println!("{}", telemetry::submit(&item)?);
-            }
         }
     }
     Ok(())

@@ -1,8 +1,7 @@
 //! Crash reports, laid out like vanilla's CrashReport.getFriendlyReport: a comment, the time,
 //! a description, the error with its stack, then the details of the game and the machine.
-//! Written to `crash-reports/crash-<yyyy-MM-dd_HH.mm.ss>-client.txt` in the game folder when
-//! the main thread panics or `main` gets an error back. It leaves the machine only scrubbed, and
-//! only if the player allows crash reports (`telemetry`).
+//! Written locally to `crash-reports/crash-<yyyy-MM-dd_HH.mm.ss>-client.txt` in the game folder when
+//! the main thread panics or `main` gets an error back. It never leaves the machine.
 use std::cell::{Cell, RefCell};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -238,6 +237,78 @@ fn command_output(program: &str, args: &[&str]) -> Option<String> {
     (out.status.success() && !text.is_empty()).then_some(text)
 }
 
+/// Windows build and update revision, read locally for the crash report.
+fn windows_version() -> Option<String> {
+    const KEY: &str = r"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion";
+    let build = command_output("reg", &["query", KEY, "/v", "CurrentBuild"])?;
+    let ubr = command_output("reg", &["query", KEY, "/v", "UBR"]);
+    let build = number(last_column(&build)?)?;
+    let release = if build >= 22_000 { "11" } else { "10" };
+    Some(
+        match ubr.as_deref().and_then(last_column).and_then(number) {
+            Some(ubr) => format!("Windows {release} ({build}.{ubr})"),
+            None => format!("Windows {release} ({build})"),
+        },
+    )
+}
+
+fn last_column(reply: &str) -> Option<&str> {
+    reply.split_whitespace().last()
+}
+
+fn number(text: &str) -> Option<u32> {
+    match text.strip_prefix("0x") {
+        Some(hex) => u32::from_str_radix(hex, 16).ok(),
+        None => text.parse().ok(),
+    }
+}
+
+/// CPU name from local system information, without any telemetry dependency.
+fn linux_cpu_name(cpuinfo: &str) -> Option<String> {
+    let field = |key: &str| {
+        cpuinfo.lines().find_map(|line| {
+            let (name, value) = line.split_once(':')?;
+            (name.trim() == key && !value.trim().is_empty()).then(|| value.trim().to_owned())
+        })
+    };
+    field("model name")
+        .or_else(|| field("Hardware"))
+        .or_else(|| field("Model"))
+        .or_else(|| {
+            let implementer = field("CPU implementer")?;
+            let part = field("CPU part")?;
+            Some(format!("ARM {implementer} CPU part {part}"))
+        })
+}
+
+/// Windows' processor brand string from the registry, with the environment as a fallback.
+fn windows_cpu() -> Option<String> {
+    let query = command_output(
+        "reg",
+        &[
+            "query",
+            r"HKLM\HARDWARE\DESCRIPTION\System\CentralProcessor\0",
+            "/v",
+            "ProcessorNameString",
+        ],
+    );
+    query
+        .as_deref()
+        .and_then(|query| {
+            query.lines().find_map(|line| {
+                let (key, value) = line.split_once("REG_SZ")?;
+                (key.trim().ends_with("ProcessorNameString") && !value.trim().is_empty())
+                    .then(|| value.trim().to_owned())
+            })
+        })
+        .or_else(|| {
+            std::env::var("PROCESSOR_IDENTIFIER")
+                .ok()
+                .map(|value| value.trim().to_owned())
+                .filter(|value| !value.is_empty())
+        })
+}
+
 fn read(path: &str) -> Option<String> {
     std::fs::read_to_string(path).ok()
 }
@@ -259,7 +330,7 @@ fn operating_system() -> String {
     } else if cfg!(target_os = "macos") {
         command_output("sw_vers", &["-productVersion"]).map(|v| format!("macOS {v}"))
     } else if cfg!(windows) {
-        horizon_telemetry::system::windows_version()
+        windows_version()
     } else {
         None
     };
@@ -274,11 +345,11 @@ fn operating_system() -> String {
 pub fn cpu() -> String {
     let threads = std::thread::available_parallelism().map_or(0, |n| n.get());
     let name = if cfg!(target_os = "linux") {
-        read("/proc/cpuinfo").and_then(|t| horizon_telemetry::system::linux_cpu_name(&t))
+        read("/proc/cpuinfo").and_then(|t| linux_cpu_name(&t))
     } else if cfg!(target_os = "macos") {
         command_output("sysctl", &["-n", "machdep.cpu.brand_string"])
     } else if cfg!(windows) {
-        horizon_telemetry::system::windows_cpu()
+        windows_cpu()
     } else {
         std::env::var("PROCESSOR_IDENTIFIER").ok()
     };
@@ -397,7 +468,6 @@ fn deliver(home: &Path, report: Report) -> Option<PathBuf> {
         ),
     );
     crate::logging::flush();
-    crate::telemetry::keep_crash(home, &report);
     // A player of a shared game folder (`--player-dir`) finds the report beside its own log.
     match report.save(crate::logging::player_dir_override().unwrap_or(home)) {
         Ok(path) => {

@@ -1,0 +1,137 @@
+name: Publish signed PavoHorizon client
+
+on:
+  push:
+    tags:
+      - 'client@*'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install stable Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Check formatting
+        run: cargo fmt --all --check
+
+      - name: Test the release-signing crate
+        run: cargo test --locked -p horizon-release-sign
+
+      - name: Build the Windows x64 client
+        env:
+          RUSTFLAGS: -C target-feature=+crt-static
+        run: cargo build --release --locked -p horizon-client --bin horizon-client
+
+      - name: Package and inspect the Windows x64 client
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          $client = Resolve-Path "target/release/horizon-client.exe"
+          Compress-Archive -LiteralPath $client.Path -DestinationPath "dist/PavoHorizon-client-windows-x64.zip" -CompressionLevel Optimal -Force
+          $inspection = Join-Path $env:RUNNER_TEMP "pavohorizon-client-release-check"
+          Remove-Item $inspection -Recurse -Force -ErrorAction SilentlyContinue
+          Expand-Archive -LiteralPath "dist/PavoHorizon-client-windows-x64.zip" -DestinationPath $inspection -Force
+          $exe = Join-Path $inspection "horizon-client.exe"
+          if (-not (Test-Path $exe) -or (Get-Item $exe).Length -le 0) { throw "Client archive is missing horizon-client.exe" }
+          $stream = [System.IO.File]::OpenRead($exe)
+          try {
+            $reader = [System.IO.BinaryReader]::new($stream)
+            $stream.Position = 0x3c
+            $peOffset = $reader.ReadInt32()
+            $stream.Position = $peOffset + 4
+            $machine = $reader.ReadUInt16()
+            if ($machine -ne 0x8664) { throw ("Expected Windows x64 PE (0x8664), found 0x{0:X4}" -f $machine) }
+          } finally {
+            $stream.Dispose()
+          }
+
+      - name: Sign and verify the tag-bound client archive
+        shell: bash
+        env:
+          PAVOHORIZON_CLIENT_SIGNING_KEY: ${{ secrets.PAVOHORIZON_CLIENT_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$GITHUB_REF_NAME" =~ ^client@[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Client releases must use client@MAJOR.MINOR.PATCH[-prerelease] tags."
+            exit 1
+          fi
+          if [[ -z "$PAVOHORIZON_CLIENT_SIGNING_KEY" ]]; then
+            echo "::error::PAVOHORIZON_CLIENT_SIGNING_KEY is not configured."
+            exit 1
+          fi
+
+          public_key_file="crates/horizon-release-sign/pavohorizon-client-keys.txt"
+          trusted_public_key="$(grep -E '^[A-Za-z0-9+/=]{40,}$' "$public_key_file" | head -n1 | tr -d '\r\n')"
+          key_der="$(mktemp)"
+          derived_der="$(mktemp)"
+          pinned_der="$(mktemp)"
+          pinned_pem="$(mktemp)"
+          message="$(mktemp)"
+          signature="$(mktemp)"
+          trap 'rm -f "$key_der" "$derived_der" "$pinned_der" "$pinned_pem" "$message" "$signature"' EXIT
+
+          printf '%s' "$PAVOHORIZON_CLIENT_SIGNING_KEY" | base64 --decode > "$key_der"
+          openssl pkey -inform DER -in "$key_der" -pubout -outform DER > "$derived_der"
+          derived_public_key="$(tail -c 32 "$derived_der" | base64 | tr -d '\r\n')"
+          if [[ "$derived_public_key" != "$trusted_public_key" ]]; then
+            echo "::error::PAVOHORIZON_CLIENT_SIGNING_KEY does not match the committed client public key."
+            exit 1
+          fi
+
+          RELEASE_SIGNING_KEY="$PAVOHORIZON_CLIENT_SIGNING_KEY" bash tools/ci/sign_release.sh "$GITHUB_REF_NAME" dist/PavoHorizon-client-windows-x64.zip
+          (cd dist && sha256sum --check SHA256SUMS)
+          printf '\x30\x2a\x30\x05\x06\x03\x2b\x65\x70\x03\x21\x00' > "$pinned_der"
+          printf '%s' "$trusted_public_key" | base64 --decode >> "$pinned_der"
+          openssl pkey -inform DER -pubin -in "$pinned_der" -out "$pinned_pem"
+          printf 'horizon release %s\n' "$GITHUB_REF_NAME" > "$message"
+          cat dist/SHA256SUMS >> "$message"
+          sed -n '1p' dist/SHA256SUMS.sig | base64 --decode > "$signature"
+          openssl pkeyutl -verify -rawin -pubin -inkey "$pinned_pem" -in "$message" -sigfile "$signature"
+
+      - name: Upload signed client release files
+        uses: actions/upload-artifact@v4
+        with:
+          name: PavoHorizon-client-release
+          path: |
+            dist/PavoHorizon-client-windows-x64.zip
+            dist/SHA256SUMS
+            dist/SHA256SUMS.sig
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download signed client release files
+        uses: actions/download-artifact@v4
+        with:
+          name: PavoHorizon-client-release
+          path: dist
+
+      - name: Publish the signed PavoHorizon client release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: PavoHorizon Client ${{ github.ref_name }}
+          body: |
+            Signed Windows x64 PavoHorizon client release.
+
+            The launcher verifies SHA256SUMS.sig using the dedicated PavoHorizon client signing key before offering this update.
+          files: |
+            dist/PavoHorizon-client-windows-x64.zip
+            dist/SHA256SUMS
+            dist/SHA256SUMS.sig
+          fail_on_unmatched_files: true
+          draft: false
+          prerelease: false
+          make_latest: false
