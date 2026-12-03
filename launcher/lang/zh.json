@@ -1177,5 +1177,11 @@
   "Found by itself in your launcher's folder. Or pick the {version}.jar file.": "已在你的启动器文件夹中自动找到。或者选择 {version}.jar 文件。",
   "Minecraft jar": "Minecraft jar",
   "This build of the launcher has no Microsoft sign-in (HORIZON_MSA_CLIENT_ID).": "此版本的启动器没有 Microsoft 登录(HORIZON_MSA_CLIENT_ID)。",
-  "Offline launcher {version}": "离线启动器 {version}"
+  "Offline launcher {version}": "离线启动器 {version}",
+  "Checking and setting up PavoHorizon…": "正在检查并设置 PavoHorizon…",
+  "Install and update official PavoHorizon packages. Imported builds remain separate.": "安装和更新官方 PavoHorizon 软件包。导入的构建版本保持独立。",
+  "Install or import a compatible game build first: an imported client needs its game files.": "请先安装或导入兼容的游戏构建版本：导入的客户端需要对应的游戏文件。",
+  "Installing the official PavoHorizon client…": "正在安装官方 PavoHorizon 客户端…",
+  "Manually imported builds and external game versions appear here. Select one to use it, or remove it here.": "手动导入的构建版本和外部游戏版本会显示在这里。选择一个版本使用，或在此移除。",
+  "Preparing Minecraft resources…": "正在准备 Minecraft 资源…"
 }
