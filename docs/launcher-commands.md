@@ -16,21 +16,23 @@ MCP: none: the player's switch.
 
 ## `horizon-launcher versions`
 
-List the current PavoHorizon client build, or the installed versions.
+List the current PavoHorizon client build, the explicit Imported game-base catalog, or installed versions.
 
     horizon-launcher versions
 
 - `--installed`: Only the versions installed here (no network)
+- `--imported`: List signed Horizon game bases, including Nightlies, for explicit installation into Imported
 
 MCP: `versions`.
 
 ## `horizon-launcher install`
 
-Install the current PavoHorizon client build ("latest" or its exact build tag).
+Install the current PavoHorizon client build ("latest" or its exact build tag); `--imported` installs a signed game base into Imported.
 
     horizon-launcher install <TAG>
 
 - `TAG`
+- `--imported`: Install this signed game release or Nightly into the separate Imported catalog
 
 MCP: `install`.
 
