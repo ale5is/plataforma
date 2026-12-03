@@ -8,5 +8,5 @@ description = "Local benchmark report format shared by the game and launcher"
 [dependencies]
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-# The hardware probes shared with telemetry (cores, clocks, drive, VRAM, power, form).
-horizon-telemetry = { path = "../horizon-system-info", default-features = false }
+# Local machine details for reports written on this computer.
+horizon-system-info = { path = "../horizon-system-info" }
