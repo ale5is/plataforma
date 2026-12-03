@@ -139,40 +139,47 @@ jobs:
           if ((Get-Item ..\dist\PavoHorizon-windows-x64.zip).Length -le 0) { throw "Launcher update ZIP is empty" }
 
       - name: Sign PavoHorizon launcher update archive when its dedicated key is configured
+        id: sign-update
         shell: bash
         env:
-          RELEASE_SIGNING_KEY: ${{ secrets.PAVOHORIZON_LAUNCHER_SIGNING_KEY }}
+          RELEASE_SIGNING_KEY: \${{ secrets.PAVOHORIZON_LAUNCHER_SIGNING_KEY }}
         run: |
           set -euo pipefail
           version="$(grep -m1 '^version' Cargo.toml | cut -d '"' -f2)"
           test -n "$version"
           public_key_file="../crates/horizon-release-sign/pavohorizon-launcher-keys.txt"
-          has_public_key=0
-          if grep -Eq '^[A-Za-z0-9+/=]{40,}$' "$public_key_file"; then has_public_key=1; fi
-          if [[ "$has_public_key" == "1" && -z "$RELEASE_SIGNING_KEY" ]]; then
-            echo "::error::PavoHorizon launcher public key exists, but PAVOHORIZON_LAUNCHER_SIGNING_KEY is missing."
-            exit 1
-          fi
-          if [[ "$has_public_key" == "0" && -n "$RELEASE_SIGNING_KEY" ]]; then
-            echo "::error::Signing secret exists, but the dedicated PavoHorizon launcher public key is missing."
-            exit 1
-          fi
-          if [[ "$has_public_key" == "1" ]]; then
-            key_der="$(mktemp)"
-            trap 'rm -f "$key_der"' EXIT
-            printf '%s' "$RELEASE_SIGNING_KEY" | base64 --decode > "$key_der"
-            derived_public_key="$(openssl pkey -inform DER -in "$key_der" -pubout -outform DER | tail -c 32 | base64 | tr -d '\r\n')"
-            trusted_public_key="$(grep -E '^[A-Za-z0-9+/=]{40,}$' "$public_key_file" | head -n1 | tr -d '\r\n')"
-            if [[ "$derived_public_key" != "$trusted_public_key" ]]; then
-              echo "::error::PAVOHORIZON_LAUNCHER_SIGNING_KEY does not match the pinned PavoHorizon launcher public key."
-              exit 1
+          trusted_public_key="$(grep -E '^[A-Za-z0-9+/=]{40,}$' "$public_key_file" | head -n1 | tr -d '\r\n' || true)"
+          key_der="$(mktemp)"
+          pub_der="$(mktemp)"
+          pub_pem="$(mktemp)"
+          message="$(mktemp)"
+          signature="$(mktemp)"
+          trap 'rm -f "$key_der" "$pub_der" "$pub_pem" "$message" "$signature"' EXIT
+          signing_ready=0
+
+          if [[ -n "$trusted_public_key" && -n "$RELEASE_SIGNING_KEY" ]] &&
+             printf '%s' "$RELEASE_SIGNING_KEY" | base64 --decode > "$key_der" 2>/dev/null &&
+             openssl pkey -inform DER -in "$key_der" -pubout -outform DER > "$pub_der" 2>/dev/null; then
+            derived_public_key="$(tail -c 32 "$pub_der" | base64 | tr -d '\r\n')"
+            if [[ "$derived_public_key" == "$trusted_public_key" ]]; then
+              bash ../tools/ci/sign_release.sh "launcher@$version" ../dist/PavoHorizon-windows-x64.zip
+              test -s ../dist/SHA256SUMS.sig
+              printf '302a300506032b6570032100' | xxd -r -p > "$pub_der"
+              printf '%s' "$trusted_public_key" | base64 --decode >> "$pub_der"
+              openssl pkey -inform DER -pubin -in "$pub_der" -out "$pub_pem"
+              printf 'horizon release launcher@%s\n' "$version" > "$message"
+              cat ../dist/SHA256SUMS >> "$message"
+              sed -n '1p' ../dist/SHA256SUMS.sig | base64 --decode > "$signature"
+              openssl pkeyutl -verify -rawin -pubin -inkey "$pub_pem" -in "$message" -sigfile "$signature"
+              signing_ready=1
+            else
+              echo "::warning::Signing secret does not match the pinned launcher public key; installer and standalone executable will still be produced, but the update archive will not be uploaded."
             fi
-            bash ../tools/ci/sign_release.sh "launcher@$version" ../dist/PavoHorizon-windows-x64.zip
-            test -s ../dist/SHA256SUMS.sig
           else
-            (cd ../dist && sha256sum -- PavoHorizon-windows-x64.zip > SHA256SUMS)
-            echo "No dedicated PavoHorizon launcher key configured; self-update remains disabled."
+            echo "::warning::No valid matching launcher signing key is configured; installer and standalone executable will still be produced, but the update archive will not be uploaded."
           fi
+
+          echo "update_signed=$([[ "$signing_ready" == "1" ]] && echo true || echo false)" >> "$GITHUB_OUTPUT"
 
       - name: Upload Windows installer
         uses: actions/upload-artifact@v4
@@ -188,17 +195,19 @@ jobs:
           path: dist/PavoHorizon.exe
           if-no-files-found: error
 
-      - name: Upload launcher update archive
+      - name: Upload signed launcher update archive
+        if: steps.sign-update.outputs.update_signed == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: PavoHorizon-windows-x64
           path: |
             dist/PavoHorizon-windows-x64.zip
             dist/SHA256SUMS
+            dist/SHA256SUMS.sig
           if-no-files-found: error
 
       - name: Upload signed launcher manifest when configured
-        if: hashFiles('dist/SHA256SUMS.sig') != ''
+        if: steps.sign-update.outputs.update_signed == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: PavoHorizon-launcher-signature
@@ -207,7 +216,7 @@ jobs:
 
   publish-prerelease:
     needs: build-windows
-    if: ${{ needs.build-windows.result == 'success' && github.event_name == 'workflow_dispatch' && inputs.publish_prerelease == true && github.ref == 'refs/heads/fix/launcher-responsive-hud-pavohorizon' }}
+    if: ${{ needs.build-windows.result == 'success' && needs.build-windows.outputs.update_signed == 'true' && github.event_name == 'workflow_dispatch' && inputs.publish_prerelease == true && github.ref == 'refs/heads/fix/launcher-responsive-hud-pavohorizon' }}
     runs-on: windows-latest
     permissions:
       contents: write
