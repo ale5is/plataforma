@@ -39,7 +39,6 @@ pub struct Display {
     pub scale: f32,
 }
 
-
 /// What `program args` prints, trimmed, when it succeeds and prints something. On Windows the
 /// program opens no console window: a GUI launcher or a game started without one would flash a
 /// terminal for every probe.
