@@ -267,8 +267,6 @@ struct Launcher {
     import_error: Option<String>,
     /// Latest remote PavoHorizon client release and its install pipeline.
     pavo_release: Load<build_import::RemoteRelease>,
-    pavo_after_install: Option<std::path::PathBuf>,
-    pavo_after_prepare: Option<(std::path::PathBuf, String)>,
     /// Native mods (`native_mods`, on the Mods page): the build's step while it runs, why it
     /// failed, and the warning before a build while it is open, with the mods it names.
     native_step: Option<String>,
@@ -588,8 +586,6 @@ impl Launcher {
             pavo_download_progress: None,
             import_error: None,
             pavo_release: Load::Loading,
-            pavo_after_install: None,
-            pavo_after_prepare: None,
             native_step: None,
             native_started: None,
             native_done: None,
@@ -1036,13 +1032,6 @@ impl Launcher {
         });
     }
 
-    fn fetch_releases(&mut self) {
-        self.releases = Load::Loading;
-        let tx = self.tx.clone();
-        std::thread::spawn(move || {
-            let _ = tx.send(Msg::Releases(backend::releases()));
-        });
-    }
 
     fn fetch_startup_releases(&mut self) {
         self.fetch_pavo_release();
@@ -1289,10 +1278,6 @@ impl Launcher {
                     self.installing = None;
                     self.bar = (0., 0.);
                     self.installed = backend::installed();
-                    let pavo_after_install = self.pavo_after_install.take();
-                    let install_succeeded = result.is_ok();
-                    let install_failure = result.as_ref().err().cloned();
-                    let installed_tag = tag.clone();
                     let as_update = self.update_install.take().filter(|(t, _)| *t == tag);
                     let for_instance = self.instance_install.take_if(|t| *t == tag).is_some();
                     if let (Ok(()), Some(started)) = (&result, self.install_started.take()) {
@@ -1328,18 +1313,6 @@ impl Launcher {
                     if let Some(next) = self.install_next.take() {
                         self.install_for_instance(next);
                     }
-                    if let Some(path) = pavo_after_install {
-                        if install_succeeded {
-                            self.pavo_after_prepare = Some((path, installed_tag.clone()));
-                            self.prepare(backend::MinecraftFrom::Mojang);
-                        } else {
-                            self.pavo_fail(
-                                Some(path),
-                                install_failure
-                                    .unwrap_or_else(|| "The base game installation failed.".into()),
-                            );
-                        }
-                    }
                 }
                 Msg::Removed(tag, result) => {
                     self.removing.retain(|t| *t != tag);
@@ -1357,8 +1330,6 @@ impl Launcher {
                 Msg::DiskUse(disk) => self.disk = disk,
                 Msg::Imported(result) => {
                     self.importing_build = false;
-                    self.pavo_after_install = None;
-                    self.pavo_after_prepare = None;
                     self.installed = backend::installed();
                     match result {
                         // `build_import::import` saved the selection; this keeps the window's copy.
@@ -1464,8 +1435,6 @@ impl Launcher {
                     match job {
                         Job::Prepare => {
                             self.preparing = false;
-                            let prepare_succeeded = error.is_none();
-                            let pavo_after_prepare = self.pavo_after_prepare.take();
                             // Play pressed before the version was prepared plays now.
                             if let Some(tag) = self.play_when_prepared.take() {
                                 if error.is_none() && backend::is_prepared(&tag) {
@@ -1487,16 +1456,6 @@ impl Launcher {
                                     .filter(|_| e.starts_with("Exited with"));
                                 tail.map_or(e.clone(), |t| format!("{e}: {t}"))
                             });
-                            if let Some((path, base)) = pavo_after_prepare {
-                                if prepare_succeeded && backend::is_prepared(&base) {
-                                    self.start_pavo_import(path, base, cx);
-                                } else {
-                                    let error = self.prepare_error.clone().unwrap_or_else(|| {
-                                        "The base game resources could not be prepared.".into()
-                                    });
-                                    self.pavo_fail(Some(path), error);
-                                }
-                            }
                         }
                         Job::Client => {
                             self.client = None;
@@ -1654,17 +1613,13 @@ impl Launcher {
     }
 
     fn install(&mut self, release: &Release) {
-        self.install_with(release, false);
+        self.install_with(release);
     }
 
     /// The original Horizon first-run flow installs its signed game base before preparing it.
     /// PavoHorizon does the same only when its own client is first installed, then replaces the
     /// game's executable with the downloaded PavoHorizon client in an independent version folder.
-    fn install_pavo_base(&mut self, release: &Release) {
-        self.install_with(release, true);
-    }
-
-    fn install_with(&mut self, release: &Release, pavo_base: bool) {
+    fn install_with(&mut self, release: &Release) {
         if release.asset.is_none() || self.removing.contains(&release.tag) {
             return;
         }
@@ -1678,11 +1633,7 @@ impl Launcher {
             let progress = |p| {
                 let _ = tx.send(Msg::Progress(tag.clone(), p));
             };
-            let result = if pavo_base {
-                backend::install_pavo_base(&release, progress)
-            } else {
-                backend::install(&release, progress)
-            };
+            let result = backend::install(&release, progress);
             let _ = tx.send(Msg::Installed(tag, result));
         });
     }
@@ -1829,8 +1780,6 @@ impl Launcher {
         if let Some(path) = path {
             let _ = std::fs::remove_file(path);
         }
-        self.pavo_after_install = None;
-        self.pavo_after_prepare = None;
         self.importing_build = false;
         self.import_error = Some(error);
     }
