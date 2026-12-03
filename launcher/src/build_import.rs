@@ -573,7 +573,9 @@ fn install_pavo_package(path: &Path, release_tag: &str) -> Result<String, String
         let count = file
             .read(&mut buffer)
             .map_err(|e| format!("Could not hash PavoHorizon package: {e}"))?;
-        if count == 0 { break; }
+        if count == 0 {
+            break;
+        }
         hasher.update(&buffer[..count]);
     }
     let archive_hash = hasher
@@ -603,9 +605,10 @@ fn install_pavo_package(path: &Path, release_tag: &str) -> Result<String, String
     }
     static INSTALLS: AtomicUsize = AtomicUsize::new(0);
     let suffix = INSTALLS.fetch_add(1, Ordering::Relaxed);
-    let partial = versions
-        .join(".importing")
-        .join(format!("{}-{}-{suffix}", tag, std::process::id()));
+    let partial =
+        versions
+            .join(".importing")
+            .join(format!("{}-{}-{suffix}", tag, std::process::id()));
     fs::create_dir_all(&partial)
         .map_err(|e| format!("Could not stage PavoHorizon package: {e}"))?;
     let result = (|| -> Result<(), String> {
