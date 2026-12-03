@@ -5859,6 +5859,9 @@ mod tests {
             Greater
         );
         assert_eq!(compare_versions("launcher@0.2.0", "v0.2.0"), Equal);
+        // PavoHorizon client releases are also ordered by their own semver tags.
+        assert_eq!(compare_versions("client@1.0.1", "client@1.0.0"), Greater);
+        assert_eq!(compare_versions("client@1.0.0", "client@1.0.0"), Equal);
 
         let asset = ASSET.unwrap_or("horizon-linux-x86_64.tar.gz");
         let list = serde_json::json!([
