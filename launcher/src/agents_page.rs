@@ -23,8 +23,13 @@ impl Launcher {
         let t = self.theme;
         let on = backend::no_ai();
         let toggle =
-            switch("no-ai", on, &t).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                this.agents.status = backend::set_no_ai(!on).err().map(|e| (false, e));
+            switch("no-ai", on, &t).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                // Read the persisted value on each click, not the value captured when
+                // this row was last rendered: rapid clicks must still toggle both ways.
+                let currently_on = backend::no_ai();
+                this.agents.status = backend::set_no_ai(!currently_on)
+                    .err()
+                    .map(|e| (false, e));
                 cx.notify();
             }));
         index_row(
