@@ -129,7 +129,8 @@ pub fn self_test(exe: &Path) -> Result<usize, String> {
 pub fn self_test_with_home(exe: &Path, home: Option<&Path>) -> Result<usize, String> {
     use std::io::Write;
     use std::process::Stdio;
-    let mut command = crate::process::command(exe).arg("mcp");
+    let mut command = crate::process::command(exe);
+    command.arg("mcp");
     if let Some(home) = home {
         command.env("HORIZON_HOME", home);
     }
