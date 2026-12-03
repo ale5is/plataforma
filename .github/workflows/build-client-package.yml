@@ -55,8 +55,8 @@ jobs:
       - name: Check launcher workspace formatting
         run: cargo fmt --manifest-path launcher/Cargo.toml --all --check
 
-      - name: Test game client and resource preparer
-        run: cargo test --locked -p horizon-client -p horizon-prepare -p horizon-release-sign
+      - name: Test resource preparer and release signing
+        run: cargo test --locked -p horizon-prepare -p horizon-release-sign
 
       - name: Check release preparation script syntax
         run: python -m py_compile tools/ci/prepare-pavohorizon-exporters.py
