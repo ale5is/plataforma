@@ -1315,6 +1315,7 @@ dependencies = [
 name = "horizon-client"
 version = "0.1.0"
 dependencies = [
+ "horizon-system-info",
  "ab_glyph",
  "bytemuck",
  "chrono",
