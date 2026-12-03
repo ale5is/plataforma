@@ -3317,6 +3317,27 @@ fn launcher_update_from(releases: &[Release], own: &str) -> Option<Release> {
         .cloned()
 }
 
+/// A launcher update is offered only after its PavoHorizon signature and checksum manifest
+/// have been verified. The download path verifies them again before replacing the executable.
+fn launcher_update_if_signed(
+    releases: &[Release],
+    own: &str,
+    mut verify: impl FnMut(&str, &str) -> bool,
+) -> Option<Release> {
+    let release = launcher_update_from(releases, own)?;
+    let asset = release.asset.as_ref()?.0.rsplit('/').next()?;
+    verify(&release.tag, asset).then_some(release)
+}
+
+fn signed_launcher_update(releases: &[Release]) -> Option<Release> {
+    if !self_update_allowed() {
+        return None;
+    }
+    launcher_update_if_signed(releases, &own_tag(), |tag, asset| {
+        launcher_signed_digest(tag, asset).is_ok()
+    })
+}
+
 /// Load the game's release list and both update kinds from the same GitHub response.
 /// Publish the game releases before any fallback lookups for older launcher tags, so those
 /// lookups cannot hold up the release pages or opening animation. A list error reaches both.
@@ -3339,7 +3360,7 @@ pub fn releases_and_updates(
     // A temporary outage of the upstream launcher-update feed must not block the Pavo base.
     let launcher = release_list()
         .ok()
-        .and_then(|list| launcher_update(&launcher_releases_in(&list)));
+        .and_then(|list| signed_launcher_update(&launcher_releases_in(&list)));
     Ok(Updates {
         horizon: None,
         launcher,
@@ -5180,6 +5201,27 @@ mod tests {
         let update = launcher_update_from(&releases, "launcher@0.28.0").unwrap();
         assert_eq!(update.tag, "launcher@0.29.0");
         assert!(update.asset.unwrap().0.ends_with(arm));
+    }
+
+    #[test]
+    fn launcher_updates_are_not_offered_until_the_release_is_signed() {
+        let release = |tag: &str| Release {
+            tag: tag.into(),
+            name: String::new(),
+            date: String::new(),
+            time: String::new(),
+            asset: Some(("https://example.test/PavoHorizon-windows-x64.zip".into(), 1)),
+            prerelease: false,
+            nightly: None,
+        };
+        let releases = [release("launcher@0.30.0")];
+        assert!(launcher_update_if_signed(&releases, "launcher@0.29.0", |_, _| false).is_none());
+        let verified = launcher_update_if_signed(&releases, "launcher@0.29.0", |tag, asset| {
+            assert_eq!(tag, "launcher@0.30.0");
+            assert_eq!(asset, "PavoHorizon-windows-x64.zip");
+            true
+        });
+        assert_eq!(verified.map(|release| release.tag).as_deref(), Some("launcher@0.30.0"));
     }
 
     /// The current PavoHorizon release pipelines publish the Windows launcher and client assets.
