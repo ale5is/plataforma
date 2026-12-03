@@ -33,6 +33,33 @@ $testSources = Join-Path $stage "mods/horizon/src/test"
 New-Item -ItemType Directory -Force -Path $testSources | Out-Null
 Copy-Item -LiteralPath "mods/horizon/src/test/java" -Destination $testSources -Recurse -Force
 
+# The release carries verified original exporter bytecode. This lets the installed launcher use
+# Mojang's normal Java runtime; players never need a JDK or javac on their machine.
+$bundleRoot = Join-Path $root ".local/exporters"
+$bundles = @(Get-ChildItem -LiteralPath $bundleRoot -Directory -ErrorAction SilentlyContinue | Where-Object {
+    Test-Path -LiteralPath (Join-Path $_.FullName "manifest.json") -PathType Leaf
+})
+if ($bundles.Count -ne 1) {
+    throw "Expected exactly one freshly compiled exporter bundle in .local/exporters; found $($bundles.Count)."
+}
+$bundleManifest = Get-Content -Raw -LiteralPath (Join-Path $bundles[0].FullName "manifest.json") | ConvertFrom-Json
+if (-not $bundleManifest.key -or -not $bundleManifest.classes -or $bundleManifest.classes.PSObject.Properties.Count -eq 0) {
+    throw "The compiled exporter bundle has no valid key or class manifest."
+}
+$exporters = Join-Path $stage "exporters"
+New-Item -ItemType Directory -Force -Path $exporters | Out-Null
+Copy-Item -Path (Join-Path $bundles[0].FullName "*") -Destination $exporters -Recurse -Force
+foreach ($class in $bundleManifest.classes.PSObject.Properties) {
+    $classPath = Join-Path $exporters ($class.Name -replace '/', [System.IO.Path]::DirectorySeparatorChar)
+    if (-not (Test-Path -LiteralPath $classPath -PathType Leaf)) {
+        throw "Exporter bundle is missing compiled class: $($class.Name)"
+    }
+    $actual = (Get-FileHash -LiteralPath $classPath -Algorithm SHA256).Hash.ToLowerInvariant()
+    if ($actual -ne [string]$class.Value) {
+        throw "Exporter class checksum mismatch: $($class.Name)"
+    }
+}
+
 $metadata = [ordered]@{
     product = "PavoHorizon"
     version = $displayVersion
@@ -41,7 +68,7 @@ $metadata = [ordered]@{
     commit = $Commit
     minecraft_version = "26.3"
     includes_minecraft_files = $false
-    components = @("horizon-client.exe", "horizon-prepare.exe", "research-lock.json", "crates/horizon-prepare", "mods/horizon/src/test/java/dev/horizonlab/parity")
+    components = @("horizon-client.exe", "horizon-prepare.exe", "research-lock.json", "exporters", "crates/horizon-prepare", "mods/horizon/src/test/java/dev/horizonlab/parity")
 }
 $metadata | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $stage "PavoHorizon-BUILD.json") -Encoding utf8
 
@@ -68,6 +95,9 @@ Assert-WindowsX64 (Join-Path $stage "horizon-prepare.exe")
 foreach ($required in @(
     "research-lock.json",
     "PavoHorizon-BUILD.json",
+    "exporters/manifest.json",
+    "exporters/server/dev/horizonlab/parity/VanillaHeightmapOracle.class",
+    "exporters/client/dev/horizonlab/parity/VanillaBlockStateBindingOracle.class",
     "crates/horizon-prepare/src/lib.rs",
     "tools/prepare_native_client.py",
     "mods/horizon/src/test/java/dev/horizonlab/parity/VanillaHeightmapOracle.java"
@@ -89,6 +119,9 @@ foreach ($required in @(
     "horizon-prepare.exe",
     "research-lock.json",
     "PavoHorizon-BUILD.json",
+    "exporters/manifest.json",
+    "exporters/server/dev/horizonlab/parity/VanillaHeightmapOracle.class",
+    "exporters/client/dev/horizonlab/parity/VanillaBlockStateBindingOracle.class",
     "crates/horizon-prepare/src/lib.rs",
     "mods/horizon/src/test/java/dev/horizonlab/parity/VanillaHeightmapOracle.java"
 )) {
