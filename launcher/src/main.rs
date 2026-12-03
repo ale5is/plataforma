@@ -5235,6 +5235,33 @@ impl Launcher {
             .child(header)
             .child(self.pavo_build_panel(cx))
             .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap(px(12.))
+                    .child(
+                        text(theme::MICRO)
+                            .text_color(t.muted)
+                            .child("Add a compatible external game client to Imported."),
+                    )
+                    .child({
+                        let import = button(
+                            "import-game-build",
+                            "Import a game build…",
+                            Kind::Ghost,
+                            &t,
+                        );
+                        if self.can_import_build() {
+                            import.on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                                this.import_build(cx);
+                            }))
+                        } else {
+                            disabled(import)
+                        }
+                    }),
+            )
+            .child(
                 text(theme::UI)
                     .text_color(t.muted)
                     .when(used > 0, |d| {
