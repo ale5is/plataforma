@@ -357,14 +357,16 @@ fn verify_remote_archive(path: &Path, tag: &str) -> Result<(), String> {
 }
 
 fn verify_archive_sha256(path: &Path, expected: &str) -> Result<(), String> {
-    let bytes = fs::read(path)
-        .map_err(|error| format!("Could not read the client archive: {error}"))?;
+    let bytes =
+        fs::read(path).map_err(|error| format!("Could not read the client archive: {error}"))?;
     let actual: String = Sha256::digest(&bytes)
         .iter()
         .map(|byte| format!("{byte:02x}"))
         .collect();
     if actual != expected {
-        return Err("The PavoHorizon client archive does not match its signed SHA-256 digest.".into());
+        return Err(
+            "The PavoHorizon client archive does not match its signed SHA-256 digest.".into(),
+        );
     }
     Ok(())
 }
