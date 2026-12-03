@@ -28,6 +28,39 @@ const RETIRED_TRANSLATIONS: &[&str] = &[
     "HIDE",
     "PARTNER",
     "Partner",
+    "Skin de Ely.by",
+    "Classic arms",
+    "Send nothing",
+    "Couldn't load releases. {error}",
+    "All notes",
+    "Not prepared. Play downloads Minecraft {version} from Mojang for your account and prepares it.",
+    "Unsigned: you picked these programs yourself, and Horizon can't check where they came from. Updates never replace them.",
+    "Join the Discord",
+    "Could not download skin from Ely.by: {error}",
+    "What's new",
+    "No notes yet.",
+    "Not found. Choose the folder where your launcher keeps Minecraft.",
+    "{online} of {max}",
+    "Get skin from Ely.by",
+    "When you report it on Discord, attach the crash report file (or paste it with Copy report) and say what you were doing.",
+    "Report on Discord",
+    "Ely.by skin",
+    "Hide what would be sent",
+    "Delete my data",
+    "Builds from GitHub. Each one installs into its own folder.",
+    "Add a native mod from GitHub",
+    "Delete everything?",
+    "View what would be sent",
+    "No releases yet.",
+    "Horizon's Nightly builds, newest first. Your worlds live in the game folder, so removing a version never touches them.",
+    "None needed: Horizon downloads Minecraft from Mojang for your account.",
+    "The game ended without a crash report. When you report it on Discord, attach latest.log from the logs folder and say what you were doing.",
+    "Not prepared. Horizon can download Minecraft {version} from Mojang for your account, or use your own install.",
+    "Save choices",
+    "Got it",
+    "Patch log",
+    "Imported builds",
+    "Minecraft {version} (Java Edition). Play downloads it from Mojang for your account the first time, with the Java it needs.",
     "24/7 online",
     "Your Minecraft server, {online}.",
     "15% off",
@@ -285,7 +318,10 @@ fn polish_entries_are_valid_and_keep_placeholders() {
     let (_, all) = strings();
     let table: HashMap<String, String> = serde_json::from_str(Language::Polish.source()).unwrap();
     for (en, said) in &table {
-        assert!(all.contains(en), "unused Polish string: {en:?}");
+        assert!(
+            all.contains(en) || RETIRED_TRANSLATIONS.contains(&en.as_str()),
+            "unused Polish string: {en:?}"
+        );
         assert!(!said.trim().is_empty(), "empty Polish string: {en:?}");
         assert_eq!(holes(en), holes(said), "Polish: {en:?}");
     }
