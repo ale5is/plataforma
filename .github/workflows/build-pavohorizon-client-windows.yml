@@ -30,6 +30,8 @@ concurrency:
 jobs:
   build-client:
     runs-on: windows-latest
+    permissions:
+      contents: write
     timeout-minutes: 150
     defaults:
       run:
@@ -45,6 +47,19 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           shared-key: pavohorizon-client-windows-x64
+
+      - name: Regenerate and commit the workspace lockfile when manifests require it
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cargo generate-lockfile
+          if ! git diff --quiet -- Cargo.lock; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add Cargo.lock
+            git commit -m "Update Cargo.lock for PavoHorizon client build"
+            git push origin "HEAD:${GITHUB_REF_NAME}"
+          fi
 
       - name: Check workspace formatting
         run: cargo fmt --all --check
@@ -90,6 +105,7 @@ jobs:
           if ($LASTEXITCODE -ne 0 -or -not ($entries | Where-Object { $_ -match 'horizon-client.exe$' })) { throw "Client ZIP does not contain horizon-client.exe" }
           $hash = (Get-FileHash "dist/PavoHorizon-client-windows-x64.zip" -Algorithm SHA256).Hash.ToLower()
           "$hash  PavoHorizon-client-windows-x64.zip" | Set-Content -Encoding ascii "dist/SHA256SUMS"
+          git rev-parse HEAD | Set-Content -Encoding ascii "dist/BUILD_COMMIT.txt"
 
       - name: Upload verified Windows client
         uses: actions/upload-artifact@v4
@@ -98,6 +114,7 @@ jobs:
           path: |
             dist/PavoHorizon-client-windows-x64.zip
             dist/SHA256SUMS
+            dist/BUILD_COMMIT.txt
           if-no-files-found: error
           retention-days: 30
 
@@ -121,6 +138,7 @@ jobs:
           set -euo pipefail
           test -s dist/PavoHorizon-client-windows-x64.zip
           test -s dist/SHA256SUMS
+          test -s dist/BUILD_COMMIT.txt
           (cd dist && sha256sum --check SHA256SUMS)
 
       - name: Publish PavoHorizon client prerelease
@@ -130,11 +148,12 @@ jobs:
         run: |
           set -euo pipefail
           tag="client-build-${GITHUB_RUN_ID}"
+          build_commit="$(cat dist/BUILD_COMMIT.txt)"
           gh release create "$tag" \
             dist/PavoHorizon-client-windows-x64.zip \
             dist/SHA256SUMS \
             --repo "$GITHUB_REPOSITORY" \
-            --target "$GITHUB_SHA" \
+            --target "$build_commit" \
             --title "PavoHorizon Client Windows x64 $tag" \
             --notes "Compilación verificada del cliente Windows x64 de PavoHorizon. Incluye el ejecutable del cliente y su SHA-256; requiere los archivos de juego base instalados." \
             --prerelease
