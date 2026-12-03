@@ -1108,10 +1108,10 @@ mod tests {
     fn no_ai_fails_closed_until_the_player_explicitly_opts_in() {
         assert!(Extras::default().no_ai);
         assert!(Extras::load(Path::new("missing-horizon-home")).no_ai);
-        assert!(Extras::parse("agentControl:true\\n").no_ai);
-        assert!(Extras::parse("noAi:maybe\\n").no_ai);
-        assert!(Extras::parse("noAi:true\\n").no_ai);
-        assert!(!Extras::parse("noAi:false\\n").no_ai);
+        assert!(Extras::parse("agentControl:true\n").no_ai);
+        assert!(Extras::parse("noAi:maybe\n").no_ai);
+        assert!(Extras::parse("noAi:true\n").no_ai);
+        assert!(!Extras::parse("noAi:false\n").no_ai);
     }
 
     #[test]
