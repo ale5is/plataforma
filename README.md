@@ -50,7 +50,7 @@ Everything else works as in Horizon: mods, resource packs, instances, servers, p
 2. **Run it.** If Windows says "Windows protected your PC", click **More info → Run anyway** (the file just isn't code-signed).
 3. **Install → Finish.** The launcher opens by itself; its shortcuts are in the Start menu and, if you ticked it, on the desktop.
 
-No administrator rights needed: it installs for your user only, in `%LOCALAPPDATA%\Programs\HorizonOfflineLauncher`. To remove it: Settings → Apps → PavoHorizon → Uninstall. Your worlds and settings stay.
+No administrator rights needed: it installs for your user only, in `%LOCALAPPDATA%\Programs\PavoHorizon`. To remove it: Settings → Apps → PavoHorizon → Uninstall. Your worlds and settings stay.
 
 Currently, automated downloadable builds are provided for Windows. Linux and macOS can be built from source (see below).
 
