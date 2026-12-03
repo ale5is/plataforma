@@ -122,6 +122,9 @@ jobs:
       - name: Check renderer, client library and game client with the committed lockfile
         run: cargo check --locked -p horizon-client-render -p horizon-client-lib -p horizon-client
 
+      - name: Test local repro privacy scrubbing
+        run: cargo test --locked -p horizon-client --bin horizon-client game::scrub::tests
+
       - name: Test texture resource identifier validation
         run: cargo test --locked -p horizon-client-render texture_
 
