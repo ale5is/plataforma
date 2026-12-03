@@ -61,7 +61,6 @@ jobs:
         shell: pwsh
     env:
       HORIZON_MSA_CLIENT_ID: ${{ vars.HORIZON_MSA_CLIENT_ID }}
-      HORIZON_TELEMETRY_URL: "off"
     steps:
       - uses: actions/checkout@v4
 
