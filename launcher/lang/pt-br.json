@@ -1177,5 +1177,11 @@
   "Minecraft jar": "Jar do Minecraft",
   "This build of the launcher has no Microsoft sign-in (HORIZON_MSA_CLIENT_ID).": "Esta versão do launcher não tem login da Microsoft (HORIZON_MSA_CLIENT_ID).",
   "Offline launcher {version}": "Launcher offline {version}",
-  "Launcher {version}": "Launcher {version}"
+  "Launcher {version}": "Launcher {version}",
+  "Checking and setting up PavoHorizon…": "Verificando e configurando o PavoHorizon…",
+  "Install and update official PavoHorizon packages. Imported builds remain separate.": "Instale e atualize os pacotes oficiais do PavoHorizon. As versões importadas permanecem separadas.",
+  "Install or import a compatible game build first: an imported client needs its game files.": "Primeiro instale ou importe uma versão compatível do jogo: um cliente importado precisa dos arquivos do jogo.",
+  "Installing the official PavoHorizon client…": "Instalando o cliente oficial do PavoHorizon…",
+  "Manually imported builds and external game versions appear here. Select one to use it, or remove it here.": "As versões importadas manualmente e as versões externas do jogo aparecem aqui. Selecione uma para usar ou remova-a aqui.",
+  "Preparing Minecraft resources…": "Preparando os recursos do Minecraft…"
 }
