@@ -126,7 +126,57 @@ jobs:
         run: |
           version="$(sed -nE 's/^version[[:space:]]*=[[:space:]]*"([^"]+)"/\1/p' Cargo.toml | head -n1)"
           test -n "$version"
-          bash ../tools/ci/sign_release.sh "launcher@$version" ../dist/PavoHorizon-windows-x64.zip
+          public_key_file="../crates/horizon-release-sign/pavohorizon-launcher-keys.txt"
+          has_public_key=0
+          if grep -Eq '^[A-Za-z0-9+/=]{40,}
+
+      - name: Upload launcher update archive
+        uses: actions/upload-artifact@v4
+        with:
+          name: PavoHorizon-windows-x64
+          path: dist/PavoHorizon-windows-x64.zip
+          if-no-files-found: error
+
+      - name: Upload standalone executable
+        uses: actions/upload-artifact@v4
+        with:
+          name: PavoHorizon-standalone-windows-x64
+          path: dist/PavoHorizon.exe
+          if-no-files-found: error
+
+      - name: Publish launcher prerelease
+        if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/fix/launcher-responsive-hud-pavohorizon' }}
+        env:
+          GH_TOKEN: ${{ secrets.PAVOHORIZON_RELEASE_TOKEN || github.token }}
+        run: |
+          $versionMatch = Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"' | Select-Object -First 1
+          $version = $versionMatch.Matches[0].Groups[1].Value
+          if (-not $version) { throw "Could not read launcher version from Cargo.toml" }
+          $tag = "launcher@$version"
+          $assets = @("dist/PavoHorizon-Setup.exe", "dist/PavoHorizon.exe", "dist/PavoHorizon-windows-x64.zip", "dist/SHA256SUMS")
+          if (Test-Path "dist/SHA256SUMS.sig") {
+            $assets += "dist/SHA256SUMS.sig"
+            $notes = "Pre-release de PavoHorizon Launcher $version para Windows x64. El archivo de actualización está firmado con la clave propia de PavoHorizon."
+          } else {
+            $notes = "Pre-release de PavoHorizon Launcher $version para Windows x64. Descarga manual disponible; la actualización automática permanece desactivada hasta configurar la clave propia de firma."
+          }
+          gh release create $tag @assets --repo "$env:GITHUB_REPOSITORY" --target "$env:GITHUB_SHA" --title "PavoHorizon Launcher $version" --notes $notes --prerelease
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+ "$public_key_file"; then has_public_key=1; fi
+          if [[ "$has_public_key" == "1" && -z "$RELEASE_SIGNING_KEY" ]]; then
+            echo "PavoHorizon launcher public key exists, but PAVOHORIZON_LAUNCHER_SIGNING_KEY is missing." >&2
+            exit 1
+          fi
+          if [[ "$has_public_key" == "0" && -n "$RELEASE_SIGNING_KEY" ]]; then
+            echo "Signing secret exists, but the PavoHorizon launcher public key is missing from the repository." >&2
+            exit 1
+          fi
+          if [[ "$has_public_key" == "1" ]]; then
+            bash ../tools/ci/sign_release.sh "launcher@$version" ../dist/PavoHorizon-windows-x64.zip
+          else
+            (cd ../dist && sha256sum -- PavoHorizon-windows-x64.zip > SHA256SUMS)
+            echo "No PavoHorizon launcher key configured; the archive will be unsigned and self-update stays disabled."
+          fi
 
       - name: Upload launcher update archive
         uses: actions/upload-artifact@v4
