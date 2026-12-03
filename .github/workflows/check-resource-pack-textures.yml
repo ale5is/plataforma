@@ -108,7 +108,7 @@ jobs:
         run: cargo test --locked -p horizon-client-render texture_
 
       - name: Test texture atlas source handling
-        run: "cargo test --locked -p horizon-client-render atlas_sources::"
+        run: cargo test --locked -p horizon-client-render atlas_sources::
 
       - name: Build Windows game executable
         env:

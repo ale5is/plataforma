@@ -57,7 +57,7 @@ pub fn latest_remote_release() -> Result<RemoteRelease, String> {
             !release["draft"].as_bool().unwrap_or(true)
                 && release["tag_name"]
                     .as_str()
-                    .is_some_and(|tag| tag.starts_with("build-") || tag.starts_with("client-build-"))
+                    .is_some_and(|tag| tag.starts_with("build-"))
         })
         .ok_or("No published PavoHorizon build was found.")?;
     let tag = release["tag_name"]
