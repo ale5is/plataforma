@@ -28,6 +28,7 @@ pub const SIGNATURE_V2: &str = "SHA256SUMS.v2.sig";
 
 const KEYS: &str = include_str!("../release-keys.txt");
 const PAVO_LAUNCHER_KEYS: &str = include_str!("../pavohorizon-launcher-keys.txt");
+const PAVO_CLIENT_KEYS: &str = include_str!("../pavohorizon-client-keys.txt");
 const LEGACY: &str = include_str!("../legacy-releases.txt");
 
 /// An Ed25519 public key.
@@ -43,6 +44,12 @@ pub fn trusted_keys() -> Vec<PublicKey> {
 /// game-release keys so an upstream signature can never authorize replacing the launcher.
 pub fn trusted_launcher_keys() -> Vec<PublicKey> {
     parse_keys(PAVO_LAUNCHER_KEYS).unwrap_or_default()
+}
+
+/// The keys that may sign PavoHorizon game-client updates. Kept separate from both upstream
+/// game-release keys and launcher keys: neither can authorize replacing the client executable.
+pub fn trusted_client_keys() -> Vec<PublicKey> {
+    parse_keys(PAVO_CLIENT_KEYS).unwrap_or_default()
 }
 
 /// The keys in a keys file: one base64 key per line; blank lines and `#` comments are skipped.
@@ -177,8 +184,7 @@ fn is_date(text: &str) -> bool {
 }
 
 /// The signed SHA-256 of `asset` in release `tag`, or why the download must be refused.
-/// `sums` and `signature` are the release's SHA256SUMS and SHA256SUMS.sig, None when it has none.
-/// A nightly is never a release: its tags are refused here, whatever their signature
+/// `sums` and `signature` are the release's SHA256SUMS and SHA256SUMS.sig, None when it has none./// A nightly is never a release: its tags are refused here, whatever their signature
 /// ([`nightly_digest`] checks those).
 pub fn signed_digest(
     tag: &str,
@@ -357,8 +363,7 @@ impl SigningKey {
         let v2 = Ed25519KeyPair::generate_pkcs8(&ring::rand::SystemRandom::new())
             .map_err(|_| "no randomness to make a key with".to_string())?;
         let seed = v2
-            .as_ref()
-            .strip_prefix(&V2_PREFIX)
+            .as_ref()            .strip_prefix(&V2_PREFIX)
             .and_then(|rest| rest.get(..32))
             .ok_or("ring's key document has an unexpected layout")?;
         let v1 = [&V1_PREFIX[..], seed].concat();
@@ -414,6 +419,19 @@ mod tests {
     #[test]
     fn the_built_in_keys_file_parses() {
         assert!(parse_keys(KEYS).is_ok());
+    }
+
+    #[test]
+    fn pavohorizon_client_key_is_valid_and_separate_from_other_trust_domains() {
+        let client = trusted_client_keys();
+        let launcher = trusted_launcher_keys();
+        let upstream = trusted_keys();
+        assert_eq!(client.len(), 1);
+        assert_eq!(launcher.len(), 1);
+        assert!(!client.is_empty());
+        assert!(client.iter().all(|key| !launcher.contains(key)));
+        assert!(client.iter().all(|key| !upstream.contains(key)));
+        assert!(parse_keys(PAVO_CLIENT_KEYS).is_ok());
     }
 
     #[test]
@@ -538,7 +556,6 @@ mod tests {
             assert!(err.unwrap_err().contains("doesn't name"), "{version}");
         }
     }
-
     #[test]
     fn a_nightlys_title_is_parsed_strictly() {
         assert_eq!(
