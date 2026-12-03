@@ -526,10 +526,7 @@ fn validate_pavo_package(
     Ok(metadata)
 }
 
-fn contains_minecraft_jar(
-    dir: &Path,
-    ignore_prepared_runtime_data: bool,
-) -> Result<bool, String> {
+fn contains_minecraft_jar(dir: &Path, ignore_prepared_runtime_data: bool) -> Result<bool, String> {
     for entry in
         fs::read_dir(dir).map_err(|e| format!("Could not inspect package contents: {e}"))?
     {
