@@ -61,6 +61,8 @@ jobs:
   build-windows:
     needs: detect-launcher-changes
     if: needs.detect-launcher-changes.outputs.launcher == 'true'
+    outputs:
+      update_signed: ${{ steps.sign-update.outputs.update_signed }}
     runs-on: windows-latest
     timeout-minutes: 90
     defaults:
@@ -142,7 +144,7 @@ jobs:
         id: sign-update
         shell: bash
         env:
-          RELEASE_SIGNING_KEY: \${{ secrets.PAVOHORIZON_LAUNCHER_SIGNING_KEY }}
+          RELEASE_SIGNING_KEY: ${{ secrets.PAVOHORIZON_LAUNCHER_SIGNING_KEY }}
         run: |
           set -euo pipefail
           version="$(grep -m1 '^version' Cargo.toml | cut -d '"' -f2)"
