@@ -59,7 +59,7 @@ impl Launcher {
         let page_title = ui::page_head(
             tr("Versions"),
             tr(
-                "Install and update the published PavoHorizon 1.0 client. Imported builds remain separate.",
+                "Install and update official PavoHorizon packages. Imported builds remain separate.",
             ),
         )
         .mb(px(28.));
