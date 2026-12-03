@@ -87,7 +87,7 @@ jobs:
           Compress-Archive -LiteralPath $client.Path -DestinationPath "dist/PavoHorizon-client-windows-x64.zip" -CompressionLevel Optimal -Force
           if ((Get-Item "dist/PavoHorizon-client-windows-x64.zip").Length -le 0) { throw "Client ZIP is empty" }
           $entries = tar -tf "dist/PavoHorizon-client-windows-x64.zip"
-          if ($LASTEXITCODE -ne 0 -or -not ($entries | Where-Object { $_ -match 'horizon-client\.exe
+          if ($LASTEXITCODE -ne 0 -or -not ($entries | Where-Object { $_ -match 'horizon-client.exe$' })) { throw "Client ZIP does not contain horizon-client.exe" }
           $hash = (Get-FileHash "dist/PavoHorizon-client-windows-x64.zip" -Algorithm SHA256).Hash.ToLower()
           "$hash  PavoHorizon-client-windows-x64.zip" | Set-Content -Encoding ascii "dist/SHA256SUMS"
 
