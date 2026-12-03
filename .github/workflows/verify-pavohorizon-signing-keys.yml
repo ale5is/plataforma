@@ -1,5 +1,5 @@
 name: Verify PavoHorizon signing keys
-# Isolated Ed25519 secret-to-public-key and sign/verify self-test. No release artifacts are built.
+# Windows runner parity test for the launcher's Ed25519 signing environment. No release artifacts are built.
 
 on:
   push:
@@ -15,7 +15,7 @@ permissions:
 jobs:
   verify-signing-keys:
     name: Verify launcher and client signatures
-    runs-on: ubuntu-latest
+    runs-on: windows-latest
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
