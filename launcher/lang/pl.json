@@ -834,7 +834,6 @@
   "Game files from {base}": "Pliki gry z {base}",
   "Imported · {date}": "Zaimportowano · {date}",
   "{file} is not a Horizon game for this computer.": "{file} nie jest grą Horizon dla tego komputera.",
-  "Install a release or Nightly first: an imported build plays with its game files.": "Najpierw zainstaluj wydanie lub Nightly: zaimportowana kompilacja korzysta z jego plików gry.",
   "{file} holds no {program}.": "{file} nie zawiera {program}.",
   "Could not import the build: {error}": "Nie udało się zaimportować kompilacji: {error}",
   "Sort by: {order}": "Sortuj według: {order}",
@@ -1201,5 +1200,11 @@
   "Not prepared. Horizon can download Minecraft {version} directly from Mojang and prepare it, without Microsoft sign-in.": "Nieprzygotowane. Horizon może pobrać Minecraft {version} bezpośrednio z Mojang i przygotować go bez logowania do Microsoft.",
   "Retry game files": "Ponów pobieranie plików gry",
   "Skin de Ely.by": "Skin Ely.by",
-  "{name}'s skin was downloaded from Ely.by.": "Pobrano skin gracza {name} z Ely.by."
+  "{name}'s skin was downloaded from Ely.by.": "Pobrano skin gracza {name} z Ely.by.",
+  "Checking and setting up PavoHorizon…": "Sprawdzanie i konfigurowanie PavoHorizon…",
+  "Install and update official PavoHorizon packages. Imported builds remain separate.": "Instaluj i aktualizuj oficjalne pakiety PavoHorizon. Zaimportowane kompilacje pozostają oddzielne.",
+  "Install or import a compatible game build first: an imported client needs its game files.": "Najpierw zainstaluj lub zaimportuj zgodną kompilację gry: zaimportowany klient wymaga plików gry.",
+  "Installing the official PavoHorizon client…": "Instalowanie oficjalnego klienta PavoHorizon…",
+  "Manually imported builds and external game versions appear here. Select one to use it, or remove it here.": "Ręcznie zaimportowane kompilacje i zewnętrzne wersje gry są wyświetlane tutaj. Wybierz jedną do użycia lub ją usuń.",
+  "Preparing Minecraft resources…": "Przygotowywanie zasobów Minecraft…"
 }
