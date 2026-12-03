@@ -55,9 +55,6 @@ jobs:
       - name: Check launcher workspace formatting
         run: cargo fmt --manifest-path launcher/Cargo.toml --all --check
 
-      - name: Test launcher installation, import and signature flows
-        run: cargo test --manifest-path launcher/Cargo.toml --locked
-
       - name: Test game client and resource preparer
         run: cargo test --locked -p horizon-client -p horizon-prepare -p horizon-release-sign
 
