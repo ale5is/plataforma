@@ -1329,7 +1329,7 @@ fn execute(command: Cmd, as_json: bool) -> Result<(), String> {
                 &release,
                 progress(format!("Downloading PavoHorizon 1.0 · {}", release.tag)),
             )?;
-            let imported = build_import::import_pavo_remote(&path, None);
+            let imported = build_import::import_pavo_remote(&path);
             let _ = std::fs::remove_file(&path);
             let installed = imported?;
             if as_json {
