@@ -1037,7 +1037,6 @@ impl Launcher {
         });
     }
 
-
     fn fetch_startup_releases(&mut self) {
         self.fetch_pavo_release();
         self.checked = Some(Instant::now());
@@ -1117,18 +1116,13 @@ impl Launcher {
                                 )
                             })
                             .cloned();
-                        if let Some(tag) =
-                            installed_pavo.filter(|tag| !backend::is_prepared(tag))
-                        {
+                        if let Some(tag) = installed_pavo.filter(|tag| !backend::is_prepared(tag)) {
                             // Prepare PavoHorizon even if the player has an explicitly selected
                             // imported version. Preparing the official client must not steal that
                             // selection; the user can switch to PavoHorizon whenever they choose.
-                            if self
-                                .settings
-                                .selected
-                                .as_deref()
-                                .is_none_or(|selected| !self.installed.iter().any(|v| v == selected))
-                            {
+                            if self.settings.selected.as_deref().is_none_or(|selected| {
+                                !self.installed.iter().any(|v| v == selected)
+                            }) {
                                 self.settings.selected = Some(tag.clone());
                                 let _ = self.save_settings();
                             }
@@ -1390,12 +1384,11 @@ impl Launcher {
                             // install, or when the old choice no longer exists, PavoHorizon is
                             // the default; preparation always targets this exact package.
                             if build_import::is_pavo(&tag) {
-                                let keep_external = self.settings.selected.as_deref().is_some_and(
-                                    |selected| {
+                                let keep_external =
+                                    self.settings.selected.as_deref().is_some_and(|selected| {
                                         !build_import::is_pavo(selected)
                                             && self.installed.iter().any(|v| v == selected)
-                                    },
-                                );
+                                    });
                                 if !keep_external {
                                     self.settings.selected = Some(tag.clone());
                                     let _ = self.save_settings();
@@ -1841,7 +1834,6 @@ impl Launcher {
         cx.notify();
     }
 
-
     fn pavo_fail(&mut self, path: Option<std::path::PathBuf>, error: String) {
         if let Some(path) = path {
             let _ = std::fs::remove_file(path);
@@ -1916,12 +1908,7 @@ impl Launcher {
                     } else {
                         format!("PavoHorizon {version} installed")
                     };
-                    let button = button(
-                        "install-pavohorizon",
-                        label,
-                        Kind::Secondary,
-                        &t,
-                    );
+                    let button = button("install-pavohorizon", label, Kind::Secondary, &t);
                     let button = if (installed_pavo && !update_available)
                         || self.installing.is_some()
                         || self.preparing
@@ -1959,11 +1946,7 @@ impl Launcher {
                     .flex_col()
                     .gap(px(5.))
                     .flex_1()
-                    .child(
-                        text(theme::HEADING)
-                            .text_color(t.ink)
-                            .child("PavoHorizon"),
-                    )
+                    .child(text(theme::HEADING).text_color(t.ink).child("PavoHorizon"))
                     .child(details)
                     .children(self.import_error.clone().map(|error| notice(error, &t))),
             )
