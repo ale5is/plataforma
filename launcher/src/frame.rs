@@ -477,10 +477,7 @@ impl Launcher {
                 .id("launcher-version")
                 .px(px(8.))
                 .pt(px(8.))
-                .child(trf(
-                    "Offline launcher {version}",
-                    &[("version", backend::VERSION)],
-                ))
+                .child(tr("PavoHorizon"))
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                     this.version_clicked();
                     cx.notify();
