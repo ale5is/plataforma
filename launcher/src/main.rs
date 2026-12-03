@@ -5262,27 +5262,21 @@ impl Launcher {
             .child(header)
             .child(self.pavo_build_panel(cx))
             .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .gap(px(12.))
-                    .child(
-                        text(theme::MICRO)
-                            .text_color(t.muted)
-                            .child("Add a compatible external game client to Imported."),
-                    )
-                    .child({
-                        let import =
-                            button("import-game-build", "Import a game build…", Kind::Ghost, &t);
-                        if self.can_import_build() {
-                            import.on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                                this.import_build(cx);
-                            }))
-                        } else {
-                            disabled(import)
-                        }
-                    }),
+                div().flex().justify_end().child({
+                    let import = button(
+                        "import-game-build",
+                        tr("Import a game build…"),
+                        Kind::Ghost,
+                        &t,
+                    );
+                    if self.can_import_build() {
+                        import.on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                            this.import_build(cx);
+                        }))
+                    } else {
+                        disabled(import)
+                    }
+                }),
             )
             .child(text(theme::UI).text_color(t.muted).when(used > 0, |d| {
                 d.child(trf(
@@ -5294,7 +5288,7 @@ impl Launcher {
             // Keep the external game-base catalog visible but separate from PavoHorizon client builds.
             .children(self.local_builds("PavoHorizon", build_import::is_pavo, None, &on_disk, cx))
             .children(self.local_builds(
-                "Imported",
+                "Imported versions",
                 build_import::is_visible_imported_version,
                 None,
                 &on_disk,
