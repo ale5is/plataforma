@@ -451,6 +451,7 @@ fn validate_pavo_package(dir: &Path, release_tag: &str) -> Result<serde_json::Va
         "horizon-client.exe",
         "horizon-prepare.exe",
         "research-lock.json",
+        "exporters/manifest.json",
         "LICENSE",
         "THIRD_PARTY_NOTICES.md",
         "crates/horizon-prepare/src/lib.rs",
@@ -460,6 +461,14 @@ fn validate_pavo_package(dir: &Path, release_tag: &str) -> Result<serde_json::Va
         if !dir.join(required).is_file() {
             return Err(format!("PavoHorizon package is incomplete: missing {required}."));
         }
+    }
+    // A signed package must carry the complete, source-matched exporter bytecode. The
+    // installed launcher then needs only Mojang's normal Java runtime, never javac or Nightly.
+    if !horizon_prepare::exporters::available(dir) {
+        return Err(
+            "PavoHorizon is missing its verified Java exporter bundle; this package cannot be prepared."
+                .into(),
+        );
     }
     let lock: serde_json::Value = serde_json::from_slice(
         &fs::read(dir.join("research-lock.json")).map_err(|e| format!("Missing research lock: {e}"))?,
@@ -539,9 +548,8 @@ fn install_pavo_package(path: &Path, release_tag: &str) -> Result<String, String
         let existing = fs::read_to_string(destination.join(PAVO_RECORD)).ok()
             .and_then(|record| serde_json::from_str::<serde_json::Value>(&record).ok());
         if existing.as_ref().and_then(|record| record["sha256"].as_str()) == Some(archive_hash.as_str()) {
-            let mut settings = backend::Settings::load();
-            settings.selected = Some(tag.clone());
-            settings.save()?;
+            // Selection belongs to the launcher UI, not the package installer.
+            // This lets a player keep an explicitly selected imported version.
             return Ok(tag);
         }
         return Err(format!("{tag} is already installed with different contents; published releases are immutable."));
@@ -569,9 +577,6 @@ fn install_pavo_package(path: &Path, release_tag: &str) -> Result<String, String
         let _ = fs::remove_dir_all(&partial);
     }
     result?;
-    let mut settings = backend::Settings::load();
-    settings.selected = Some(tag.clone());
-    settings.save()?;
     Ok(tag)
 }
 
