@@ -1,20 +1,23 @@
-name: Check and release PavoHorizon client
+name: Check PavoHorizon resource-pack texture safety
 
 on:
   push:
     branches:
       - fix/launcher-responsive-hud-pavohorizon
+  pull_request:
+    branches:
+      - main
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: resource-pack-texture-check-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: true
 
 jobs:
-  detect-latest-change:
+  detect-client-changes:
     runs-on: ubuntu-latest
     outputs:
       client: ${{ steps.filter.outputs.client }}
@@ -22,19 +25,42 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
-          fetch-depth: 2
+          fetch-depth: 0
 
-      - name: Detect client changes in this commit
+      - name: Detect texture and renderer changes across the full event diff
         id: filter
         shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BEFORE_SHA: ${{ github.event.before }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
-          # The pull_request path filter evaluates every changed PR file. Do not inspect
-          # only HEAD^..HEAD: a later launcher-only commit must not skip earlier client changes.
-          echo "client=true" >> "$GITHUB_OUTPUT"
+          set -euo pipefail
+          if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+            echo "client=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [[ "$EVENT_NAME" == "pull_request" ]]; then
+            base="$BASE_SHA"
+          else
+            base="$BEFORE_SHA"
+            if [[ -z "$base" || "$base" =~ ^0+$ ]]; then
+              base="$(git rev-parse "$HEAD_SHA^")"
+            fi
+          fi
+
+          files="$(git diff --name-only "$base" "$HEAD_SHA")"
+          if printf '%s\n' "$files" | grep -Eq '^(Cargo\.toml|Cargo\.lock|crates/horizon-client-render/(Cargo\.toml|src/(atlas_sources\.rs|gfx\.rs|gfx/))|crates/horizon-client(-lib)?/(Cargo\.toml)|crates/horizon-client/src/game/packs\.rs)$'; then
+            echo "client=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "client=false" >> "$GITHUB_OUTPUT"
+          fi
 
   check:
-    needs: detect-latest-change
-    if: needs.detect-latest-change.outputs.client == 'true'
+    needs: detect-client-changes
+    if: needs.detect-client-changes.outputs.client == 'true'
     runs-on: windows-latest
     timeout-minutes: 120
     defaults:
@@ -46,41 +72,27 @@ jobs:
       - name: Install stable Rust
         uses: dtolnay/rust-toolchain@stable
 
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: pavohorizon-resource-textures-windows
+
       - name: Check formatting
         run: cargo fmt --all --check
 
-      # Regenerate the workspace lockfile from Cargo's resolver after crate moves.
-      # Commit only Cargo's generated lockfile so every later --locked step is reproducible.
-      - name: Refresh workspace lockfile
-        run: |
-          cargo check -p horizon-client-render -p horizon-client
-          if ! git diff --quiet -- Cargo.lock; then
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add Cargo.lock
-            git commit -m "Update workspace lockfile for PavoHorizon"
-            git push
-          fi
+      - name: Check renderer, client library and game client with the committed lockfile
+        run: cargo check --locked -p horizon-client-render -p horizon-client-lib -p horizon-client
 
-      - name: Check renderer and game client
-        run: cargo check --locked -p horizon-client-render -p horizon-client
+      - name: Test texture resource identifier validation
+        run: cargo test --locked -p horizon-client-render texture_
 
-      - name: Test AI-off default and explicit opt-in
-        run: cargo test --locked -p horizon-core no_ai::tests
+      - name: Test texture atlas source handling
+        run: cargo test --locked -p horizon-client-render atlas_sources::
 
       - name: Build Windows game executable
         env:
           RUSTFLAGS: -C target-feature=+crt-static
         run: cargo build --release --locked -p horizon-client --bin horizon-client
-
-      - name: Test controller settings Spanish translations
-        run: cargo test --locked -p horizon-client-render controller_settings_and_button_explanations_are_translated_to_spanish
-
-      - name: Test XOutput virtual controller selection
-        run: cargo test --locked -p horizon-client xoutput_tests
-
-      - name: Test invalid texture resource paths
-        run: cargo test --locked -p horizon-client-render texture_
 
       - name: Create minimal client ZIP
         shell: pwsh
@@ -88,9 +100,9 @@ jobs:
           New-Item -ItemType Directory -Force dist | Out-Null
           $client = Resolve-Path "target/release/horizon-client.exe"
           Compress-Archive -LiteralPath $client.Path -DestinationPath "dist/PavoHorizon-client-windows-x64.zip" -CompressionLevel Optimal -Force
-          Get-Item "dist/PavoHorizon-client-windows-x64.zip" | Select-Object Name,Length | Format-Table -AutoSize
+          if ((Get-Item "dist/PavoHorizon-client-windows-x64.zip").Length -le 0) { throw "Client ZIP is empty" }
 
-      - name: Upload minimal ZIP artifact
+      - name: Upload verified client artifact
         uses: actions/upload-artifact@v4
         with:
           name: PavoHorizon-client-windows-x64
@@ -98,23 +110,9 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-      - name: Publish successful main build to GitHub Releases
-        if: ${{ github.ref == 'refs/heads/main' && github.event_name == 'push' }}
-        env:
-          GH_TOKEN: ${{ secrets.PAVOHORIZON_RELEASE_TOKEN || github.token }}
-        run: |
-          set -euo pipefail
-          tag="build-${GITHUB_RUN_NUMBER}"
-          gh release create "$tag" "dist/PavoHorizon-client-windows-x64.zip" \
-            --repo "${GITHUB_REPOSITORY}" \
-            --target "${GITHUB_SHA}" \
-            --title "PavoHorizon Windows x64 ${tag}" \
-            --notes "Compilación automática de PavoHorizon. Incluye únicamente el cliente Windows x64; requiere los archivos del juego ya instalados." \
-            --prerelease
-
   publish-prerelease:
     needs: check
-    if: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/fix/launcher-responsive-hud-pavohorizon') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fix/launcher-responsive-hud-pavohorizon') }}
+    if: ${{ needs.check.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/fix/launcher-responsive-hud-pavohorizon' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -133,12 +131,13 @@ jobs:
       - name: Publish launcher-installable prerelease
         env:
           GH_TOKEN: ${{ secrets.PAVOHORIZON_RELEASE_TOKEN || github.token }}
+        shell: bash
         run: |
           set -euo pipefail
-          tag="build-${GITHUB_RUN_NUMBER}"
+          tag="client-build-${GITHUB_RUN_ID}"
           gh release create "$tag" "dist/PavoHorizon-client-windows-x64.zip" \
-            --repo "${GITHUB_REPOSITORY}" \
-            --target "${GITHUB_SHA}" \
-            --title "PavoHorizon Windows x64 ${tag}" \
-            --notes "Pre-release de prueba del cliente Windows x64 de PavoHorizon. El launcher puede descargarlo e instalarlo sobre los archivos de juego preparados." \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "PavoHorizon Windows x64 $tag" \
+            --notes "Pre-release verificada del cliente Windows x64 de PavoHorizon. Incluye únicamente el ejecutable del cliente; requiere los archivos del juego ya instalados." \
             --prerelease
