@@ -1363,53 +1363,10 @@ impl Launcher {
                     match result {
                         // `build_import::import` saved the selection; this keeps the window's copy.
                         Ok(tag) => {
-                            self.settings.selected = Some(tag.clone());
-                            if build_import::is_pavo(&tag) {
-                                // PavoHorizon can be imported into its own folder. Keep the
-                                // source Nightlies of every imported client (including other
-                                // imported builds) for rollback and future imports. If any
-                                // installed import has unreadable metadata, fail safe and prune
-                                // nothing rather than guessing which source folder is disposable.
-                                let installed = backend::installed();
-                                let protected_bases = build_import::base_versions(&installed);
-                                // Never remove a Nightly assigned to one of this launcher's
-                                // instances, even though PavoHorizon itself no longer needs its
-                                // source folder after the independent copy has completed.
-                                let instance_versions: Vec<String> = instances::list()
-                                    .into_iter()
-                                    .filter_map(|instance| instance.version)
-                                    .collect();
-                                let obsolete: Vec<String> =
-                                    protected_bases.map_or_else(Vec::new, |bases| {
-                                        installed
-                                            .into_iter()
-                                            .filter(|version| {
-                                                version != &tag
-                                                    && !bases.contains(version)
-                                                    && !instance_versions.contains(version)
-                                                    && !build_import::is_pavo(version)
-                                                    && horizon_launcher::nightly::date_of(version)
-                                                        .is_some()
-                                            })
-                                            .collect()
-                                    });
-                                let tx = self.tx.clone();
-                                std::thread::spawn(move || {
-                                    let mut removed = Vec::new();
-                                    for version in obsolete {
-                                        if backend::in_use(&version) {
-                                            eprintln!(
-                                                "Keeping old Nightly {version}: the game is running from it."
-                                            );
-                                            continue;
-                                        }
-                                        if backend::remove_version(&version).is_ok() {
-                                            removed.push(version);
-                                        }
-                                    }
-                                    let _ = tx.send(Msg::Pruned(removed));
-                                });
-                            }
+                            // Import/install routines persist the selected version. A self-contained
+                            // PavoHorizon package has no Nightly base to retain or prune; externally
+                            // imported Nightlies remain untouched in the user's Imported section.
+                            self.settings.selected = Some(tag);
                         }
                         Err(e) => self.import_error = Some(e),
                     }
@@ -1858,108 +1815,15 @@ impl Launcher {
             );
             return;
         }
-        let installed = backend::installed();
-        // Updating PavoHorizon must use stable game resources, not whichever Nightly happens
-        // to sort first in the shared versions directory. Keep the current Pavo base only when
-        // it is a still-installed stable release; otherwise honor the user's stable selection,
-        // then another installed stable release. If none exists, stop and ask the player to import a game build.
-        let stable = |tag: &str| backend::is_game_tag(tag);
-        let selected_stable = self
-            .settings
-            .selected
-            .as_deref()
-            .filter(|tag| installed.iter().any(|installed| installed == *tag))
-            .filter(|tag| stable(tag))
-            .map(str::to_owned);
-        let existing_stable_base = installed
-            .iter()
-            .filter(|tag| build_import::is_pavo(tag))
-            .filter_map(|tag| build_import::pavo_base(tag))
-            .find(|base| stable(base) && installed.contains(base));
-        let base = selected_stable
-            .clone()
-            .or(existing_stable_base)
-            .or_else(|| {
-                installed
-                    .iter()
-                    .find(|tag| stable(tag) && backend::is_prepared(tag))
-                    .cloned()
-            })
-            .or(selected_stable)
-            .or_else(|| installed.iter().find(|tag| stable(tag)).cloned());
-        if let Some(base) = base {
-            if backend::is_prepared(&base) {
-                self.start_pavo_import(path, base, cx);
-            } else {
-                self.pavo_after_prepare = Some((path, base.clone()));
-                self.settings.selected = Some(base);
-                if !self.save_settings() {
-                    let error = self
-                        .settings_save_error
-                        .clone()
-                        .unwrap_or_else(|| "Could not select the installed base version.".into());
-                    if let Some((path, _)) = self.pavo_after_prepare.take() {
-                        self.pavo_fail(Some(path), error);
-                    }
-                    return;
-                }
-                self.prepare(backend::MinecraftFrom::Mojang);
-            }
-            return;
-        }
-        // Match the original Horizon launcher's clean-install sequence: install the newest
-        // signed game build (including the current Nightly), prepare its resources, then layer
-        // our PavoHorizon client over it. This is a private base dependency, not an entry in
-        // PavoHorizon's default install catalog; imported-version management still exposes it.
-        let base_release = match &self.releases {
-            Load::Ready(releases) => backend::latest(releases).cloned(),
-            _ => None,
-        };
-        if let Some(release) = base_release {
-            let base = release.tag.clone();
-            if installed.contains(&base) {
-                if backend::is_prepared(&base) {
-                    self.start_pavo_import(path, base, cx);
-                } else {
-                    self.pavo_after_prepare = Some((path, base.clone()));
-                    self.settings.selected = Some(base);
-                    if !self.save_settings() {
-                        let error = self.settings_save_error.clone().unwrap_or_else(|| {
-                            "Could not select the installed base version.".into()
-                        });
-                        if let Some((path, _)) = self.pavo_after_prepare.take() {
-                            self.pavo_fail(Some(path), error);
-                        }
-                        return;
-                    }
-                    self.prepare(backend::MinecraftFrom::Mojang);
-                }
-            } else {
-                self.pavo_after_install = Some(path);
-                self.install_pavo_base(&release);
-            }
-            return;
-        }
-        self.pavo_fail(
-            Some(path),
-            "No compatible signed Horizon game build is available for the initial PavoHorizon installation. Retry when the release list is available.".into(),
-        );
-    }
-
-    fn start_pavo_import(
-        &mut self,
-        path: std::path::PathBuf,
-        base: String,
-        cx: &mut Context<Self>,
-    ) {
         let tx = self.tx.clone();
         std::thread::spawn(move || {
-            let result = build_import::import_pavo_remote(&path, Some(&base));
+            let result = build_import::import_pavo_remote(&path);
             let _ = std::fs::remove_file(&path);
             let _ = tx.send(Msg::Imported(result));
         });
         cx.notify();
     }
+
 
     fn pavo_fail(&mut self, path: Option<std::path::PathBuf>, error: String) {
         if let Some(path) = path {
