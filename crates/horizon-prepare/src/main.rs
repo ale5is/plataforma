@@ -131,7 +131,8 @@ fn main() -> ExitCode {
         };
         let parsed = match flag.as_str() {
             "--prepare" | "--server-jar" | "--check"
-                if assets.is_some() && assets.as_deref() != Some(std::ffi::OsStr::new("compile-exporters")) =>
+                if assets.is_some()
+                    && assets.as_deref() != Some(std::ffi::OsStr::new("compile-exporters")) =>
             {
                 Err(format!("{flag} is for preparing, not for asset copying"))
             }
