@@ -168,7 +168,14 @@ mod tests {
         let sums = sums_file(&[("PavoHorizon-client-windows-x64.zip".into(), sha256_hex(b"client"))]);
         let signature = client_key.sign(TAG, sums.as_bytes());
         let fetch = |url: &str| -> Result<Option<Vec<u8>>, String> {
-            Ok(Some(if url.ends_with(SIGNATURE) { signature.clone() } else { sums.clone() }.into_bytes()))
+            Ok(Some(
+                if url.ends_with(SIGNATURE) {
+                    signature.clone()
+                } else {
+                    sums.clone()
+                }
+                .into_bytes(),
+            ))
         };
         assert_eq!(
             client_digest_with_keys(
@@ -183,7 +190,9 @@ mod tests {
         let replay = |url: &str| -> Result<Option<Vec<u8>>, String> {
             Ok(Some(if url.ends_with(SIGNATURE) { signature.clone() } else { sums.clone() }.into_bytes()))
         };
-        assert!(client_digest(TAG, "PavoHorizon-client-windows-x64.zip", replay).is_err());
+        assert!(
+            client_digest(TAG, "PavoHorizon-client-windows-x64.zip", replay).is_err()
+        );
         let wrong = |_: &str| -> Result<Option<Vec<u8>>, String> { Ok(None) };
         assert!(client_digest(TAG, "PavoHorizon-client-windows-x64.zip", wrong).is_err());
     }
