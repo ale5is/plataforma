@@ -73,7 +73,7 @@ jobs:
           fi
 
           files="$(git diff --name-only "$base" "$HEAD_SHA")"
-          if printf '%s\n' "$files" | grep -Eq '^(Cargo\.toml|Cargo\.lock|crates/horizon-client-render/(Cargo\.toml|src/(atlas_sources\.rs|gfx\.rs|gfx/))|crates/horizon-client(-lib)?/(Cargo\.toml)|crates/horizon-client/src/game/packs\.rs)$'; then
+          if printf '%s\n' "$files" | grep -Eq '^(\.github/workflows/check-resource-pack-textures\.yml|Cargo\.toml|Cargo\.lock|crates/horizon-client-render/(Cargo\.toml|src/(atlas_sources\.rs|gfx\.rs|gfx/))|crates/horizon-client(-lib)?/(Cargo\.toml)|crates/horizon-client/src/game/packs\.rs)$'; then
             echo "client=true" >> "$GITHUB_OUTPUT"
           else
             echo "client=false" >> "$GITHUB_OUTPUT"
