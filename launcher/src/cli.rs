@@ -1536,6 +1536,110 @@ fn execute(command: Cmd, as_json: bool) -> Result<(), String> {
                 }
             }
         }
+        Cmd::Account { action } => {
+            let mut accounts = Accounts::load();
+            match action.unwrap_or(AccountCmd::List) {
+                AccountCmd::List => {
+                    if as_json {
+                        json(serde_json::json!({
+                            "accounts": accounts.accounts.iter().map(|a| serde_json::json!({
+                                "name": a.name, "uuid": a.uuid,
+                                "selected": accounts.selected.as_ref() == Some(&a.uuid)
+                            })).collect::<Vec<_>>(),
+                            "offline": accounts.offline,
+                            "offline_selected": accounts.offline_selected
+                        }));
+                    } else if accounts.accounts.is_empty() {
+                        println!("No Microsoft accounts are saved.");
+                    } else {
+                        for a in &accounts.accounts {
+                            let selected = if accounts.selected.as_ref() == Some(&a.uuid) { "*" } else { " " };
+                            println!("{selected} {} ({})", a.name, a.uuid);
+                        }
+                    }
+                }
+                AccountCmd::Select { who } => {
+                    let uuid = accounts.find(&who).map(|a| a.uuid.clone())
+                        .ok_or_else(|| format!("No signed-in account {who}."))?;
+                    accounts.play_as(account::store(), account::Player::Microsoft(uuid))?;
+                    accounts.save()?;
+                    println!("Selected {}.", accounts.selected().map(|a| a.name.as_str()).unwrap_or("account"));
+                }
+                AccountCmd::SignOut { who } => {
+                    let uuid = accounts.find(&who).map(|a| a.uuid.clone())
+                        .ok_or_else(|| format!("No signed-in account {who}."))?;
+                    accounts.remove(account::store(), &uuid)?;
+                    accounts.save()?;
+                    println!("Signed out {who}.");
+                }
+                AccountCmd::Offline { name } => {
+                    let player = name.map(account::Player::Offline).unwrap_or(account::Player::GameName);
+                    accounts.play_as(account::store(), player)?;
+                    accounts.save()?;
+                    println!("Offline player selected.");
+                }
+                AccountCmd::ForgetOffline { name } => {
+                    accounts.remove_offline(&name, &backend::data_dir().join("skins"))?;
+                    accounts.save()?;
+                    println!("Forgot offline player {name}.");
+                }
+                AccountCmd::SignIn { target } => {
+                    let sign_in = if let Some(who) = target {
+                        let existing = accounts.find(&who).cloned()
+                            .ok_or_else(|| format!("No signed-in account {who} to renew."))?;
+                        account::SignIn::start_for(existing)
+                    } else { account::SignIn::start() };
+                    let mut shown_code = false;
+                    loop {
+                        match sign_in.state() {
+                            account::SignInState::Starting => {}
+                            account::SignInState::Code(code) if !shown_code => {
+                                println!("Open {} and enter {}", code.verification_uri, code.user_code);
+                                shown_code = true;
+                            }
+                            account::SignInState::Working(_) | account::SignInState::Code(_) => {}
+                            account::SignInState::Done(Ok(a)) => { println!("Signed in as {}.", a.name); break; }
+                            account::SignInState::Done(Err(e)) => return Err(e),
+                        }
+                        std::thread::sleep(std::time::Duration::from_millis(150));
+                    }
+                }
+                AccountCmd::Refresh { who } => {
+                    let existing = accounts.find(&who).cloned()
+                        .ok_or_else(|| format!("No signed-in account {who}."))?;
+                    let sign_in = account::SignIn::start_for(existing);
+                    loop {
+                        match sign_in.state() {
+                            account::SignInState::Done(Ok(a)) => { println!("Refreshed {}.", a.name); break; }
+                            account::SignInState::Done(Err(e)) => return Err(e),
+                            _ => std::thread::sleep(std::time::Duration::from_millis(150)),
+                        }
+                    }
+                }
+                AccountCmd::Session { .. } | AccountCmd::Skin { .. } => {
+                    return Err("This account operation is available from the PavoHorizon launcher window.".into());
+                }
+            }
+        }
+        Cmd::Benchmark { repeats } => {
+            if repeats == 0 || repeats > 50 {
+                return Err("benchmark --repeats must be between 1 and 50.".into());
+            }
+            let dir = backend::data_dir().join("benchmarks");
+            std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+            for index in 0..repeats {
+                let out = dir.join(format!("launcher-cli-{}-{index}.json",
+                    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+                        .unwrap_or_default().as_secs()));
+                let status = Command::new(std::env::current_exe().map_err(|e| e.to_string())?)
+                    .env("HORIZON_LAUNCHER_BENCH", &out)
+                    .status().map_err(|e| e.to_string())?;
+                if !status.success() || !out.is_file() {
+                    return Err(format!("Benchmark run {} did not produce a report.", index + 1));
+                }
+            }
+            println!("Saved {repeats} local benchmark reports in {}.", dir.display());
+        }
         Cmd::NoAi { state } => {
             if let Some(state) = state {
                 backend::set_no_ai(state == "on")?;

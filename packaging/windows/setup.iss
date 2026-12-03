@@ -17,7 +17,7 @@
 AppId={{6F0C3B7E-4A1D-4C8B-9E52-3D7A1F2B8C90}
 AppName={#AppName}
 AppVersion={#AppVersion}
-AppVerName={#AppName} {#AppVersion}
+AppVerName={#AppName} 1.0
 AppPublisher=PavoHorizon
 DefaultDirName={localappdata}\Programs\PavoHorizon
 DisableDirPage=yes

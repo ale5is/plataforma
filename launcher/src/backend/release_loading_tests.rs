@@ -3,7 +3,6 @@ fn upstream_repository_releases_are_neither_game_nor_launcher_updates() {
     let game = Release {
         tag: "v0.2.97".into(),
         name: "Horizon".into(),
-        body: String::new(),
         date: String::new(),
         time: String::new(),
         asset: Some((
@@ -16,7 +15,6 @@ fn upstream_repository_releases_are_neither_game_nor_launcher_updates() {
     let launcher = Release {
         tag: "launcher@99.0.0".into(),
         name: "Horizon Launcher".into(),
-        body: String::new(),
         date: String::new(),
         time: String::new(),
         asset: Some((

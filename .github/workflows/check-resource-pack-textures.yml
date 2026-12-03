@@ -14,6 +14,7 @@ on:
       - crates/horizon-client-lib/Cargo.toml
       - crates/horizon-client/Cargo.toml
       - crates/horizon-client/src/game/packs.rs
+      - .github/workflows/check-resource-pack-textures.yml
   pull_request:
     branches:
       - main
