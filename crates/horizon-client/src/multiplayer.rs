@@ -353,12 +353,8 @@ pub fn save_server_icon(saves: &Path, address: &str, png: &[u8]) {
     }
 }
 
-/// Horizon's official survival server: a name and an address like any entry. The address is
-/// The built-in official server address, used until the launcher supplies another.
-pub const OFFICIAL_SERVER: (&str, &str) = (
-    "Horizon Official",
-    OFFICIAL_ADDRESS,
-);
+/// Horizon's official survival server: a name and an address like any entry.
+pub const OFFICIAL_SERVER: (&str, &str) = ("Horizon Official", OFFICIAL_ADDRESS);
 /// Beside servers.dat once the official server was offered, so a player who
 /// deletes it never gets it back: the address offered, so a new one moves the
 /// list once. The launcher writes the same file.
