@@ -284,9 +284,7 @@ fn base_for(
     requested: Option<&str>,
     selected: Option<&str>,
 ) -> Result<String, String> {
-    let usable = |v: &str| {
-        (official(v) || is_imported(v)) && installed.iter().any(|tag| tag == v)
-    };
+    let usable = |v: &str| (official(v) || is_imported(v)) && installed.iter().any(|tag| tag == v);
     match requested {
         Some(base) if usable(base) => Ok(base.to_owned()),
         Some(base) => Err(format!("{base} is not an installed release or imported build.")),
@@ -368,18 +366,21 @@ fn verify_archive_sha256(path: &Path, expected: &str) -> Result<(), String> {
     let mut hasher = Sha256::new();
     let mut buffer = [0u8; 64 * 1024];
     loop {
-        let count = file.read(&mut buffer)
+        let count = file
+            .read(&mut buffer)
             .map_err(|error| format!("Could not hash the PavoHorizon package: {error}"))?;
-        if count == 0 { break; }
+        if count == 0 {
+            break;
+        }
         hasher.update(&buffer[..count]);
     }
-    let actual: String = hasher.finalize().iter()
+    let actual: String = hasher
+        .finalize()
+        .iter()
         .map(|byte| format!("{byte:02x}"))
         .collect();
     if actual != expected {
-        return Err(
-            "The PavoHorizon package does not match its signed SHA-256 digest.".into(),
-        );
+        return Err("The PavoHorizon package does not match its signed SHA-256 digest.".into());
     }
     Ok(())
 }
@@ -388,41 +389,59 @@ fn verify_archive_sha256(path: &Path, expected: &str) -> Result<(), String> {
 /// entries. The package is staged in a private directory and is not visible as installed yet.
 fn extract_pavo_package(archive_path: &Path, destination: &Path) -> Result<(), String> {
     let file = fs::File::open(archive_path).map_err(|e| format!("Could not open package: {e}"))?;
-    let mut archive = zip::ZipArchive::new(file).map_err(|e| format!("Invalid PavoHorizon ZIP: {e}"))?;
+    let mut archive =
+        zip::ZipArchive::new(file).map_err(|e| format!("Invalid PavoHorizon ZIP: {e}"))?;
     let mut total = 0u64;
     for index in 0..archive.len() {
-        let mut entry = archive.by_index(index).map_err(|e| format!("Invalid package entry: {e}"))?;
+        let mut entry = archive
+            .by_index(index)
+            .map_err(|e| format!("Invalid package entry: {e}"))?;
         let relative = entry
             .enclosed_name()
             .ok_or_else(|| format!("Unsafe path in PavoHorizon package: {}", entry.name()))?;
         if relative.as_os_str().is_empty()
-            || relative.components().any(|part| !matches!(part, std::path::Component::Normal(_)))
+            || relative
+                .components()
+                .any(|part| !matches!(part, std::path::Component::Normal(_)))
         {
-            return Err(format!("Unsafe path in PavoHorizon package: {}", entry.name()));
+            return Err(format!(
+                "Unsafe path in PavoHorizon package: {}",
+                entry.name()
+            ));
         }
         let target = destination.join(relative);
         if entry.is_dir() {
-            fs::create_dir_all(&target).map_err(|e| format!("Could not create package directory: {e}"))?;
+            fs::create_dir_all(&target)
+                .map_err(|e| format!("Could not create package directory: {e}"))?;
             continue;
         }
         if !entry.is_file() {
-            return Err(format!("Unsupported non-file entry in package: {}", entry.name()));
+            return Err(format!(
+                "Unsupported non-file entry in package: {}",
+                entry.name()
+            ));
         }
         let size = entry.size();
-        total = total.checked_add(size).ok_or("PavoHorizon package size overflow.")?;
+        total = total
+            .checked_add(size)
+            .ok_or("PavoHorizon package size overflow.")?;
         if size > MAX_PACKAGE_BYTES || total > MAX_PACKAGE_BYTES {
             return Err("PavoHorizon package exceeds the 4 GiB safety limit.".into());
         }
         if let Some(parent) = target.parent() {
-            fs::create_dir_all(parent).map_err(|e| format!("Could not create package directory: {e}"))?;
+            fs::create_dir_all(parent)
+                .map_err(|e| format!("Could not create package directory: {e}"))?;
         }
-        let mut output = fs::File::create(&target).map_err(|e| format!("Could not create package file: {e}"))?;
+        let mut output =
+            fs::File::create(&target).map_err(|e| format!("Could not create package file: {e}"))?;
         let copied = std::io::copy(&mut entry, &mut output)
             .map_err(|e| format!("Could not extract {}: {e}", target.display()))?;
         if copied != size {
             return Err(format!("Truncated package entry: {}", target.display()));
         }
-        output.flush().map_err(|e| format!("Could not flush package file: {e}"))?;
+        output
+            .flush()
+            .map_err(|e| format!("Could not flush package file: {e}"))?;
     }
     Ok(())
 }
@@ -445,7 +464,9 @@ fn validate_pavo_package(dir: &Path, release_tag: &str) -> Result<serde_json::Va
         || commit.len() != 40
         || !commit.bytes().all(|byte| byte.is_ascii_hexdigit())
     {
-        return Err("PavoHorizon package metadata does not match this stable Windows x64 release.".into());
+        return Err(
+            "PavoHorizon package metadata does not match this stable Windows x64 release.".into(),
+        );
     }
     for required in [
         "horizon-client.exe",
@@ -459,7 +480,9 @@ fn validate_pavo_package(dir: &Path, release_tag: &str) -> Result<serde_json::Va
         "mods/horizon/src/test/java/dev/horizonlab/parity/VanillaHeightmapOracle.java",
     ] {
         if !dir.join(required).is_file() {
-            return Err(format!("PavoHorizon package is incomplete: missing {required}."));
+            return Err(format!(
+                "PavoHorizon package is incomplete: missing {required}."
+            ));
         }
     }
     // A signed package must carry the complete, source-matched exporter bytecode. The
@@ -471,7 +494,8 @@ fn validate_pavo_package(dir: &Path, release_tag: &str) -> Result<serde_json::Va
         );
     }
     let lock: serde_json::Value = serde_json::from_slice(
-        &fs::read(dir.join("research-lock.json")).map_err(|e| format!("Missing research lock: {e}"))?,
+        &fs::read(dir.join("research-lock.json"))
+            .map_err(|e| format!("Missing research lock: {e}"))?,
     )
     .map_err(|e| format!("Invalid research-lock.json: {e}"))?;
     if lock["minecraft"]["version"].as_str() != Some("26.3") {
@@ -480,9 +504,12 @@ fn validate_pavo_package(dir: &Path, release_tag: &str) -> Result<serde_json::Va
     if contains_minecraft_jar(dir)? {
         return Err("The PavoHorizon package unexpectedly contains a Minecraft JAR.".into());
     }
-    let client = fs::read(dir.join(CLIENT)).map_err(|e| format!("Could not read game client: {e}"))?;
+    let client =
+        fs::read(dir.join(CLIENT)).map_err(|e| format!("Could not read game client: {e}"))?;
     if !is_game(&client) || !is_windows_x64_pe(&client) {
-        return Err("The package's horizon-client.exe is not a valid PavoHorizon Windows x64 game.".into());
+        return Err(
+            "The package's horizon-client.exe is not a valid PavoHorizon Windows x64 game.".into(),
+        );
     }
     let preparer = fs::read(dir.join("horizon-prepare.exe"))
         .map_err(|e| format!("Could not read resource preparer: {e}"))?;
@@ -493,7 +520,9 @@ fn validate_pavo_package(dir: &Path, release_tag: &str) -> Result<serde_json::Va
 }
 
 fn contains_minecraft_jar(dir: &Path) -> Result<bool, String> {
-    for entry in fs::read_dir(dir).map_err(|e| format!("Could not inspect package contents: {e}"))? {
+    for entry in
+        fs::read_dir(dir).map_err(|e| format!("Could not inspect package contents: {e}"))?
+    {
         let entry = entry.map_err(|e| format!("Could not inspect package contents: {e}"))?;
         let path = entry.path();
         if path.is_dir() {
@@ -531,23 +560,31 @@ fn install_pavo_package(path: &Path, release_tag: &str) -> Result<String, String
     if file_size > MAX_PACKAGE_BYTES {
         return Err("PavoHorizon package exceeds the 4 GiB safety limit.".into());
     }
-    let mut file = fs::File::open(path)
-        .map_err(|e| format!("Could not read PavoHorizon package: {e}"))?;
+    let mut file =
+        fs::File::open(path).map_err(|e| format!("Could not read PavoHorizon package: {e}"))?;
     let mut hasher = Sha256::new();
     let mut buffer = [0u8; 64 * 1024];
     loop {
-        let count = file.read(&mut buffer)
+        let count = file
+            .read(&mut buffer)
             .map_err(|e| format!("Could not hash PavoHorizon package: {e}"))?;
         if count == 0 { break; }
         hasher.update(&buffer[..count]);
     }
-    let archive_hash = hasher.finalize().iter()
+    let archive_hash = hasher
+        .finalize()
+        .iter()
         .map(|byte| format!("{byte:02x}"))
         .collect::<String>();
     if destination.join(".installed").is_file() {
-        let existing = fs::read_to_string(destination.join(PAVO_RECORD)).ok()
+        let existing = fs::read_to_string(destination.join(PAVO_RECORD))
+            .ok()
             .and_then(|record| serde_json::from_str::<serde_json::Value>(&record).ok());
-        if existing.as_ref().and_then(|record| record["sha256"].as_str()) == Some(archive_hash.as_str()) {
+        if existing
+            .as_ref()
+            .and_then(|record| record["sha256"].as_str())
+            == Some(archive_hash.as_str())
+        {
             // A matching archive hash alone does not prove the installed files stayed intact.
             // Revalidate the actual executables, pinned inputs and exporter bundle before reuse.
             validate_pavo_package(&destination, release_tag)?;
@@ -555,12 +592,17 @@ fn install_pavo_package(path: &Path, release_tag: &str) -> Result<String, String
             // This lets a player keep an explicitly selected imported version.
             return Ok(tag);
         }
-        return Err(format!("{tag} is already installed with different contents; published releases are immutable."));
+        return Err(format!(
+            "{tag} is already installed with different contents; published releases are immutable."
+        ));
     }
     static INSTALLS: AtomicUsize = AtomicUsize::new(0);
     let suffix = INSTALLS.fetch_add(1, Ordering::Relaxed);
-    let partial = versions.join(".importing").join(format!("{}-{}-{suffix}", tag, std::process::id()));
-    fs::create_dir_all(&partial).map_err(|e| format!("Could not stage PavoHorizon package: {e}"))?;
+    let partial = versions
+        .join(".importing")
+        .join(format!("{}-{}-{suffix}", tag, std::process::id()));
+    fs::create_dir_all(&partial)
+        .map_err(|e| format!("Could not stage PavoHorizon package: {e}"))?;
     let result = (|| -> Result<(), String> {
         extract_pavo_package(path, &partial)?;
         let metadata = validate_pavo_package(&partial, release_tag)?;
@@ -1465,8 +1507,16 @@ mod tests {
         assert!(is_visible_imported_version("imported-2026-11-30-abcdef0"));
         assert!(!is_visible_imported_version("launcher@1.0.0"));
         assert!(!is_visible_imported_version("native-abcdef0-0123456789ab"));
-        assert!(!visible_imported_version("nightly-2026-11-30-1234567", true, false));
-        assert!(!visible_imported_version("nightly-2026-11-30-1234567", false, true));
+        assert!(!visible_imported_version(
+            "nightly-2026-11-30-1234567",
+            true,
+            false
+        ));
+        assert!(!visible_imported_version(
+            "nightly-2026-11-30-1234567",
+            false,
+            true
+        ));
     }
 
     #[test]
@@ -1507,7 +1557,9 @@ mod tests {
             Some("client@1.0.0".to_string())
         );
         assert_eq!(
-            remote_tag_from_path(Path::new("pavohorizon-client-build-47095582052-12345-2.zip")),
+            remote_tag_from_path(Path::new(
+                "pavohorizon-client-build-47095582052-12345-2.zip"
+            )),
             None
         );
         assert_eq!(
