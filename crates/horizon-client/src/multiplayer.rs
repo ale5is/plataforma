@@ -20,6 +20,9 @@ const SERVER_DIRECT: crate::clipboard::FieldId = ("server.direct", 0);
 const FRIEND_CODE: crate::clipboard::FieldId = ("friend.code", 0);
 const FRIEND_RELAY: crate::clipboard::FieldId = ("friend.relay", 0);
 
+const OFFICIAL_ADDRESS: &str = "play.playhorizon.dev";
+const OFFICIAL_PREVIOUS: &[&str] = &["horizon.bunchy7s.dev"];
+
 /// The result of pinging one address.
 #[derive(Clone, Debug)]
 pub enum Ping {
@@ -351,10 +354,10 @@ pub fn save_server_icon(saves: &Path, address: &str, png: &[u8]) {
 }
 
 /// Horizon's official survival server: a name and an address like any entry. The address is
-/// `horizon_telemetry::server_status::OFFICIAL_ADDRESS`, the one place it is kept.
+/// The built-in official server address, used until the launcher supplies another.
 pub const OFFICIAL_SERVER: (&str, &str) = (
     "Horizon Official",
-    horizon_telemetry::server_status::OFFICIAL_ADDRESS,
+    OFFICIAL_ADDRESS,
 );
 /// Beside servers.dat once the official server was offered, so a player who
 /// deletes it never gets it back: the address offered, so a new one moves the
@@ -388,7 +391,7 @@ pub fn add_official_server(game_dir: &Path) -> std::io::Result<()> {
     let file = game_dir.join("servers.dat");
     let _guard = SAVING.lock();
     let mut list = servers::load(&file);
-    let previous = horizon_telemetry::server_status::OFFICIAL_PREVIOUS;
+    let previous = OFFICIAL_PREVIOUS;
     if move_official(&mut list, address, previous) {
         servers::save(&file, &list)?;
     }
