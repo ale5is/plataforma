@@ -9,6 +9,11 @@ on:
       - Cargo.lock
       - crates/horizon-core/src/no_ai.rs
       - crates/horizon-client-render/Cargo.toml
+      - crates/horizon-client-render/src/**
+      - crates/horizon-client-input/src/**
+      - crates/horizon-client-lib/src/**
+      - crates/horizon-client/src/**
+      - crates/horizon-core/src/**
       - crates/horizon-client-render/src/atlas_sources.rs
       - crates/horizon-client-render/src/extras.rs
       - crates/horizon-client-render/src/gfx.rs
@@ -35,6 +40,11 @@ on:
       - Cargo.lock
       - crates/horizon-core/src/no_ai.rs
       - crates/horizon-client-render/Cargo.toml
+      - crates/horizon-client-render/src/**
+      - crates/horizon-client-input/src/**
+      - crates/horizon-client-lib/src/**
+      - crates/horizon-client/src/**
+      - crates/horizon-core/src/**
       - crates/horizon-client-render/src/atlas_sources.rs
       - crates/horizon-client-render/src/extras.rs
       - crates/horizon-client-render/src/gfx.rs
@@ -98,7 +108,7 @@ jobs:
           fi
 
           files="$(git diff --name-only "$base" "$HEAD_SHA")"
-          if printf '%s\n' "$files" | grep -Eq '^(\.github/workflows/check-resource-pack-textures\.yml|Cargo\.toml|Cargo\.lock|crates/horizon-core/src/no_ai\.rs|crates/horizon-client-render/(Cargo\.toml|src/(atlas_sources\.rs|extras\.rs|gfx\.rs|gfx/))|crates/horizon-client(-lib)?/Cargo\.toml|crates/horizon-client/src/(entry\.rs|game\.rs|game/(agent_settings|control|integrated|packs|remote|repro|saving|scrub|startup_menu)\.rs))$'; then
+          if printf '%s\n' "$files" | grep -Eq '^(\.github/workflows/check-resource-pack-textures\.yml|Cargo\.toml|Cargo\.lock|crates/horizon-(core|client-render|client-input|client-lib|client)/)'; then
             echo "client=true" >> "$GITHUB_OUTPUT"
           else
             echo "client=false" >> "$GITHUB_OUTPUT"
