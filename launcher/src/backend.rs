@@ -581,20 +581,17 @@ fn own_tag_of(tag: Option<&str>, injected: Option<&str>) -> String {
     }
 }
 
-/// Where a tag or version stands among Horizon's releases (docs/versioning.md): the tags from
-/// before 0.2 (`vYYYY.MM.DD[.N]`, `launcher-vX.Y.Z`) and bare versions first, compared number by
-/// number with missing parts as zero and anything after a `-` ignored, as launchers always did;
-/// then the 0.2 tags (`vX.Y.Z`, `launcher@X.Y.Z`) in semver's order, a pre-release
-/// (`v0.3.0-rc.1`) before its release. This fork's game releases may add a fourth number, its
-/// own revision of Horizon's version: `v0.2.97.1` follows `v0.2.97` and comes before `v0.2.98`.
+/// Orders installed version folders: legacy Horizon tags retain their historical ordering,
+/// while launcher, PavoHorizon client (`client@X.Y.Z`) and game release tags use semver ordering.
+/// Imported Nightlies sort after stable releases for display, but are not official install choices.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum ReleaseOrder {
     /// Numbers without trailing zeros, so 1.2 and 1.2.0 are equal.
     Before02(Vec<u64>),
     /// Major, minor, patch and the fork's revision (0 when the tag has none).
     Semver([u64; 4], Prerelease),
-    /// A Nightly (`nightly-<date>-<commit>`), by its date: newer than every release, since the
-    /// Nightly is the only build Horizon ships.
+    /// An externally imported Nightly (`nightly-<date>-<commit>`), by date; kept distinct from
+    /// official PavoHorizon packages and stable game releases.
     Nightly(String),
 }
 
