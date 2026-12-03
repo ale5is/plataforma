@@ -1838,7 +1838,6 @@ impl Launcher {
     fn pavo_build_panel(&self, cx: &mut Context<Self>) -> Div {
         let t = self.theme;
         let installed_pavo = self.installed.iter().any(|tag| build_import::is_pavo(tag));
-        let installed_stable_base = self.installed.iter().any(|tag| backend::is_game_tag(tag));
         let update_available = match &self.pavo_release {
             Load::Ready(release) => {
                 installed_pavo
@@ -1888,50 +1887,6 @@ impl Launcher {
                 .into_any_element()
         } else {
             match &self.pavo_release {
-                Load::Ready(_) if matches!(&self.releases, Load::Loading) => div()
-                    .text_color(t.muted)
-                    .child("Checking compatible game files…")
-                    .into_any_element(),
-                Load::Ready(_) if matches!(&self.releases, Load::Failed(_)) => button(
-                    "retry-game-releases",
-                    tr("Retry game files"),
-                    Kind::Secondary,
-                    &t,
-                )
-                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                    this.fetch_releases();
-                    cx.notify();
-                }))
-                .into_any_element(),
-                Load::Ready(_)
-                    if matches!(
-                        &self.releases,
-                        Load::Ready(releases) if backend::latest(releases).is_none()
-                    ) && !installed_stable_base =>
-                {
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(px(10.))
-                        .child(text(theme::MICRO).text_color(t.muted).child(tr(
-                            "No signed game base is published in PavoHorizon releases yet.",
-                        )))
-                        .child(
-                            button(
-                                "retry-game-releases",
-                                tr("Retry game files"),
-                                Kind::Secondary,
-                                &t,
-                            )
-                            .on_click(cx.listener(
-                                |this, _: &ClickEvent, _, cx| {
-                                    this.fetch_releases();
-                                    cx.notify();
-                                },
-                            )),
-                        )
-                        .into_any_element()
-                }
                 Load::Ready(_) => {
                     let button = button(
                         "install-pavohorizon",
