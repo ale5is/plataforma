@@ -435,12 +435,15 @@ fn validate_pavo_package(dir: &Path, release_tag: &str) -> Result<serde_json::Va
     )
     .map_err(|e| format!("Invalid PavoHorizon package metadata: {e}"))?;
     let expected_version = release_tag.strip_prefix("client@").unwrap_or_default();
+    let commit = metadata["commit"].as_str().unwrap_or_default();
     if metadata["product"].as_str() != Some("PavoHorizon")
         || metadata["version"].as_str() != Some(expected_version)
         || metadata["platform"].as_str() != Some("windows")
         || metadata["architecture"].as_str() != Some("x86_64")
         || metadata["minecraft_version"].as_str() != Some("26.3")
         || metadata["includes_minecraft_files"].as_bool() != Some(false)
+        || commit.len() != 40
+        || !commit.bytes().all(|byte| byte.is_ascii_hexdigit())
     {
         return Err("PavoHorizon package metadata does not match this stable Windows x64 release.".into());
     }
@@ -465,6 +468,9 @@ fn validate_pavo_package(dir: &Path, release_tag: &str) -> Result<serde_json::Va
     if lock["minecraft"]["version"].as_str() != Some("26.3") {
         return Err("PavoHorizon package targets an unexpected Minecraft version.".into());
     }
+    if contains_minecraft_jar(dir)? {
+        return Err("The PavoHorizon package unexpectedly contains a Minecraft JAR.".into());
+    }
     let client = fs::read(dir.join(CLIENT)).map_err(|e| format!("Could not read game client: {e}"))?;
     if !is_game(&client) || !is_windows_x64_pe(&client) {
         return Err("The package's horizon-client.exe is not a valid PavoHorizon Windows x64 game.".into());
@@ -475,6 +481,24 @@ fn validate_pavo_package(dir: &Path, release_tag: &str) -> Result<serde_json::Va
         return Err("The package's horizon-prepare.exe is not a Windows x64 executable.".into());
     }
     Ok(metadata)
+}
+
+fn contains_minecraft_jar(dir: &Path) -> Result<bool, String> {
+    for entry in fs::read_dir(dir).map_err(|e| format!("Could not inspect package contents: {e}"))? {
+        let entry = entry.map_err(|e| format!("Could not inspect package contents: {e}"))?;
+        let path = entry.path();
+        if path.is_dir() {
+            if contains_minecraft_jar(&path)? {
+                return Ok(true);
+            }
+        } else if path
+            .extension()
+            .is_some_and(|extension| extension.eq_ignore_ascii_case("jar"))
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 fn is_windows_x64_pe(bytes: &[u8]) -> bool {
