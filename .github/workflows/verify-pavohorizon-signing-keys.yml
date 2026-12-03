@@ -49,7 +49,7 @@ jobs:
             pub_pem="$(mktemp)"
             message="$(mktemp)"
             signature="$(mktemp)"
-            trap 'rm -f "$key_der" "$pub_der" "$pinned_der" "$pub_pem" "$message" "$signature"' EXIT
+            trap 'rm -f "${key_der:-}" "${pub_der:-}" "${pinned_der:-}" "${pub_pem:-}" "${message:-}" "${signature:-}"' EXIT
             if ! printf '%s' "$secret" | base64 --decode > "$key_der" 2>/dev/null; then
               echo "::error::$label secret is not valid base64."
               return 1
@@ -109,7 +109,7 @@ jobs:
             pub_pem="$(mktemp)"
             message="$(mktemp)"
             signature="$(mktemp)"
-            trap 'rm -f "$key_der" "$pub_der" "$pinned_der" "$pub_pem" "$message" "$signature"' EXIT
+            trap 'rm -f "${key_der:-}" "${pub_der:-}" "${pinned_der:-}" "${pub_pem:-}" "${message:-}" "${signature:-}"' EXIT
             if ! printf '%s' "$secret" | base64 --decode > "$key_der" 2>/dev/null; then
               echo "::error::$label secret is not valid base64."
               return 1
