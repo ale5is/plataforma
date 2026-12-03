@@ -354,15 +354,28 @@ fn verify_remote_archive(path: &Path, tag: &str) -> Result<(), String> {
 }
 
 fn verify_archive_sha256(path: &Path, expected: &str) -> Result<(), String> {
-    let bytes =
-        fs::read(path).map_err(|error| format!("Could not read the client archive: {error}"))?;
-    let actual: String = Sha256::digest(&bytes)
-        .iter()
+    let size = fs::metadata(path)
+        .map_err(|error| format!("Could not inspect the PavoHorizon package: {error}"))?
+        .len();
+    if size > MAX_PACKAGE_BYTES {
+        return Err("PavoHorizon package exceeds the 4 GiB safety limit.".into());
+    }
+    let mut file = fs::File::open(path)
+        .map_err(|error| format!("Could not read the PavoHorizon package: {error}"))?;
+    let mut hasher = Sha256::new();
+    let mut buffer = [0u8; 64 * 1024];
+    loop {
+        let count = file.read(&mut buffer)
+            .map_err(|error| format!("Could not hash the PavoHorizon package: {error}"))?;
+        if count == 0 { break; }
+        hasher.update(&buffer[..count]);
+    }
+    let actual: String = hasher.finalize().iter()
         .map(|byte| format!("{byte:02x}"))
         .collect();
     if actual != expected {
         return Err(
-            "The PavoHorizon client archive does not match its signed SHA-256 digest.".into(),
+            "The PavoHorizon package does not match its signed SHA-256 digest.".into(),
         );
     }
     Ok(())
