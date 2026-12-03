@@ -1857,14 +1857,15 @@ impl Launcher {
                 .text_color(t.danger)
                 .child(format!("Could not check PavoHorizon: {error}")),
             Load::Ready(release) => {
+                let version = release.tag.strip_prefix("client@").unwrap_or("1.0");
                 text(theme::MICRO)
                     .text_color(t.muted)
                     .child(if update_available {
-                        format!("Update available · {} · {}", release.tag, release.date)
+                        format!("Update available · {version} · {}", release.date)
                     } else if installed_pavo {
-                        format!("PavoHorizon 1.0 installed · {}", release.tag)
+                        format!("PavoHorizon {version} installed · {}", release.tag)
                     } else {
-                        format!("PavoHorizon 1.0 · {} · {}", release.tag, release.date)
+                        format!("PavoHorizon {version} · {} · {}", release.tag, release.date)
                     })
             }
         };
@@ -1887,16 +1888,18 @@ impl Launcher {
                 .into_any_element()
         } else {
             match &self.pavo_release {
-                Load::Ready(_) => {
+                Load::Ready(release) => {
+                    let version = release.tag.strip_prefix("client@").unwrap_or("1.0");
+                    let label = if !installed_pavo {
+                        format!("Install PavoHorizon {version}")
+                    } else if update_available {
+                        format!("Update PavoHorizon {version}")
+                    } else {
+                        format!("PavoHorizon {version} installed")
+                    };
                     let button = button(
                         "install-pavohorizon",
-                        if !installed_pavo {
-                            "Install PavoHorizon 1.0"
-                        } else if update_available {
-                            "Update PavoHorizon 1.0"
-                        } else {
-                            "PavoHorizon 1.0 installed"
-                        },
+                        label,
                         Kind::Secondary,
                         &t,
                     );
@@ -1940,7 +1943,7 @@ impl Launcher {
                     .child(
                         text(theme::HEADING)
                             .text_color(t.ink)
-                            .child("PavoHorizon 1.0"),
+                            .child("PavoHorizon"),
                     )
                     .child(details)
                     .children(self.import_error.clone().map(|error| notice(error, &t))),
