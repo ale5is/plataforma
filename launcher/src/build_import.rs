@@ -548,6 +548,9 @@ fn install_pavo_package(path: &Path, release_tag: &str) -> Result<String, String
         let existing = fs::read_to_string(destination.join(PAVO_RECORD)).ok()
             .and_then(|record| serde_json::from_str::<serde_json::Value>(&record).ok());
         if existing.as_ref().and_then(|record| record["sha256"].as_str()) == Some(archive_hash.as_str()) {
+            // A matching archive hash alone does not prove the installed files stayed intact.
+            // Revalidate the actual executables, pinned inputs and exporter bundle before reuse.
+            validate_pavo_package(&destination, release_tag)?;
             // Selection belongs to the launcher UI, not the package installer.
             // This lets a player keep an explicitly selected imported version.
             return Ok(tag);
