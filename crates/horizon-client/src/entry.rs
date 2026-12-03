@@ -13,7 +13,6 @@ pub fn main_with(mods: crate::mod_api::Mods) {
         log::warn!("Trait mods already installed; ignoring the second list");
     }
     horizon_threads::configure_allocator();
-    horizon_client::telemetry::mark_start();
     horizon_client::spans::startup::init(std::time::Instant::now());
     let args: Vec<String> = std::env::args().skip(1).collect();
     let game_args = args.iter().take_while(|a| *a != "--dedicated");
@@ -35,7 +34,7 @@ pub fn main_with(mods: crate::mod_api::Mods) {
         (folder, "server", "Server thread")
     } else {
         // --player-dir too (a game's, not a server's): a player of a shared game folder keeps
-        // its log and crash reports in its own; crash telemetry stays with the home's consent.
+        // its log and crash reports in its own; crash reports stay with the player's game home.
         if let Some(dir) = game_args
             .clone()
             .skip_while(|a| *a != "--player-dir")
