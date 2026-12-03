@@ -1715,8 +1715,8 @@ impl Launcher {
         cx.notify();
     }
 
-    /// Downloads the latest PavoHorizon client, then layers it onto an installed and prepared
-    /// base. If there is no base yet, the user must explicitly import or install one from a supported source.
+    /// Downloads and installs the complete, independently built PavoHorizon game package.
+    /// It does not copy an executable over Nightly or require any other installed game version.
     fn install_pavo_build(&mut self, cx: &mut Context<Self>) {
         if self.importing_build
             || self.installing.is_some()
