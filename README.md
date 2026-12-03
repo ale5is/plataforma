@@ -56,10 +56,11 @@ Currently, automated downloadable builds are provided for Windows. Linux and mac
 
 ## First run
 
-1. **Choose how to get the game files.** If you already have Minecraft 26.3, start it once in any launcher (official, TLauncher, Prism…). If you don't have the files, choose **Download and prepare**; the launcher downloads them directly from Mojang without a Microsoft sign-in. See [Mojang download setup](docs/descarga-minecraft-mojang.md).
-2. **Open PavoHorizon.** It checks for the latest stable PavoHorizon package and installs that package directly. No Horizon Nightly or external game archive is downloaded as a prerequisite.
-3. **Press "Prepare"** on the Resources row. The package includes PavoHorizon’s resource preparer and its pinned metadata. The launcher finds your `26.3.jar` and builds the textures and sounds from your own Minecraft files. If it can't find the jar, press **"Choose jar…"** and pick `26.3.jar`; it is usually in `.minecraft\versions\26.3\`.
-4. **Press "Play".**
+1. **Open PavoHorizon.** On a clean installation, the Home page automatically checks for the latest stable PavoHorizon release and installs the complete, signed Windows x64 client. You do not need to open Versions, choose an external build, or install Horizon Nightly.
+2. **Wait for automatic preparation.** After the client package is installed, the launcher downloads the pinned Minecraft 26.3 files and required Java runtime from Mojang, verifies the files, and prepares the resources, textures and sounds. This download does not require Microsoft sign-in. If you already have a compatible Minecraft installation, you can select it later in Settings instead.
+3. **Press "Play".** The game starts from the installed PavoHorizon folder. Nightly and other external distributions are not used as a base, runtime dependency, or automatic update source.
+
+See [Mojang download setup](docs/descarga-minecraft-mojang.md) for details about the files the launcher prepares.
 
 Your offline name is changed with the player button at the top right; its skin in Settings → Account.
 
