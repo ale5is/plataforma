@@ -49,17 +49,46 @@ pub fn latest_remote_release() -> Result<RemoteRelease, String> {
     let body = response.into_string().map_err(|e| e.to_string())?;
     let releases: serde_json::Value =
         serde_json::from_str(&body).map_err(|e| format!("GitHub release data: {e}"))?;
-    let release = releases
-        .as_array()
-        .into_iter()
-        .flatten()
-        .find(|release| {
-            !release["draft"].as_bool().unwrap_or(true)
-                && release["tag_name"].as_str().is_some_and(|tag| {
-                    tag.starts_with("build-") || tag.starts_with("client-build-")
-                })
+    let mut selected = None;
+    let mut signature_error = None;
+    for release in releases.as_array().into_iter().flatten() {
+        if release["draft"].as_bool().unwrap_or(true) {
+            continue;
+        }
+        let Some(tag) = release["tag_name"].as_str() else {
+            continue;
+        };
+        if !(tag.starts_with("client@")
+            || tag.starts_with("client-build-")
+            || tag.starts_with("build-"))
+        {
+            continue;
+        }
+        let Some(asset) = release["assets"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|asset| asset["name"].as_str() == Some(REMOTE_ASSET))
+        else {
+            continue;
+        };
+        // Never trust the GitHub API digest by itself. The signed SHA256SUMS must authorize
+        // this exact tag and client archive using the dedicated PavoHorizon client key.
+        let digest = match crate::signed::client_digest(tag, REMOTE_ASSET, backend::fetch_small) {
+            Ok(digest) => digest,
+            Err(error) => {
+                signature_error = Some(format!("{tag}: {error}"));
+                continue;
+            }
+        };
+        selected = Some((release, asset, digest));
+        break;
+    }
+    let (release, asset, digest) = selected.ok_or_else(|| {
+        signature_error.unwrap_or_else(|| {
+            "No signed PavoHorizon client release was found. Unsigned builds cannot be installed as updates.".into()
         })
-        .ok_or("No published PavoHorizon build was found.")?;
+    })?;
     let tag = release["tag_name"]
         .as_str()
         .ok_or("The latest PavoHorizon build has no tag.")?
@@ -70,11 +99,6 @@ pub fn latest_remote_release() -> Result<RemoteRelease, String> {
         .flatten()
         .find(|asset| asset["name"].as_str() == Some(REMOTE_ASSET))
         .ok_or_else(|| format!("{tag} has no {REMOTE_ASSET} asset."))?;
-    let digest = asset["digest"]
-        .as_str()
-        .and_then(|value| value.strip_prefix("sha256:"))
-        .filter(|value| value.len() == 64 && value.bytes().all(|b| b.is_ascii_hexdigit()))
-        .ok_or_else(|| format!("{tag} has no valid SHA-256 digest for {REMOTE_ASSET}."))?;
     let url = asset["browser_download_url"]
         .as_str()
         .filter(|url| url.starts_with("https://github.com/ale5is/plataforma/releases/download/"))
@@ -384,7 +408,7 @@ fn remote_tag_from_path(path: &Path) -> Option<String> {
         || process.is_empty()
         || !sequence.bytes().all(|b| b.is_ascii_digit())
         || !process.bytes().all(|b| b.is_ascii_digit())
-        || !(tag.starts_with("build-") || tag.starts_with("client-build-"))
+        || !(tag.starts_with("build-") || tag.starts_with("client-build-") || tag.starts_with("client@"))
     {
         return None;
     }
