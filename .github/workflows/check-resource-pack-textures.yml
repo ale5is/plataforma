@@ -1,26 +1,9 @@
 name: Check and release PavoHorizon client
 
 on:
-  pull_request:
-    branches: [main]
-    paths:
-      - "crates/horizon-core/**"
-      - "crates/horizon-client-render/**"
-      - "crates/horizon-client/**"
-      - "crates/horizon-client-core/**"
-      - "crates/horizon-client-input/**"
-      - "crates/horizon-client-lib/**"
-      - "crates/horizon-client/assets/horizon/lang/**"
-      - "crates/horizon-shaders/**"
-      - "crates/horizon-shader-api/**"
-      - "crates/horizon-world/**"
-      - "crates/horizon-protocol/**"
-      - "third_party/wgpu-hal/src/dx12/**"
-      - ".github/workflows/check-resource-pack-textures.yml"
-      - "Cargo.toml"
-      - "Cargo.lock"
+  workflow_dispatch:
   push:
-    branches: [main, fix/resource-pack-textures, fix/launcher-responsive-hud-pavohorizon]
+    branches: [main, fix/resource-pack-textures]
     paths:
       - "crates/horizon-core/**"
       - "crates/horizon-client-render/**"
