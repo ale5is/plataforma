@@ -451,7 +451,11 @@ fn extract_pavo_package(archive_path: &Path, destination: &Path) -> Result<(), S
 }
 
 /// Validates the extracted distribution before it can become an installed version.
-fn validate_pavo_package(dir: &Path, release_tag: &str) -> Result<serde_json::Value, String> {
+fn validate_pavo_package(
+    dir: &Path,
+    release_tag: &str,
+    ignore_prepared_runtime_data: bool,
+) -> Result<serde_json::Value, String> {
     let metadata_path = dir.join("PavoHorizon-BUILD.json");
     let metadata: serde_json::Value = serde_json::from_slice(
         &fs::read(&metadata_path).map_err(|e| format!("Package metadata is missing: {e}"))?,
@@ -504,7 +508,7 @@ fn validate_pavo_package(dir: &Path, release_tag: &str) -> Result<serde_json::Va
     if lock["minecraft"]["version"].as_str() != Some("26.3") {
         return Err("PavoHorizon package targets an unexpected Minecraft version.".into());
     }
-    if contains_minecraft_jar(dir)? {
+    if contains_minecraft_jar(dir, ignore_prepared_runtime_data)? {
         return Err("The PavoHorizon package unexpectedly contains a Minecraft JAR.".into());
     }
     let client =
@@ -522,19 +526,23 @@ fn validate_pavo_package(dir: &Path, release_tag: &str) -> Result<serde_json::Va
     Ok(metadata)
 }
 
-fn contains_minecraft_jar(dir: &Path) -> Result<bool, String> {
+fn contains_minecraft_jar(
+    dir: &Path,
+    ignore_prepared_runtime_data: bool,
+) -> Result<bool, String> {
     for entry in
         fs::read_dir(dir).map_err(|e| format!("Could not inspect package contents: {e}"))?
     {
         let entry = entry.map_err(|e| format!("Could not inspect package contents: {e}"))?;
         let path = entry.path();
         // A prepared installation stores the player's Mojang JARs and generated resources
-        // under .local. Those are runtime data, not files shipped in the signed client ZIP.
-        if path.file_name().is_some_and(|name| name == ".local") {
+        // under .local. Ignore that runtime-only directory only after the package was installed;
+        // during extraction, a .local directory is still part of the archive and must be scanned.
+        if ignore_prepared_runtime_data && path.file_name().is_some_and(|name| name == ".local") {
             continue;
         }
         if path.is_dir() {
-            if contains_minecraft_jar(&path)? {
+            if contains_minecraft_jar(&path, ignore_prepared_runtime_data)? {
                 return Ok(true);
             }
         } else if path
@@ -597,7 +605,7 @@ fn install_pavo_package(path: &Path, release_tag: &str) -> Result<String, String
         {
             // A matching archive hash alone does not prove the installed files stayed intact.
             // Revalidate the actual executables, pinned inputs and exporter bundle before reuse.
-            validate_pavo_package(&destination, release_tag)?;
+            validate_pavo_package(&destination, release_tag, true)?;
             // Selection belongs to the launcher UI, not the package installer.
             // This lets a player keep an explicitly selected imported version.
             return Ok(tag);
@@ -616,7 +624,7 @@ fn install_pavo_package(path: &Path, release_tag: &str) -> Result<String, String
         .map_err(|e| format!("Could not stage PavoHorizon package: {e}"))?;
     let result = (|| -> Result<(), String> {
         extract_pavo_package(path, &partial)?;
-        let metadata = validate_pavo_package(&partial, release_tag)?;
+        let metadata = validate_pavo_package(&partial, release_tag, false)?;
         let mut record = pavo_record(None, &archive_hash, release_tag);
         record["commit"] = metadata["commit"].clone();
         record["platform"] = metadata["platform"].clone();
