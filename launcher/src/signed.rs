@@ -125,7 +125,8 @@ mod tests {
     }
 
     #[test]
-    fn releases_from_before_signing_install_only_with_their_pinned_files() {        let tampered =
+    fn releases_from_before_signing_install_only_with_their_pinned_files() {
+        let tampered =
             |_: &str| -> Result<Option<Vec<u8>>, String> { Ok(Some(b"anything".to_vec())) };
         let pinned =
             horizon_release_sign::legacy_digest("v2026.10.12", "horizon-linux-x86_64.tar.gz")
@@ -140,7 +141,8 @@ mod tests {
     fn mirrored_game_release_signature_is_verified_at_our_repository() {
         const TAG: &str = "v2099.01.01";
         const REPO: &str = "ale5is/plataforma";
-        let (key, _) = SigningKey::generate().unwrap();        let sums = sums_file(&[("horizon-windows-x64.zip".into(), sha256_hex(b"game"))]);
+        let (key, _) = SigningKey::generate().unwrap();
+        let sums = sums_file(&[("horizon-windows-x64.zip".into(), sha256_hex(b"game"))]);
         let signature = key.sign(TAG, sums.as_bytes());
         let fetch = |url: &str| -> Result<Option<Vec<u8>>, String> {
             assert!(url.starts_with(&format!(
@@ -268,11 +270,24 @@ mod tests {
             Ok(sha256_hex(b"game"))
         );
         // Another version than the one signed (an older Nightly served as tonight's, or the reverse).
-        assert!(nightly_digest(
-            "nightly",
-            "nightly-2026-10-29-1111111",
-            "horizon.zip",
-            &keys,
-            &nightly
-        )
-        .is_err());
+        for tag in ["v0.2.81", "nightly", "nightly-2026-10-27"] {
+            assert!(
+                digest(tag, "horizon.zip", &keys, &nightly).is_err(),
+                "{tag}"
+            );
+        }
+        // Only the channel's signature (a Nightly from before v2): refused by a current launcher.
+        let old = |url: &str| -> Result<Option<Vec<u8>>, String> {
+            if url.ends_with(SIGNATURE_V2) {
+                Ok(None)
+            } else {
+                nightly(url)
+            }
+        };
+        let refused = nightly_digest("nightly", VERSION, "horizon.zip", &keys, old).unwrap_err();
+        assert!(refused.contains("SHA256SUMS.v2.sig"), "{refused}");
+        let release = serving("v0.2.81", "v0.2.81");
+        assert!(digest("v0.2.81", "horizon.zip", &keys, &release).is_ok());
+        assert!(nightly_digest("nightly", VERSION, "horizon.zip", &keys, &release).is_err());
+    }
+}
