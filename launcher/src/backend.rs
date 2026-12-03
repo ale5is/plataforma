@@ -1253,40 +1253,21 @@ pub(crate) fn is_pavo_game_release_url(url: &str) -> bool {
     ))
 }
 
-/// Downloads one release, checks it against its signed checksums and unpacks it; `progress` gets
-/// the fraction done.
+/// Downloads one stable external game release, checks its signed checksums and unpacks it.
+/// PavoHorizon's own client is installed from its independent complete package, not through here.
 pub fn install(release: &Release, progress: impl Fn(f32)) -> Result<(), String> {
-    install_with_source(release, progress, false)
-}
-
-/// Installs the signed game files mirrored in PavoHorizon’s repository as the base on a clean setup.
-/// This is deliberately separate from the normal PavoHorizon version catalog: only the
-/// first-install bootstrap may call it, and the resulting game folder is then layered with
-/// the PavoHorizon client by build_import::import_pavo_remote.
-pub fn install_pavo_base(release: &Release, progress: impl Fn(f32)) -> Result<(), String> {
-    install_with_source(release, progress, true)
-}
-
-fn install_with_source(
-    release: &Release,
-    progress: impl Fn(f32),
-    pavo_base: bool,
-) -> Result<(), String> {
     let source = release
         .asset
         .as_ref()
         .map(|(url, _)| url.as_str())
         .unwrap_or_default();
-    if is_upstream_release_url(source) && !pavo_base {
-        return Err(
-            "Installing upstream game versions is disabled outside the PavoHorizon first-install bootstrap."
-                .into(),
-        );
-    }
-    if pavo_base && !is_pavo_game_release_url(source) {
-        return Err("The PavoHorizon base must come from a signed game release mirrored in ale5is/plataforma.".into());
+    if is_upstream_release_url(source) {
+        return Err("Direct installation from the upstream Horizon release channel is disabled; import external builds manually.".into());
     }
     let tag = release.tag.as_str();
+    if !is_game_tag(tag) || release.nightly.is_some() || release.prerelease {
+        return Err(format!("{tag} is not a stable Horizon game release. Import it manually instead."));
+    }
     let settings = Settings::load();
     let assets = game_assets_for(
         std::env::consts::OS,
@@ -1304,44 +1285,7 @@ fn install_with_source(
         )
         .to_string()
     })?;
-    let sha256 = match &release.nightly {
-        // Signed for its own version (SHA256SUMS.v2.sig), which its title names and it installs as;
-        // served under its own GitHub tag. A title that doesn't parse strictly is refused: nothing
-        // signs GitHub's publication time.
-        Some(github_tag) => {
-            let version = horizon_release_sign::nightly_title_version(&release.name)
-                .filter(|v| *v == release.tag)
-                .ok_or_else(|| {
-                    crate::i18n::trf(
-                        "This Nightly's title ({title}) doesn't name its date and commit as Horizon \
-                         signs them, so it can't be checked: it was not installed.",
-                        &[("title", &format!("{:?}", release.name))],
-                    )
-                })?;
-            crate::signed::nightly_digest_from_repo(
-                if pavo_base { PAVO_GAME_REPO } else { REPO },
-                github_tag,
-                &version,
-                asset,
-                &horizon_release_sign::trusted_keys(),
-                fetch_small,
-            )?
-        }
-        None if is_game_tag(tag) => {
-            if pavo_base {
-                crate::signed::digest_from_repo(
-                    PAVO_GAME_REPO,
-                    tag,
-                    asset,
-                    &horizon_release_sign::trusted_keys(),
-                    fetch_small,
-                )?
-            } else {
-                signed_digest(tag, asset)?
-            }
-        }
-        None => return Err(format!("{tag} is not a Horizon release.")),
-    };
+    let sha256 = signed_digest(tag, asset)?;
     install_as(
         release,
         tag,
