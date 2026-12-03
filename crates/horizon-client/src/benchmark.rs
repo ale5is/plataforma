@@ -188,8 +188,7 @@ fn run(control: &Control, setup: Setup) -> Result<PathBuf, String> {
             gpu.vram_mb = vram_mb(&vendor);
         }
     }
-    report.hardware.storage =
-        storage(&setup.game_dir).map(str::to_owned);
+    report.hardware.storage = storage(&setup.game_dir).map(str::to_owned);
     report.hardware.display = serde_json::from_value(title["display"].clone()).ok();
 
     replace_world(&setup.game_dir)?;
