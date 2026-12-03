@@ -162,17 +162,20 @@ pub fn is_imported(version: &str) -> bool {
 
 const PAVO_RECORD: &str = "pavohorizon.json";
 
-/// Whether a manually imported build belongs in the user's Imported versions list.
-/// Official PavoHorizon and native mod builds have their own sections. External versions only
-/// appear here after the user imports them into an `imported-` installation.
+/// Whether an externally installed or manually imported game build belongs in Imported.
+/// PavoHorizon and native mod builds have their own sections. Nightly is shown here only when an
+/// external installation/import has placed its version folder on disk; it is never installed by
+/// the official PavoHorizon startup or update flow.
 pub fn is_visible_imported_version(version: &str) -> bool {
     visible_imported_version(version, is_pavo(version), native_mods::is_native(version))
 }
 
-/// Only explicit imports belong here; installed Nightlies or other external game releases
-/// must not leak into this section merely because their folders exist.
 fn visible_imported_version(version: &str, pavo: bool, native: bool) -> bool {
-    !pavo && !native && is_imported(version)
+    !pavo
+        && !native
+        && (is_imported(version)
+            || backend::is_game_tag(version)
+            || crate::nightly::date_of(version).is_some())
 }
 
 /// Whether this installed game folder has the PavoHorizon client replacing its original program.
@@ -1078,10 +1081,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn imported_versions_list_contains_only_explicit_imports() {
+    fn imported_versions_list_includes_external_game_releases() {
         assert!(is_visible_imported_version("imported-20261202-abcdef0"));
-        assert!(!is_visible_imported_version("v0.2.97"));
-        assert!(!is_visible_imported_version("nightly-2026-12-01-abcdef0"));
+        assert!(is_visible_imported_version("v0.2.97"));
+        assert!(is_visible_imported_version("nightly-2026-12-01-abcdef0"));
         assert!(!is_visible_imported_version("launcher@1.2.3"));
     }
 
@@ -1119,8 +1122,8 @@ mod tests {
         assert!(visible_imported_version(imported, false, false));
         assert!(!visible_imported_version(imported, true, false));
         assert!(!visible_imported_version(imported, false, true));
-        assert!(!visible_imported_version("v0.2.97", false, false));
-        assert!(!visible_imported_version(
+        assert!(visible_imported_version("v0.2.97", false, false));
+        assert!(visible_imported_version(
             "nightly-2026-12-01-abcdef0",
             false,
             false
@@ -1424,12 +1427,14 @@ mod tests {
         }
     }
     #[test]
-    fn nightlies_appear_only_after_explicit_import() {
-        assert!(!is_visible_imported_version("nightly-2026-11-30-1234567"));
-        assert!(!is_visible_imported_version("v0.2.97"));
+    fn externally_installed_nightlies_are_visible_only_in_imported_versions() {
+        assert!(is_visible_imported_version("nightly-2026-11-30-1234567"));
+        assert!(is_visible_imported_version("v0.2.97"));
         assert!(is_visible_imported_version("imported-2026-11-30-abcdef0"));
         assert!(!is_visible_imported_version("launcher@1.0.0"));
         assert!(!is_visible_imported_version("native-abcdef0-0123456789ab"));
+        assert!(!visible_imported_version("nightly-2026-11-30-1234567", true, false));
+        assert!(!visible_imported_version("nightly-2026-11-30-1234567", false, true));
     }
 
     #[test]
