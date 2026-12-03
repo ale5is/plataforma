@@ -1,8 +1,13 @@
 # Release flow
 
 How a change gets from a pull request to players: the checks a pull request passes, how it merges, and the
-automatic releases that follow. Releases are automatic and frequent so the latest Horizon is always playable.
-Since 2026-10-28 Horizon ships only the **Nightly** (Ludovic's decision; the Team proposed it): the batch train builds
+automatic releases that follow. The upstream Horizon release policy below is documented for context only.
+
+**PavoHorizon does not ship, mirror, install or update to Nightly.** Its official game distribution is the
+complete, signed Windows x64 package published as `client@X.Y.Z`; Nightly can enter this launcher only
+through an external/manual import and remains in Imported. See [PavoHorizon client releases](#pavohorizon-client-releases).
+
+Since 2026-10-28 upstream Horizon ships only the **Nightly** (Ludovic's decision; the Team proposed it): the batch train builds
 a Nightly instead of a `vX.Y.Z` release, it is published once its smoke test passed and no `release-blocker` is open,
 and every launcher and `horizon-server update` install it ([Nightly only](#nightly-only)).
 
