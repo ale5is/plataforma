@@ -421,7 +421,7 @@ fn extract_pavo_package(archive_path: &Path, destination: &Path) -> Result<(), S
         if !entry.is_file() {
             return Err(format!(
                 "Unsupported non-file entry in package: {}",
-                entry.name()
+                entry_name
             ));
         }
         let size = entry.size();
