@@ -1,6 +1,17 @@
 name: Check PavoHorizon client UI
 
 on:
+  push:
+    branches:
+      - build/pavohorizon-client-release
+    paths:
+      - Cargo.toml
+      - Cargo.lock
+      - crates/horizon-client-input/**
+      - crates/horizon-client-lib/**
+      - crates/horizon-client-render/**
+      - crates/horizon-client/**
+      - .github/workflows/check-client-ui.yml
   workflow_dispatch:
 
 permissions:
