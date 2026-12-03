@@ -3334,26 +3334,13 @@ fn signed_launcher_update(releases: &[Release]) -> Option<Release> {
     })
 }
 
-/// Load the game's release list and both update kinds from the same GitHub response.
-/// Publish the game releases before any fallback lookups for older launcher tags, so those
-/// lookups cannot hold up the release pages or opening animation. A list error reaches both.
+/// Load only PavoHorizon launcher updates. The game itself is distributed as a complete,
+/// independently signed PavoHorizon package; no mirrored Horizon release or Nightly is fetched
+/// during startup or used as an installation prerequisite.
 pub fn releases_and_updates(
     on_releases: impl FnOnce(Result<Vec<Release>, String>),
 ) -> Result<Updates, String> {
-    // Both game and launcher catalogs belong to PavoHorizon. Never use the upstream launcher's
-    // releases as an update source for this branded client.
-    let game_list = match pavo_game_release_list() {
-        Ok(list) => list,
-        Err(error) => {
-            on_releases(Err(error.clone()));
-            return Err(error);
-        }
-    };
-    let releases = game_releases(&game_list);
-    on_releases(Ok(releases));
-    // These mirrored game archives are a private dependency of PavoHorizon, not a public game
-    // update channel. Do not offer or auto-install them as separate Horizon versions.
-    // A temporary outage of the upstream launcher-update feed must not block the Pavo base.
+    on_releases(Ok(Vec::new()));
     let launcher = release_list()
         .ok()
         .and_then(|list| signed_launcher_update(&launcher_releases_in(&list)));
