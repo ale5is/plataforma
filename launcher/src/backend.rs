@@ -5545,7 +5545,6 @@ mod tests {
         let r = |tag: String| Release {
             tag,
             name: String::new(),
-            body: String::new(),
             date: String::new(),
             time: String::new(),
             asset: Some(("u".into(), 1)),
@@ -5565,7 +5564,6 @@ mod tests {
         let nightly = |tag: &str| Release {
             tag: tag.into(),
             name: String::new(),
-            body: String::new(),
             date: String::new(),
             time: String::new(),
             asset: Some(("u".into(), 1)),
@@ -5620,7 +5618,6 @@ mod tests {
         let r = |tag: &str| Release {
             tag: tag.into(),
             name: String::new(),
-            body: String::new(),
             date: String::new(),
             time: String::new(),
             asset: Some(("u".into(), 1)),
@@ -6023,7 +6020,6 @@ mod tests {
         let r = |tag: &str| Release {
             tag: tag.into(),
             name: String::new(),
-            body: String::new(),
             date: String::new(),
             time: String::new(),
             asset: Some(("u".into(), 1)),
