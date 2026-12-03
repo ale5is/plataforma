@@ -1234,7 +1234,9 @@ pub fn install(release: &Release, progress: impl Fn(f32)) -> Result<(), String> 
     }
     let tag = release.tag.as_str();
     if !is_game_tag(tag) || release.nightly.is_some() || release.prerelease {
-        return Err(format!("{tag} is not a stable Horizon game release. Import it manually instead."));
+        return Err(format!(
+            "{tag} is not a stable Horizon game release. Import it manually instead."
+        ));
     }
     let settings = Settings::load();
     let assets = game_assets_for(
@@ -6010,9 +6012,17 @@ mod tests {
              "published_at": "2026-10-28T00:15:40Z", "assets": build("e")},
         ]);
         let releases = game_releases(&list);
-        assert_eq!(releases.iter().map(|r| r.tag.as_str()).collect::<Vec<_>>(), ["v0.2.95"]);
-        assert!(releases.iter().all(|release| release.nightly.is_none() && !release.prerelease));
-        assert_eq!(horizon_update(&installable_updates(&releases), &[]).map(|r| r.tag), None);
+        assert_eq!(
+            releases.iter().map(|r| r.tag.as_str()).collect::<Vec<_>>(),
+            ["v0.2.95"]
+        );
+        assert!(releases
+            .iter()
+            .all(|release| release.nightly.is_none() && !release.prerelease));
+        assert_eq!(
+            horizon_update(&installable_updates(&releases), &[]).map(|r| r.tag),
+            None
+        );
     }
 
     #[test]
@@ -6027,7 +6037,10 @@ mod tests {
              "assets": [{"name": asset, "browser_download_url": "r", "size": 1}]},
         ]);
         let releases = game_releases(&list);
-        assert_eq!(releases.iter().map(|r| r.tag.as_str()).collect::<Vec<_>>(), ["v0.2.97.1"]);
+        assert_eq!(
+            releases.iter().map(|r| r.tag.as_str()).collect::<Vec<_>>(),
+            ["v0.2.97.1"]
+        );
         assert!(releases[0].nightly.is_none());
     }
 
