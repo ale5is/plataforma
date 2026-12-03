@@ -44,18 +44,17 @@ pub struct Release {
     /// When it was published, `HH:MM` UTC (empty if GitHub didn't say).
     pub time: String,
     pub asset: Option<(String, u64)>,
-    /// Listed and installed by hand, never as an update: a GitHub pre-release of the old Alpha
-    /// channel (v0.2.1 on), or a Nightly older than the current one.
+    /// A legacy pre-release marker. The official install catalog contains stable game releases
+    /// only; external Nightlies enter through explicit import instead.
     pub prerelease: bool,
-    /// A Nightly's GitHub tag (`nightly`, or `nightly-<date>` for the last week's): its files and
-    /// signature are there, while `tag` is the version it installs as (`nightly-2026-10-28-0c02067`).
-    /// None for a release.
+    /// Legacy Nightly metadata retained for imported-version compatibility. It is always None
+    /// for releases returned by the official game catalog.
     pub nightly: Option<String>,
 }
 
-/// The release assets of each system Horizon ships for: (OS, architecture, the game, the launcher).
-/// game-build.yml builds the game's, nightly-build.yml signs and publishes them, and launcher.yml
-/// builds the launcher's (`platform_assets_are_published`).
+/// Asset names the launcher recognizes for external game and launcher distributions:
+/// (OS, architecture, game archive, launcher archive). The official PavoHorizon game package is
+/// built and published separately by publish-client.yml (`platform_assets_are_published`).
 pub const PLATFORMS: [(&str, &str, &str, &str); 5] = [
     (
         "linux",
@@ -744,9 +743,8 @@ fn is_launcher_tag(tag: &str) -> bool {
     launcher_version(tag).is_some()
 }
 
-/// Published Horizon builds, newest first: the current Nightly (the only build Horizon ships since
-/// 2026-10-28, docs/release-flow.md), the last week's Nightlies, then the releases from before.
-/// Drafts never reach the anonymous API, and launcher releases are left out.
+/// Stable external game releases, newest first. Nightlies are excluded and can appear in Imported
+/// only when the player has installed/imported them from an external source.
 pub fn releases() -> Result<Vec<Release>, String> {
     Ok(game_releases(&pavo_game_release_list()?))
 }
@@ -783,33 +781,6 @@ fn game_releases_with(
             }
         }
     }
-    // A Nightly is installable only when its own-version signature is published.
-    // Older Nightlies without SHA256SUMS.v2.sig cannot pass nightly_digest and must not
-    // be offered as installable versions.
-    let unsigned: Vec<&str> = list
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter(|release| {
-            !release["assets"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .any(|asset| asset["name"].as_str() == Some(horizon_release_sign::SIGNATURE_V2))
-        })
-        .filter_map(|release| release["tag_name"].as_str())
-        .collect();
-    for release in &mut out {
-        if horizon_release_sign::is_nightly(&release.tag) {
-            let version = crate::nightly::version_of(release);
-            let tag = std::mem::replace(&mut release.tag, version);
-            release.prerelease =
-                tag != horizon_release_sign::NIGHTLY || unsigned.contains(&tag.as_str());
-            release.nightly = Some(tag);
-        }
-    }
-    // Two Nightlies of one day: the current one first (the dated one is the day's earlier build).
-    out.sort_by(|a, b| compare_versions(&b.tag, &a.tag).then(a.prerelease.cmp(&b.prerelease)));
     out
 }
 
