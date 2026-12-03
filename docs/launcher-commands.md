@@ -972,7 +972,7 @@ MCP: none: it prints how to connect a client to `mcp`.
 
 ## `horizon-launcher no-ai`
 
-Show or set No AI: on hides and turns off every AI feature (the companion, agent control, horizon-ctl and both MCP servers); off, the default, makes them available.
+Show or set No AI: on (the default) hides and turns off every AI feature (the companion, agent control, horizon-ctl and both MCP servers); off is an explicit opt-in.
 
     horizon-launcher no-ai [STATE]
 
