@@ -57,15 +57,12 @@ and some are waiting for Ludovic:
   install by themselves, so the release run publishes it only after its smoke test passed (the game started and
   drew a world on the Mac mini) and only while no issue labelled `release-blocker` is open; otherwise nothing is
   published.
-- **Signed updates.** Each release carries a list of its files' checksums, signed with Horizon's release key. The
-  launcher (for the game and for itself) and `horizon-server update` check that signature against the public key
-  built into them, then check the download against the list. Anything unsigned, signed with another key, signed
-  for another version, or changed in any way is refused with a message saying why. Releases from before signing
-  stay installable, for going back to an older version, but only with the exact files they had when signing
-  began: their checksums are built into the launcher and the server too. The private key exists only as
-  a secret of GitHub's `release` environment, which only real releases from main can use. The job that signs runs
-  nothing from the repository but a short script calling OpenSSL, so no pull request can read the key by changing
-  the code that gets built. Nobody, Ludovic included, ever needs to see it.
+- **Signed game and server updates.** Mirrored game and server archives retain the upstream Horizon
+  signature and are checked with `release-keys.txt`. PavoHorizon launcher binaries use a separate trust list,
+  `pavohorizon-launcher-keys.txt`, and the `PAVOHORIZON_LAUNCHER_SIGNING_KEY` repository secret. The upstream
+  key can never authorize replacing the PavoHorizon launcher. Until the dedicated public key and secret are
+  configured, launcher self-updates remain disabled; the launcher can still display releases from its own
+  `launcher@X.Y.Z` channel for manual inspection.
 - **Nightly signatures.** A Nightly carries two signatures over the same `SHA256SUMS`. `SHA256SUMS.sig` is signed
   for the channel (`horizon release nightly`), for launchers and servers from before this change, which read only
   that one. `SHA256SUMS.v2.sig` is signed for the Nightly's own version (`horizon release nightly-<date>-<commit>`),
