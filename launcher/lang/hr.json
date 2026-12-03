@@ -1177,5 +1177,11 @@
   "Found by itself in your launcher's folder. Or pick the {version}.jar file.": "Found by itself in your launcher's folder. Or pick the {version}.jar file.",
   "Choose jar…": "Choose jar…",
   "A 64×64 (or 64×32) skin PNG and a 64×32 cape PNG, kept by the launcher and given to the game when this name plays. You see them on yourself in single player and on servers that send no skin of their own; other players see them only where the server shows skins for names (SkinsRestorer: /skin).": "A 64×64 (or 64×32) skin PNG and a 64×32 cape PNG, kept by the launcher and given to the game when this name plays. You see them on yourself in single player and on servers that send no skin of their own; other players see them only where the server shows skins for names (SkinsRestorer: /skin).",
-  "Offline launcher {version}": "Offline launcher {version}"
+  "Offline launcher {version}": "Offline launcher {version}",
+  "Checking and setting up PavoHorizon…": "Provjera i postavljanje PavoHorizona…",
+  "Install and update official PavoHorizon packages. Imported builds remain separate.": "Instalirajte i ažurirajte službene pakete PavoHorizona. Uvezene verzije ostaju odvojene.",
+  "Install or import a compatible game build first: an imported client needs its game files.": "Najprije instalirajte ili uvezite kompatibilnu verziju igre: uvezenom klijentu potrebne su datoteke igre.",
+  "Installing the official PavoHorizon client…": "Instalacija službenog klijenta PavoHorizon…",
+  "Manually imported builds and external game versions appear here. Select one to use it, or remove it here.": "Ovdje se prikazuju ručno uvezene verzije i vanjske verzije igre. Odaberite jednu za korištenje ili je uklonite ovdje.",
+  "Preparing Minecraft resources…": "Priprema Minecraft resursa…"
 }
