@@ -27,6 +27,7 @@ const RETIRED_TRANSLATIONS: &[&str] = &[
     "While you play, the game sends an anonymous \"I'm playing\" ping once a minute, so the launcher can show how many people play Horizon right now. It holds: a random number made when the game starts and forgotten when it closes, the Horizon version, your OS (Linux, macOS or Windows), and whether you have a world open to LAN or friends. It doesn't hold: your account, your install ID, world or server names, or anything you do in the game, and the server doesn't keep your IP address. It is sent whatever the switches say.",
     "HIDE",
     "PARTNER",
+    "Partner",
     "24/7 online",
     "Your Minecraft server, {online}.",
     "15% off",
