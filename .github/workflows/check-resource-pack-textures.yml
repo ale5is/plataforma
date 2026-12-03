@@ -159,7 +159,25 @@ jobs:
           New-Item -ItemType Directory -Force dist | Out-Null
           $client = Resolve-Path "target/release/horizon-client.exe"
           Compress-Archive -LiteralPath $client.Path -DestinationPath "dist/PavoHorizon-client-windows-x64.zip" -CompressionLevel Optimal -Force
-          if ((Get-Item "dist/PavoHorizon-client-windows-x64.zip").Length -le 0) { throw "Client ZIP is empty" }
+          $archive = Get-Item "dist/PavoHorizon-client-windows-x64.zip"
+          if ($archive.Length -le 0) { throw "Client ZIP is empty" }
+          $inspection = Join-Path $env:RUNNER_TEMP "pavohorizon-client-zip-check"
+          Remove-Item $inspection -Recurse -Force -ErrorAction SilentlyContinue
+          Expand-Archive -LiteralPath $archive.FullName -DestinationPath $inspection -Force
+          $exe = Join-Path $inspection "horizon-client.exe"
+          if (-not (Test-Path $exe) -or (Get-Item $exe).Length -le 0) { throw "Client ZIP does not contain a non-empty horizon-client.exe" }
+          $stream = [System.IO.File]::OpenRead($exe)
+          try {
+            $reader = [System.IO.BinaryReader]::new($stream)
+            $stream.Position = 0x3c
+            $peOffset = $reader.ReadInt32()
+            $stream.Position = $peOffset + 4
+            $machine = $reader.ReadUInt16()
+            if ($machine -ne 0x8664) { throw ("Expected Windows x64 PE (0x8664), found 0x{0:X4}" -f $machine) }
+          } finally {
+            $stream.Dispose()
+          }
+          Write-Host ("Verified PavoHorizon client archive: {0} bytes, PE x64." -f $archive.Length)
 
       - name: Upload verified client artifact
         uses: actions/upload-artifact@v4
