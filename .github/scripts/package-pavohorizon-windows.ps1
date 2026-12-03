@@ -23,7 +23,7 @@ Copy-Item -LiteralPath "tools/prepare_native_client.py" -Destination (New-Item -
 Copy-Item -LiteralPath "crates/horizon-prepare" -Destination (New-Item -ItemType Directory -Force (Join-Path $stage "crates")) -Recurse
 $parity = Join-Path $stage "mods/horizon/src/test/java/dev/horizonlab/parity"
 New-Item -ItemType Directory -Force -Path $parity | Out-Null
-Copy-Item -LiteralPath "mods/horizon/src/test/java/dev/horizonlab/parity/*" -Destination $parity -Recurse -Force
+Get-ChildItem -LiteralPath "mods/horizon/src/test/java/dev/horizonlab/parity" -Force | Copy-Item -Destination $parity -Recurse -Force
 
 $metadata = [ordered]@{
     product = "PavoHorizon"
