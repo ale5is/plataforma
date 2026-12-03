@@ -3516,9 +3516,9 @@ fn launcher_asset_running_from(appimage: bool) -> Option<&'static str> {
     }
 }
 
-/// PavoHorizon is a private fork without its own public launcher release channel.
-/// Never replace its branded binary with an upstream Horizon Offline Launcher release.
-/// Re-enable only after PavoHorizon publishes and signs its own launcher releases.
+/// PavoHorizon launcher releases use a separate tag and asset channel in this repository.
+/// Keep binary replacement disabled until PavoHorizon has its own signing key; the upstream
+/// Horizon key may verify mirrored game archives, but must never authorize this launcher binary.
 pub fn self_update_allowed() -> bool {
     false
 }
