@@ -1,6 +1,9 @@
 name: Build PavoHorizon launcher (Windows)
 
 on:
+  push:
+    branches:
+      - fix/launcher-responsive-hud-pavohorizon
   workflow_dispatch:
     inputs:
       publish_prerelease:
