@@ -33,7 +33,12 @@ $baseClients = @(Get-ChildItem -LiteralPath $baseExtract -Recurse -File -Filter 
 if ($baseClients.Count -ne 1) {
     throw "Expected exactly one horizon-client.exe in the complete reference archive; found $($baseClients.Count)."
 }
-$baseRoot = $baseClients[0].Directory.FullName
+$clientRelative = $baseClients[0].FullName.Substring($baseExtract.Length).TrimStart([char[]]@('\', '/'))
+$clientSegments = $clientRelative -split '[\\/]'
+$baseRoot = if ($clientSegments.Count -eq 1) { $baseExtract } else { Join-Path $baseExtract $clientSegments[0] }
+if ($baseClients[0].Directory.FullName -ne $baseRoot) {
+    throw "The reference client executable is not at the top level of its game distribution root: $clientRelative"
+}
 $baseFiles = @(Get-ChildItem -LiteralPath $baseRoot -Recurse -File -Force | ForEach-Object {
     [pscustomobject]@{
         Path = $_.FullName.Substring($baseRoot.Length).TrimStart([char[]]@('\', '/')).Replace('\', '/')
@@ -160,6 +165,7 @@ $overriddenExact = @(
     "research-lock.json",
     "LICENSE",
     "THIRD_PARTY_NOTICES.md",
+    "PavoHorizon-BUILD.json",
     "tools/prepare_native_client.py"
 )
 $overriddenPrefixes = @("crates/horizon-prepare/", "mods/horizon/src/test/java/", "exporters/")
