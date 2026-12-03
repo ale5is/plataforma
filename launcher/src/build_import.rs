@@ -365,7 +365,7 @@ fn remote_tag_from_path(path: &Path) -> Option<String> {
     let process = parts.next()?;
     let tag = parts.next()?;
     if sequence.is_empty() || process.is_empty() || !sequence.bytes().all(|b| b.is_ascii_digit())
-        || !process.bytes().all(|b| b.is_ascii_digit()) || !tag.starts_with("build-")
+        || !process.bytes().all(|b| b.is_ascii_digit()) || !(tag.starts_with("build-") || tag.starts_with("client-build-"))
     {
         return None;
     }
@@ -1159,6 +1159,10 @@ mod tests {
         assert_eq!(
             remote_tag_from_path(Path::new("pavohorizon-build-2026-11-30-12345-2.zip")),
             Some("build-2026-11-30".to_string())
+        );
+        assert_eq!(
+            remote_tag_from_path(Path::new("pavohorizon-client-build-47095582052-12345-2.zip")),
+            Some("client-build-47095582052".to_string())
         );
         assert_eq!(
             remote_tag_from_path(Path::new("pavohorizon-not-a-release-12345-2.zip")),
