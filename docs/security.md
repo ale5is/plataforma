@@ -77,9 +77,9 @@ and some are waiting for Ludovic:
   or picked with `--version` any more; they leave GitHub with the 7-day rotation. Until a v2 Nightly exists, a
   launcher has nothing to update to, so the first Nightly is built right after this merges. A server can still go back
   to a build it already has with `horizon-server rollback`, which checks nothing it hasn't already checked.
-  **When the old signature can go:** once every launcher and server still updating reads v2. That is, when the
-  telemetry live count shows no launcher (and the server update log no `horizon-server`) older than the first build
-  with this change, or at the latest 60 days after it shipped. Then drop `SHA256SUMS.sig` from nightly-build.yml's
+  **When the old signature can go:** once every launcher and server still updating reads v2. PavoHorizon no
+  longer runs a launcher-presence collector, so it does not track a live telemetry count. Then drop
+  `SHA256SUMS.sig` from nightly-build.yml's
   publish step and the `--tag nightly` check before it, and remove `NIGHTLY` from horizon-release-sign. Releases (not
   Nightlies) keep their single `SHA256SUMS.sig`, which is already signed for their tag.
 - **The release machinery needs Ludovic.** The workflows, the release and signing tools, the update-checking code
