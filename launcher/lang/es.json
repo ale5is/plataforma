@@ -1160,5 +1160,11 @@
   "Minecraft {version} (Java Edition). The launcher downloads it from Mojang the first time, then prepares it with the required Java runtime.": "Minecraft {version} (Java Edition). La primera vez, el launcher lo descarga de Mojang y lo prepara con el entorno de ejecución de Java necesario.",
   "Native mods run with full access to this computer. Only install a file you trust.": "Los mods nativos tienen acceso completo a este equipo. Instala únicamente archivos en los que confíes.",
   "No install selected. You can download Minecraft directly from Mojang or choose an existing game folder.": "No hay ninguna instalación seleccionada. Puedes descargar Minecraft directamente desde Mojang o elegir una carpeta de juego existente.",
-  "Not prepared. Horizon can download Minecraft {version} directly from Mojang and prepare it, without Microsoft sign-in.": "No está preparado. Horizon puede descargar Minecraft {version} directamente desde Mojang y prepararlo sin iniciar sesión en Microsoft."
+  "Not prepared. Horizon can download Minecraft {version} directly from Mojang and prepare it, without Microsoft sign-in.": "No está preparado. Horizon puede descargar Minecraft {version} directamente desde Mojang y prepararlo sin iniciar sesión en Microsoft.",
+  "Checking and setting up PavoHorizon…": "Comprobando y preparando PavoHorizon…",
+  "Install and update official PavoHorizon packages. Imported builds remain separate.": "Instala y actualiza los paquetes oficiales de PavoHorizon. Las versiones importadas permanecen separadas.",
+  "Install or import a compatible game build first: an imported client needs its game files.": "Primero instala o importa una versión del juego compatible: un cliente importado necesita sus archivos del juego.",
+  "Installing the official PavoHorizon client…": "Instalando el cliente oficial de PavoHorizon…",
+  "Manually imported builds and external game versions appear here. Select one to use it, or remove it here.": "Aquí aparecen las versiones importadas manualmente y las versiones externas del juego. Selecciona una para usarla o elimínala aquí.",
+  "Preparing Minecraft resources…": "Preparando los recursos de Minecraft…"
 }
