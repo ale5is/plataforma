@@ -94,13 +94,15 @@ fn tell(_file: &std::path::Path, _hint: Option<&str>) {}
 #[cfg(test)]
 mod tests {
     #[test]
-    fn the_report_names_the_panic_and_where_to_send_it() {
+    fn the_report_names_the_panic_and_confirms_local_storage() {
         let report = super::report("panicked at src/main.rs:1:1: no GPU");
         assert!(report.contains("no GPU"));
         assert!(report.contains("Backtrace:"));
         assert!(report.contains("PavoHorizon Launcher"));
         assert!(report.contains("stored locally"));
         assert!(!report.contains("Please attach this file to an issue"));
+        assert!(!report.contains("discord"));
+        assert!(!report.contains("gerdaroot/Horizon-Offline-Launcher"));
         assert!(!report.contains("What to do"));
     }
 
