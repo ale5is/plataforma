@@ -463,7 +463,6 @@ fn validate_pavo_package(dir: &Path, release_tag: &str) -> Result<serde_json::Va
         || metadata["platform"].as_str() != Some("windows")
         || metadata["architecture"].as_str() != Some("x86_64")
         || metadata["minecraft_version"].as_str() != Some("26.3")
-        || metadata["includes_minecraft_files"].as_bool() != Some(false)
         || commit.len() != 40
         || !commit.bytes().all(|byte| byte.is_ascii_hexdigit())
     {
