@@ -30,7 +30,7 @@
 - **Offline play stays available.** You can start the game under your own name without signing in. Builds configured with their own Microsoft application can also sign in optionally, verify Java Edition ownership and download Minecraft 26.3 directly from Mojang. This is needed for the automatic download and online-mode authentication; it does not remove offline play.
 - **Your own skin and cape.** Pick a skin PNG (classic or slim arms) and a cape PNG in Settings → Account: you wear them in single player and on servers that send no skin of their own.
 - **You can pick your own jar.** "Choose jar…" takes a `26.3.jar` from anywhere: TLauncher, your Downloads folder, a USB stick. Without a choice, the launcher finds it by itself in the folders of the official launcher, TLauncher, Prism, MultiMC, Modrinth, AstralRinth, ATLauncher, GDLauncher, Dawn and SKLauncher.
-- **PavoHorizon keeps its identity.** The launcher never replaces itself with an upstream binary. Its own executable updates are accepted only from PavoHorizon releases whose Ed25519 signature verifies. The default game catalog is reserved for signed PavoHorizon 1.0 releases; compatible external builds are kept separately in Imported.
+- **PavoHorizon keeps its identity.** The launcher never replaces itself with an upstream binary. Its own executable updates are accepted only from PavoHorizon releases whose Ed25519 signature verifies. The default game catalog contains PavoHorizon 1.0 client builds only; their archive SHA-256 is checked against GitHub's release digest, while the underlying Horizon game files must pass the built-in Ed25519 release-signature check. Compatible external builds are kept separately in Imported.
 - **PavoHorizon client.** The Windows client is built from this fork with the PavoHorizon fixes and safety checks; Nightly distributions are available only when imported manually.
 - **A Windows installer** with Start menu and optional desktop shortcuts. Current automated builds are published as GitHub Actions artifacts.
 
@@ -85,7 +85,7 @@ The launcher can fetch the version JSON, client JAR, libraries and assets direct
 
 **Where are my worlds?** Where the official Horizon launcher keeps them: both use the same data folder, so worlds, instances and settings are shared.
 
-**How do I update?** The launcher checks for newer PavoHorizon 1.0 builds in its own catalog. Its executable updates are offered only when the PavoHorizon Ed25519 signature and checksum manifest verify. External distributions, including Nightly, stay in Imported and are not installed as default updates. Worlds and settings stay.
+**How do I update?** The launcher checks for newer PavoHorizon 1.0 client builds in its own catalog and checks each downloaded client archive against GitHub's SHA-256 release digest. Its own executable updates are offered only when the PavoHorizon Ed25519 signature and checksum manifest verify. External distributions, including Nightly, stay in Imported and are not installed as default updates. Worlds and settings stay.
 
 ## Building from source
 
