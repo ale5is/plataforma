@@ -124,7 +124,7 @@ jobs:
         env:
           RELEASE_SIGNING_KEY: ${{ secrets.PAVOHORIZON_LAUNCHER_SIGNING_KEY }}
         run: |
-          version="$(sed -nE 's/^version[[:space:]]*=[[:space:]]*"([^"]+)"/\\1/p' Cargo.toml | head -n1)"
+          version="$(sed -nE 's/^version[[:space:]]*=[[:space:]]*"([^"]+)"/\1/p' Cargo.toml | head -n1)"
           test -n "$version"
           bash ../tools/ci/sign_release.sh "launcher@$version" ../dist/PavoHorizon-windows-x64.zip
 
