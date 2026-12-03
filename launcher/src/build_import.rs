@@ -132,10 +132,17 @@ const PAVO_RECORD: &str = "pavohorizon.json";
 /// catalog (including legacy Horizon Offline Launcher releases). PavoHorizon and native mod
 /// builds have their own sections.
 pub fn is_visible_imported_version(version: &str) -> bool {
-    is_imported(version)
-        || ((backend::is_game_tag(version) || crate::nightly::date_of(version).is_some())
-            && !is_pavo(version)
-            && !native_mods::is_native(version))
+    visible_imported_version(version, is_pavo(version), native_mods::is_native(version))
+}
+
+/// A PavoHorizon client is stored under an imported-version tag, but belongs only in the
+/// dedicated PavoHorizon section. Native builds likewise have their own section.
+fn visible_imported_version(version: &str, pavo: bool, native: bool) -> bool {
+    !pavo
+        && !native
+        && (is_imported(version)
+            || backend::is_game_tag(version)
+            || crate::nightly::date_of(version).is_some())
 }
 
 /// Whether this installed game folder has the PavoHorizon client replacing its original program.
@@ -837,6 +844,16 @@ mod tests {
             b"\x7fELF"
         };
         [magic, body, &horizon_mods::api_level::MARK[..]].concat()
+    }
+
+    #[test]
+    fn imported_versions_exclude_pavohorizon_and_native_builds() {
+        let imported = "imported-2026-12-01-abcdef0";
+        assert!(visible_imported_version(imported, false, false));
+        assert!(!visible_imported_version(imported, true, false));
+        assert!(!visible_imported_version(imported, false, true));
+        assert!(visible_imported_version("v0.2.97", false, false));
+        assert!(visible_imported_version("nightly-2026-12-01-abcdef0", false, false));
     }
 
     #[test]
