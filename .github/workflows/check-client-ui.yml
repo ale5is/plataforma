@@ -184,8 +184,8 @@ jobs:
           retention-days: 30
 
   publish-prerelease:
-    needs: build-client
-    if: ${{ needs.build-client.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/build/pavohorizon-client-release' }}
+    needs: [build-client, client-ui]
+    if: ${{ needs.build-client.result == 'success' && needs.client-ui.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/build/pavohorizon-client-release' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
