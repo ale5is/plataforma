@@ -1,0 +1,138 @@
+name: Build and publish PavoHorizon client (Windows)
+
+on:
+  push:
+    branches:
+      - build/pavohorizon-client-release
+    paths:
+      - Cargo.toml
+      - Cargo.lock
+      - crates/horizon-client-input/**
+      - crates/horizon-client-lib/**
+      - crates/horizon-client-render/**
+      - crates/horizon-client/**
+      - crates/horizon-core/**
+      - crates/horizon-assets/**
+      - crates/horizon-protocol/**
+      - crates/horizon-world/**
+      - crates/horizon-threads/**
+      - third_party/wgpu-hal/src/dx12/**
+      - .github/workflows/build-pavohorizon-client-windows.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pavohorizon-client-windows-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-client:
+    runs-on: windows-latest
+    timeout-minutes: 150
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout PavoHorizon client source
+        uses: actions/checkout@v4
+
+      - name: Install stable Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: pavohorizon-client-windows-x64
+
+      - name: Check workspace formatting
+        run: cargo fmt --all --check
+
+      - name: Check renderer, client library and game client
+        run: cargo check --locked -p horizon-client-render -p horizon-client-lib -p horizon-client
+
+      - name: Test graphics settings UI
+        run: cargo test --locked -p horizon-client-render --lib graphics_ui::tests
+
+      - name: Test shader packs and shader options
+        run: |
+          cargo test --locked -p horizon-client-render --lib shader_pack_list::tests
+          cargo test --locked -p horizon-client-render --lib shader_options::tests
+          cargo test --locked -p horizon-client-render --lib options_ui::tests
+          cargo test --locked -p horizon-client-render --lib shader_ui::tests
+
+      - name: Test controller UI and gamepad input
+        run: |
+          cargo test --locked -p horizon-client-render --lib controller_ui::tests
+          cargo test --locked -p horizon-client-render --lib pad_glyph::tests
+          cargo test --locked -p horizon-client-input --lib gamepad::tests
+
+      - name: Test resource identifiers and texture atlas sources
+        run: |
+          cargo test --locked -p horizon-client-render texture_
+          cargo test --locked -p horizon-client-render atlas_sources::
+
+      - name: Build Windows x64 game client
+        env:
+          RUSTFLAGS: -C target-feature=+crt-static
+        run: cargo build --release --locked -p horizon-client --bin horizon-client
+
+      - name: Package and checksum PavoHorizon client
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          $client = Resolve-Path "target/release/horizon-client.exe"
+          if ((Get-Item $client).Length -le 0) { throw "Windows client executable is empty" }
+          Compress-Archive -LiteralPath $client.Path -DestinationPath "dist/PavoHorizon-client-windows-x64.zip" -CompressionLevel Optimal -Force
+          if ((Get-Item "dist/PavoHorizon-client-windows-x64.zip").Length -le 0) { throw "Client ZIP is empty" }
+          $hash = (Get-FileHash "dist/PavoHorizon-client-windows-x64.zip" -Algorithm SHA256).Hash.ToLower()
+          "$hash  PavoHorizon-client-windows-x64.zip" | Set-Content -Encoding ascii "dist/SHA256SUMS"
+
+      - name: Upload verified Windows client
+        uses: actions/upload-artifact@v4
+        with:
+          name: PavoHorizon-client-windows-x64
+          path: |
+            dist/PavoHorizon-client-windows-x64.zip
+            dist/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 30
+
+  publish-prerelease:
+    needs: build-client
+    if: ${{ needs.build-client.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/build/pavohorizon-client-release' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Download verified Windows client
+        uses: actions/download-artifact@v4
+        with:
+          name: PavoHorizon-client-windows-x64
+          path: dist
+
+      - name: Verify client release files
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s dist/PavoHorizon-client-windows-x64.zip
+          test -s dist/SHA256SUMS
+          (cd dist && sha256sum --check SHA256SUMS)
+
+      - name: Publish PavoHorizon client prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="client-build-${GITHUB_RUN_ID}"
+          gh release create "$tag" \
+            dist/PavoHorizon-client-windows-x64.zip \
+            dist/SHA256SUMS \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "PavoHorizon Client Windows x64 $tag" \
+            --notes "Compilación verificada del cliente Windows x64 de PavoHorizon. Incluye el ejecutable del cliente y su SHA-256; requiere los archivos de juego base instalados." \
+            --prerelease
