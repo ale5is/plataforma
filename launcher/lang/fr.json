@@ -1201,5 +1201,6 @@
   "Not prepared. Horizon can download Minecraft {version} directly from Mojang and prepare it, without Microsoft sign-in.": "Not prepared. Horizon can download Minecraft {version} directly from Mojang and prepare it, without Microsoft sign-in.",
   "Retry game files": "Retry game files",
   "Skin de Ely.by": "Skin de Ely.by",
-  "{name}'s skin was downloaded from Ely.by.": "{name}'s skin was downloaded from Ely.by."
+  "{name}'s skin was downloaded from Ely.by.": "{name}'s skin was downloaded from Ely.by.",
+  "Not installed": "Non installé"
 }
