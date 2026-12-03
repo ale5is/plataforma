@@ -240,7 +240,7 @@ fn command_output(program: &str, args: &[&str]) -> Option<String> {
 
 /// Windows build and update revision, read locally for the crash report.
 fn windows_version() -> Option<String> {
-    const KEY: &str = r"HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion";
+    const KEY: &str = r"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion";
     let build = command_output("reg", &["query", KEY, "/v", "CurrentBuild"])?;
     let ubr = command_output("reg", &["query", KEY, "/v", "UBR"]);
     let build = number(last_column(&build)?)?;
@@ -287,7 +287,7 @@ fn windows_cpu() -> Option<String> {
         "reg",
         &[
             "query",
-            r"HKLM\\HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0",
+            r"HKLM\HARDWARE\DESCRIPTION\System\CentralProcessor\0",
             "/v",
             "ProcessorNameString",
         ],
