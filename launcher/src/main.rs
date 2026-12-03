@@ -3546,11 +3546,11 @@ impl Launcher {
             // empty version picker or asking them to install an upstream Nightly.
             let memory = self.memory_row(cx);
             let waiting = if self.preparing {
-                "Preparing Minecraft resources…"
+                tr("Preparing Minecraft resources…")
             } else if self.importing_build {
-                "Installing the official PavoHorizon client…"
+                tr("Installing the official PavoHorizon client…")
             } else {
-                "Checking and setting up PavoHorizon…"
+                tr("Checking and setting up PavoHorizon…")
             };
             return div()
                 .flex()
@@ -3562,7 +3562,7 @@ impl Launcher {
                     "PavoHorizon installs and prepares its own game client automatically.",
                     &t,
                 ))
-                .child(centered(waiting, &t).child(self.pavo_build_panel(cx)))
+                .child(centered(&waiting, &t).child(self.pavo_build_panel(cx)))
                 .children(memory);
         };
         let prepared = backend::is_prepared(&tag);
