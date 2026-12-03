@@ -167,9 +167,9 @@ jobs:
           $version = $versionMatch.Matches[0].Groups[1].Value
           if (-not $version) { throw "Could not read launcher version from Cargo.toml" }
           $tag = "launcher@$version"
-          $assets = @("dist/PavoHorizon-Setup.exe", "dist/PavoHorizon.exe", "dist/PavoHorizon-windows-x64.zip", "dist/SHA256SUMS")
-          if (Test-Path "dist/SHA256SUMS.sig") {
-            $assets += "dist/SHA256SUMS.sig"
+          $assets = @("..\\dist\\PavoHorizon-Setup.exe", "..\\dist\\PavoHorizon.exe", "..\\dist\\PavoHorizon-windows-x64.zip", "..\\dist\\SHA256SUMS")
+          if (Test-Path "..\\dist\\SHA256SUMS.sig") {
+            $assets += "..\\dist\\SHA256SUMS.sig"
             $notes = "Pre-release de PavoHorizon Launcher $version para Windows x64. El archivo de actualización está firmado con la clave propia de PavoHorizon."
           } else {
             $notes = "Pre-release de PavoHorizon Launcher $version para Windows x64. Descarga manual disponible; la actualización automática permanece desactivada hasta configurar la clave propia de firma."
