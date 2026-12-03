@@ -1117,12 +1117,21 @@ impl Launcher {
                                 )
                             })
                             .cloned();
-                        if let Some(tag) = installed_pavo.filter(|tag| {
-                            !backend::is_prepared(tag)
-                                && self.settings.selected.as_deref().is_none_or(build_import::is_pavo)
-                        }) {
-                            self.settings.selected = Some(tag.clone());
-                            let _ = self.save_settings();
+                        if let Some(tag) =
+                            installed_pavo.filter(|tag| !backend::is_prepared(tag))
+                        {
+                            // Prepare PavoHorizon even if the player has an explicitly selected
+                            // imported version. Preparing the official client must not steal that
+                            // selection; the user can switch to PavoHorizon whenever they choose.
+                            if self
+                                .settings
+                                .selected
+                                .as_deref()
+                                .is_none_or(|selected| !self.installed.iter().any(|v| v == selected))
+                            {
+                                self.settings.selected = Some(tag.clone());
+                                let _ = self.save_settings();
+                            }
                             self.prepare_version(tag, backend::MinecraftFrom::Mojang);
                         } else if matches!(&self.pavo_release, Load::Ready(_))
                             && !self.installed.iter().any(|tag| build_import::is_pavo(tag))
@@ -1377,12 +1386,24 @@ impl Launcher {
                             // Import/install routines persist the selected version. A self-contained
                             // PavoHorizon package has no Nightly base to retain or prune; externally
                             // imported Nightlies remain untouched in the user's Imported section.
-                            self.settings.selected = Some(tag.clone());
-                            // Installing the official client is only the first stage: prepare its
-                            // Minecraft resources automatically from Mojang so first launch needs
-                            // no manual version picker or Nightly installation.
+                            // Keep a valid explicit external-version choice. On a clean
+                            // install, or when the old choice no longer exists, PavoHorizon is
+                            // the default; preparation always targets this exact package.
                             if build_import::is_pavo(&tag) {
+                                let keep_external = self.settings.selected.as_deref().is_some_and(
+                                    |selected| {
+                                        !build_import::is_pavo(selected)
+                                            && self.installed.iter().any(|v| v == selected)
+                                    },
+                                );
+                                if !keep_external {
+                                    self.settings.selected = Some(tag.clone());
+                                    let _ = self.save_settings();
+                                }
                                 self.prepare_version(tag, backend::MinecraftFrom::Mojang);
+                            } else {
+                                self.settings.selected = Some(tag);
+                                let _ = self.save_settings();
                             }
                         }
                         Err(e) => self.import_error = Some(e),
