@@ -390,11 +390,6 @@ mod tests {
             "unshare_log",
             "logs",
             "update",
-            "game_args",
-            "settings",
-            "logs",
-            "mods_search",
-            "mods_install",
             "modpack_import",
             "servers_create",
             "servers_run",
@@ -483,6 +478,10 @@ mod tests {
         assert!(
             !have.contains("## `horizon-launcher notes`"),
             "the removed release-notes command must not remain documented"
+        );
+        assert!(
+            !have.contains("## `horizon-launcher data "),
+            "removed telemetry commands must not remain documented"
         );
         for tool in all() {
             assert!(
