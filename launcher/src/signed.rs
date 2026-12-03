@@ -49,6 +49,22 @@ pub fn digest_from_repo(
     horizon_release_sign::signed_digest(tag, asset, sums.as_deref(), signature.as_deref(), keys)
 }
 
+/// The signed digest of a PavoHorizon client-only update. It deliberately uses the client trust
+/// domain, never the upstream game or launcher keys.
+pub fn client_digest(
+    tag: &str,
+    asset: &str,
+    fetch: impl Fn(&str) -> Result<Option<Vec<u8>>, String>,
+) -> Result<String, String> {
+    digest_from_repo(
+        REPO,
+        tag,
+        asset,
+        &horizon_release_sign::trusted_client_keys(),
+        fetch,
+    )
+}
+
 /// The signed SHA-256 of `asset` in the Nightly published under `tag` (`nightly`, or a dated
 /// `nightly-<date>`) that installs as `version` (`nightly-<date>-<commit>`, parsed strictly from its
 /// title by `horizon_release_sign::nightly_title_version`): its SHA256SUMS.v2.sig must sign the
@@ -117,8 +133,7 @@ mod tests {
     fn mirrored_game_release_signature_is_verified_at_our_repository() {
         const TAG: &str = "v2099.01.01";
         const REPO: &str = "ale5is/plataforma";
-        let (key, _) = SigningKey::generate().unwrap();
-        let sums = sums_file(&[("horizon-windows-x64.zip".into(), sha256_hex(b"game"))]);
+        let (key, _) = SigningKey::generate().unwrap();        let sums = sums_file(&[("horizon-windows-x64.zip".into(), sha256_hex(b"game"))]);
         let signature = key.sign(TAG, sums.as_bytes());
         let fetch = |url: &str| -> Result<Option<Vec<u8>>, String> {
             assert!(url.starts_with(&format!(
@@ -137,6 +152,31 @@ mod tests {
             digest_from_repo(REPO, TAG, "horizon-windows-x64.zip", &[key.public()], fetch,),
             Ok(sha256_hex(b"game"))
         );
+    }
+
+    #[test]
+    fn client_updates_require_the_separate_client_signing_key() {
+        const TAG: &str = "client-build-2099";
+        let (client_key, _) = SigningKey::generate().unwrap();
+        let sums = sums_file(&[("PavoHorizon-client-windows-x64.zip".into(), sha256_hex(b"client"))]);
+        let signature = client_key.sign(TAG, sums.as_bytes());
+        let fetch = |url: &str| -> Result<Option<Vec<u8>>, String> {
+            Ok(Some(if url.ends_with(SIGNATURE) { signature.clone() } else { sums.clone() }.into_bytes()))
+        };
+        assert_eq!(
+            horizon_release_sign::signed_digest(
+                TAG,
+                "PavoHorizon-client-windows-x64.zip",
+                Some(sums.as_bytes()),
+                Some(&signature),
+                &[client_key.public()],
+            ),
+            Ok(sha256_hex(b"client"))
+        );
+        // The client-only verifier is pinned to the compiled client key, so arbitrary keys fail.
+        assert!(client_digest(TAG, "PavoHorizon-client-windows-x64.zip", fetch).is_err());
+        let wrong = |_: &str| -> Result<Option<Vec<u8>>, String> { Ok(None) };
+        assert!(client_digest(TAG, "PavoHorizon-client-windows-x64.zip", wrong).is_err());
     }
 
     #[test]
