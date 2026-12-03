@@ -237,7 +237,6 @@ fn command_output(program: &str, args: &[&str]) -> Option<String> {
     (out.status.success() && !text.is_empty()).then_some(text)
 }
 
-
 /// Windows build and update revision, read locally for the crash report.
 fn windows_version() -> Option<String> {
     const KEY: &str = r"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion";
@@ -245,10 +244,12 @@ fn windows_version() -> Option<String> {
     let ubr = command_output("reg", &["query", KEY, "/v", "UBR"]);
     let build = number(last_column(&build)?)?;
     let release = if build >= 22_000 { "11" } else { "10" };
-    Some(match ubr.as_deref().and_then(last_column).and_then(number) {
-        Some(ubr) => format!("Windows {release} ({build}.{ubr})"),
-        None => format!("Windows {release} ({build})"),
-    })
+    Some(
+        match ubr.as_deref().and_then(last_column).and_then(number) {
+            Some(ubr) => format!("Windows {release} ({build}.{ubr})"),
+            None => format!("Windows {release} ({build})"),
+        },
+    )
 }
 
 fn last_column(reply: &str) -> Option<&str> {
@@ -267,8 +268,7 @@ fn linux_cpu_name(cpuinfo: &str) -> Option<String> {
     let field = |key: &str| {
         cpuinfo.lines().find_map(|line| {
             let (name, value) = line.split_once(':')?;
-            (name.trim() == key && !value.trim().is_empty())
-                .then(|| value.trim().to_owned())
+            (name.trim() == key && !value.trim().is_empty()).then(|| value.trim().to_owned())
         })
     };
     field("model name")
