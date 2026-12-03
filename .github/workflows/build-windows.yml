@@ -73,6 +73,9 @@ jobs:
       - name: Install stable Rust
         uses: dtolnay/rust-toolchain@stable
 
+      - name: Check launcher formatting
+        run: cargo fmt --check
+
       - name: Cache launcher build
         uses: Swatinem/rust-cache@v2
         with:
