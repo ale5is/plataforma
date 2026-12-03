@@ -51,26 +51,12 @@ pub fn latest_remote_release() -> Result<RemoteRelease, String> {
         serde_json::from_str(&body).map_err(|e| format!("GitHub release data: {e}"))?;
     let mut selected = None;
     let mut signature_error = None;
-    for release in releases.as_array().into_iter().flatten() {
-        if release["draft"].as_bool().unwrap_or(true) {
-            continue;
-        }
-        let Some(tag) = release["tag_name"].as_str() else {
-            continue;
-        };
-        // Only stable, explicitly versioned PavoHorizon releases belong in the official
-        // installation channel. CI builds and legacy mixed packages are never candidates.
-        if release["prerelease"].as_bool().unwrap_or(true) || !is_stable_client_tag(tag) {
-            continue;
-        }
-        let Some(_asset) = release["assets"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .find(|asset| asset["name"].as_str() == Some(REMOTE_ASSET))
-        else {
-            continue;
-        };
+    // GitHub returns releases by publication time, not semantic version. A backfilled or
+    // re-published older tag must never become the launcher's "latest" client by accident.
+    for release in stable_client_releases(&releases) {
+        let tag = release["tag_name"]
+            .as_str()
+            .expect("stable_client_releases only returns tagged releases");
         // Never trust the GitHub API digest by itself. The signed SHA256SUMS must authorize
         // this exact tag and client archive using the dedicated PavoHorizon client key.
         let digest = match crate::signed::client_digest(tag, REMOTE_ASSET, backend::fetch_small) {
@@ -650,6 +636,42 @@ fn pavo_record(base: Option<&str>, sha256: &str, release_tag: &str) -> serde_jso
         "release_tag": release_tag,
         "display_version": display_version
     })
+}
+
+/// Stable official releases in descending semantic-version order, independent of the
+/// publication order returned by GitHub.
+fn stable_client_releases(releases: &serde_json::Value) -> Vec<&serde_json::Value> {
+    let mut candidates: Vec<_> = releases
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|release| {
+            !release["draft"].as_bool().unwrap_or(true)
+                && !release["prerelease"].as_bool().unwrap_or(true)
+                && release["assets"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .any(|asset| asset["name"].as_str() == Some(REMOTE_ASSET))
+                && release["tag_name"]
+                    .as_str()
+                    .is_some_and(is_stable_client_tag)
+        })
+        .collect();
+    candidates.sort_by(|a, b| {
+        let version = |release: &&serde_json::Value| {
+            semver::Version::parse(
+                release["tag_name"]
+                    .as_str()
+                    .unwrap()
+                    .strip_prefix("client@")
+                    .unwrap(),
+            )
+            .unwrap()
+        };
+        version(b).cmp(&version(a))
+    });
+    candidates
 }
 
 /// Stable official client tags use exactly `client@MAJOR.MINOR.PATCH`.
@@ -1550,6 +1572,46 @@ mod tests {
         ] {
             assert!(!is_stable_client_tag(tag), "{tag}");
         }
+    }
+
+    #[test]
+    fn official_release_selection_uses_semver_not_github_publication_order() {
+        let releases = serde_json::json!([
+            {
+                "tag_name": "client@1.9.0",
+                "draft": false,
+                "prerelease": false,
+                "assets": [{"name": REMOTE_ASSET}]
+            },
+            {
+                "tag_name": "client@1.10.0",
+                "draft": false,
+                "prerelease": false,
+                "assets": [{"name": REMOTE_ASSET}]
+            },
+            {
+                "tag_name": "client@9.0.0-rc.1",
+                "draft": false,
+                "prerelease": true,
+                "assets": [{"name": REMOTE_ASSET}]
+            },
+            {
+                "tag_name": "client@2.0.0",
+                "draft": true,
+                "prerelease": false,
+                "assets": [{"name": REMOTE_ASSET}]
+            },
+            {
+                "tag_name": "client@99.0.0",
+                "draft": false,
+                "prerelease": false,
+                "assets": [{"name": "other.zip"}]
+            }
+        ]);
+        let ordered = stable_client_releases(&releases);
+        assert_eq!(ordered.len(), 2);
+        assert_eq!(ordered[0]["tag_name"], "client@1.10.0");
+        assert_eq!(ordered[1]["tag_name"], "client@1.9.0");
     }
 
     #[test]
