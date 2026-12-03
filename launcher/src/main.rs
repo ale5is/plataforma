@@ -1093,13 +1093,34 @@ impl Launcher {
                     // A clean launcher gets the official PavoHorizon client automatically.
                     // External builds are not used as a base or prerequisite.
                     if matches!(&self.pavo_release, Load::Ready(_))
-                        && !self.installed.iter().any(|tag| build_import::is_pavo(tag))
                         && !self.importing_build
                         && self.installing.is_none()
                         && !self.preparing
                         && self.removing.is_empty()
                     {
-                        self.install_pavo_build(cx);
+                        // Recover a first-run preparation interrupted by closing the launcher:
+                        // the complete PavoHorizon package may already be installed even though
+                        // its Minecraft resources are not. Resume preparation from Mojang without
+                        // switching away from a player's explicit external-version selection.
+                        let installed_pavo = self
+                            .installed
+                            .iter()
+                            .filter(|tag| build_import::is_pavo(tag))
+                            .max_by(|a, b| backend::compare_versions(
+                                &build_import::pavo_release_tag(a).unwrap_or_default(),
+                                &build_import::pavo_release_tag(b).unwrap_or_default(),
+                            ))
+                            .cloned();
+                        if let Some(tag) = installed_pavo.filter(|tag| {
+                            !backend::is_prepared(tag)
+                                && self.selected().is_none_or(|selected| build_import::is_pavo(selected))
+                        }) {
+                            self.settings.selected = Some(tag);
+                            let _ = self.save_settings();
+                            self.prepare(backend::MinecraftFrom::Mojang);
+                        } else if !self.installed.iter().any(|tag| build_import::is_pavo(tag)) {
+                            self.install_pavo_build(cx);
+                        }
                     }
                 }
                 Msg::Releases(r) => {
