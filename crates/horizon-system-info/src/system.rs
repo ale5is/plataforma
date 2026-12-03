@@ -931,16 +931,6 @@ mod tests {
         assert_eq!(gpu_vendor("llvmpipe (LLVM 19)", 0x10005), "software");
     }
 
-    /// `cargo test -p horizon-telemetry -- --ignored --nocapture what_this_machine_sends`
-    #[test]
-    #[ignore]
-    fn what_this_machine_sends() {
-        let home = std::env::current_dir().unwrap();
-        let mut system = System::detect_in(Some(&home));
-        system.vram_mb = vram_mb("nvidia").or_else(|| vram_mb("amd")).unwrap_or(0);
-        println!("{}", serde_json::to_string_pretty(&system).unwrap());
-    }
-
     #[test]
     fn this_machine_is_described() {
         let system = System::detect();
