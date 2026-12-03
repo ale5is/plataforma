@@ -1152,6 +1152,17 @@ fn signed_digest(tag: &str, asset: &str) -> Result<String, String> {
     )
 }
 
+/// The launcher binary is trusted only when signed by a PavoHorizon-specific key.
+fn launcher_signed_digest(tag: &str, asset: &str) -> Result<String, String> {
+    crate::signed::digest_from_repo(
+        REPO,
+        tag,
+        asset,
+        &horizon_release_sign::trusted_launcher_keys(),
+        fetch_small,
+    )
+}
+
 /// Downloads `url` into `to`; the file is kept only if its SHA-256 is `sha256`, the signed (or
 /// pinned) one. A `size` of 0 takes the server's Content-Length for the progress.
 pub(crate) fn download(
@@ -3520,7 +3531,7 @@ fn launcher_asset_running_from(appimage: bool) -> Option<&'static str> {
 /// Keep binary replacement disabled until PavoHorizon has its own signing key; the upstream
 /// Horizon key may verify mirrored game archives, but must never authorize this launcher binary.
 pub fn self_update_allowed() -> bool {
-    false
+    !horizon_release_sign::trusted_launcher_keys().is_empty()
 }
 
 /// The version in `horizon-launcher --version`'s output (`horizon-launcher 0.1.5`).
@@ -3940,7 +3951,7 @@ pub fn stage_update(release: &Release, progress: impl Fn(f32)) -> Result<Option<
     {
         return Ok(None);
     }
-    let sha256 = signed_digest(&release.tag, launcher_asset().unwrap_or_default())?;
+    let sha256 = launcher_signed_digest(&release.tag, launcher_asset().unwrap_or_default())?;
     let work = update_work_dir();
     remove_abandoned_stages(&work, std::time::SystemTime::now(), process_alive);
     let stage = new_stage_folder(&work)?;
