@@ -1786,13 +1786,17 @@ impl Launcher {
     fn pavo_build_panel(&self, cx: &mut Context<Self>) -> Div {
         let t = self.theme;
         let installed_pavo = self.installed.iter().any(|tag| build_import::is_pavo(tag));
+        let installed_pavo_version = self
+            .installed
+            .iter()
+            .filter(|tag| build_import::is_pavo(tag))
+            .filter_map(|tag| build_import::pavo_release_tag(tag))
+            .max_by(|a, b| backend::compare_versions(a, b));
         let update_available = match &self.pavo_release {
             Load::Ready(release) => {
                 installed_pavo
-                    && !self.installed.iter().any(|tag| {
-                        build_import::is_pavo(tag)
-                            && build_import::pavo_release_tag(tag).as_deref()
-                                == Some(release.tag.as_str())
+                    && installed_pavo_version.as_deref().is_none_or(|installed| {
+                        backend::compare_versions(&release.tag, installed).is_gt()
                     })
             }
             _ => false,
