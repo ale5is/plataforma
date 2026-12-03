@@ -668,11 +668,19 @@ enum Cmd {
     /// List the current PavoHorizon client build, or the installed versions
     Versions {
         /// Only the versions installed here (no network)
-        #[arg(long)]
+        #[arg(long, conflicts_with = "imported")]
         installed: bool,
+        /// List signed Horizon game bases available for explicit installation into Imported
+        #[arg(long)]
+        imported: bool,
     },
-    /// Install the current PavoHorizon client build ("latest" or its exact build tag)
-    Install { tag: String },
+    /// Install the current PavoHorizon client build, or a game base with --imported
+    Install {
+        tag: String,
+        /// Install a signed Horizon game base into the separate Imported catalog
+        #[arg(long)]
+        imported: bool,
+    },
     /// Remove an installed version
     Remove { tag: String },
     /// Install a game program you have, such as a horizon-client built on your fork's Actions,
@@ -1200,7 +1208,7 @@ fn execute(command: Cmd, as_json: bool) -> Result<(), String> {
                 &mut std::io::stdout(),
             );
         }
-        Cmd::Versions { installed: true } => {
+        Cmd::Versions { installed: true, .. } => {
             let installed = backend::installed();
             let selected = backend::resolve_version(None).ok();
             if as_json {
@@ -1224,10 +1232,35 @@ fn execute(command: Cmd, as_json: bool) -> Result<(), String> {
                 println!("{mark} {tag}  {state}");
             }
         }
-        Cmd::Versions { installed: false } => {
+        Cmd::Versions { installed: false, imported: true } => {
+            let releases = backend::releases()?;
+            let installed = backend::installed();
+            if as_json {
+                json(serde_json::json!({
+                    "catalog": "imported",
+                    "versions": releases.iter().map(|release| serde_json::json!({
+                        "tag": release.tag,
+                        "name": release.name,
+                        "date": release.date,
+                        "available_here": release.asset.is_some(),
+                        "installed": installed.contains(&release.tag),
+                    })).collect::<Vec<_>>(),
+                }));
+            } else {
+                for release in &releases {
+                    let state = match (installed.contains(&release.tag), release.asset.is_some()) {
+                        (true, _) => "installed",
+                        (false, true) => "",
+                        (false, false) => "no build for this platform",
+                    };
+                    println!("{:<28} {}  {}", release.tag, release.date, state);
+                }
+            }
+        }
+        Cmd::Versions { installed: false, imported: false } => {
             // The private signed Horizon game base is a dependency of PavoHorizon, not a
             // player-facing version choice. The default CLI catalog mirrors the GUI's Pavo-only
-            // client panel; external releases and Nightlies are added through ImportBuild.
+            // client panel. Nightlies and other game distributions require --imported.
             let release = build_import::latest_remote_release()?;
             let installed = backend::installed();
             let is_installed = installed.iter().any(|version| {
@@ -1247,11 +1280,23 @@ fn execute(command: Cmd, as_json: bool) -> Result<(), String> {
                 println!("{:<24} {}  {}", release.tag, release.date, if is_installed { "installed" } else { "PavoHorizon 1.0" });
             }
         }
-        Cmd::Install { tag } => {
+        Cmd::Install { tag, imported: true } => {
+            let installed = backend::install_tag(&tag, false, progress(format!("Importing {tag}")))?;
+            if as_json {
+                json(serde_json::json!({
+                    "installed": installed,
+                    "catalog": "imported",
+                    "prepared": backend::is_prepared(&installed),
+                }));
+            } else {
+                println!("Installed {installed} in Imported.");
+            }
+        }
+        Cmd::Install { tag, imported: false } => {
             let release = build_import::latest_remote_release()?;
             if tag != "latest" && tag != release.tag {
                 return Err(format!(
-                    "{tag} is not a PavoHorizon client release. The default install command accepts only latest ({}) ; use import-build for an external or Nightly build.",
+                    "{tag} is not a PavoHorizon client release. The default install command accepts only latest ({}) ; use versions --imported and install --imported for a Horizon game base.",
                     release.tag
                 ));
             }
