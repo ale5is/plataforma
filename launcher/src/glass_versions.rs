@@ -123,7 +123,7 @@ impl Launcher {
                 "Imported versions",
                 build_import::is_visible_imported_version,
                 Some(tr(
-                    "Includes manually imported builds and game versions installed from external release catalogs. Select a version to use it, or remove it here.",
+                    "Only builds you imported manually appear here. Select one to use it, or remove it here.",
                 )),
                 on_disk,
                 cx,
