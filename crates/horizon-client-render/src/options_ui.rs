@@ -6009,7 +6009,7 @@ mod tests {
         }
         let s = Settings::default();
         let ui = OptionsUi::default();
-        for (code, shown) in [("fr_fr", "Sans IA : Non"), ("zh_cn", "关闭 AI：关")] {
+        for (code, shown) in [("fr_fr", "Sans IA : Oui"), ("zh_cn", "关闭 AI：开")] {
             let (label, _) = lang::scoped(lang::Language::load(&[&Vanilla], code), || {
                 match ui.extra_button(&s, crate::extras::Item::NoAi).kind {
                     WKind::Button { label, .. } => label.plain(),
@@ -7710,13 +7710,10 @@ mod tests {
                 Page::SplitSetup,
                 Page::Pvp,
                 Page::Studio,
-                Page::Agent,
             ]
         );
-        // No AI hides the AI Agent page.
-        let mut no_ai = Settings::default();
-        no_ai.extras.no_ai = true;
-        let (widgets, _, _, _) = ui.layout(&no_ai, 427.0, 240.0);
+        // No AI is the default: the AI Agent page is hidden until the player opts in.
+        let (widgets, _, _, _) = ui.layout(&s, 427.0, 240.0);
         assert!(!widgets.iter().any(|w| matches!(
             &w.kind,
             WKind::Button {
@@ -7724,10 +7721,20 @@ mod tests {
                 ..
             }
         )));
-        // The AI Agent page: the switch, Copy and the status the game sets.
+        let mut opted_in = Settings::default();
+        opted_in.extras.no_ai = false;
+        let (widgets, _, _, _) = ui.layout(&opted_in, 427.0, 240.0);
+        assert!(widgets.iter().any(|w| matches!(
+            &w.kind,
+            WKind::Button {
+                act: Act::Push(Page::Agent),
+                ..
+            }
+        )));
+        // The AI Agent page: the switch, Copy and the status the game sets, after opt-in.
         ui.push(Page::Agent);
         ui.agent_status = vec!["Waiting for an agent.".into()];
-        let (widgets, _, _, _) = ui.layout(&s, 427.0, 240.0);
+        let (widgets, _, _, _) = ui.layout(&opted_in, 427.0, 240.0);
         let acts: Vec<&Act> = widgets
             .iter()
             .filter_map(|w| match &w.kind {
