@@ -64,6 +64,10 @@ fn the_cli_plays_without_an_account() {
 #[test]
 fn the_mcp_server_plays_without_an_account() {
     let root = home("mcp");
+    // MCP play is an AI-agent action: opt in explicitly in this isolated test home.
+    let game = root.join("game");
+    std::fs::create_dir_all(&game).unwrap();
+    std::fs::write(game.join(horizon_core::no_ai::FILE), "noAi:false\n").unwrap();
     let mut child = launcher(&root, &["mcp"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
