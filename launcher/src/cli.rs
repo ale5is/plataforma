@@ -1332,6 +1332,12 @@ fn execute(command: Cmd, as_json: bool) -> Result<(), String> {
             let imported = build_import::import_pavo_remote(&path);
             let _ = std::fs::remove_file(&path);
             let installed = imported?;
+            // The CLI command explicitly requested the official PavoHorizon client.
+            // Keep selection policy here rather than inside the shared package installer,
+            // so the interactive launcher can preserve an explicitly selected import.
+            let mut settings = backend::Settings::load();
+            settings.selected = Some(installed.clone());
+            settings.save()?;
             if as_json {
                 json(serde_json::json!({
                     "installed": installed,
