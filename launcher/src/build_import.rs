@@ -1391,19 +1391,23 @@ mod tests {
             base_for(&installed, None, Some("v0.2.95")),
             Ok("v0.2.95".to_string())
         );
-        for selected in [None, Some("imported-2026-10-31-abcdef0"), Some("v0.1.0")] {
+        for selected in [None, Some("v0.1.0")] {
             assert_eq!(base_for(&installed, None, selected), newest);
         }
+        assert_eq!(
+            base_for(&installed, None, Some("imported-2026-10-31-abcdef0")),
+            Ok("imported-2026-10-31-abcdef0".to_string())
+        );
         assert!(base_for(&installed[2..], None, None).is_err());
-        // --version: an installed release or Nightly, never another local build.
-        let asked = |b| base_for(&installed, Some(b), Some("v0.2.95"));
+        // --version: an installed release, external Nightly or explicit import may be a base.
+        let asked = |base| base_for(&installed, Some(base), Some("v0.2.95"));
         assert_eq!(asked("nightly-2026-11-01-c9d474d"), newest);
-        for b in [
-            "v0.1.0",
-            "native-c9d474d-0123456789ab",
-            "imported-2026-10-31-abcdef0",
-        ] {
-            assert!(asked(b).is_err(), "{b}");
+        assert_eq!(
+            asked("imported-2026-10-31-abcdef0"),
+            Ok("imported-2026-10-31-abcdef0".to_string())
+        );
+        for base in ["v0.1.0", "native-c9d474d-0123456789ab"] {
+            assert!(asked(base).is_err(), "{base}");
         }
     }
     #[test]
