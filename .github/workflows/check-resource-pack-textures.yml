@@ -4,9 +4,29 @@ on:
   push:
     branches:
       - fix/launcher-responsive-hud-pavohorizon
+    paths:
+      - Cargo.toml
+      - Cargo.lock
+      - crates/horizon-client-render/Cargo.toml
+      - crates/horizon-client-render/src/atlas_sources.rs
+      - crates/horizon-client-render/src/gfx.rs
+      - crates/horizon-client-render/src/gfx/**
+      - crates/horizon-client-lib/Cargo.toml
+      - crates/horizon-client/Cargo.toml
+      - crates/horizon-client/src/game/packs.rs
   pull_request:
     branches:
       - main
+    paths:
+      - Cargo.toml
+      - Cargo.lock
+      - crates/horizon-client-render/Cargo.toml
+      - crates/horizon-client-render/src/atlas_sources.rs
+      - crates/horizon-client-render/src/gfx.rs
+      - crates/horizon-client-render/src/gfx/**
+      - crates/horizon-client-lib/Cargo.toml
+      - crates/horizon-client/Cargo.toml
+      - crates/horizon-client/src/game/packs.rs
   workflow_dispatch:
 
 permissions:
