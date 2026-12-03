@@ -525,6 +525,11 @@ fn contains_minecraft_jar(dir: &Path) -> Result<bool, String> {
     {
         let entry = entry.map_err(|e| format!("Could not inspect package contents: {e}"))?;
         let path = entry.path();
+        // A prepared installation stores the player's Mojang JARs and generated resources
+        // under .local. Those are runtime data, not files shipped in the signed client ZIP.
+        if path.file_name().is_some_and(|name| name == ".local") {
+            continue;
+        }
         if path.is_dir() {
             if contains_minecraft_jar(&path)? {
                 return Ok(true);
