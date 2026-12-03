@@ -231,7 +231,7 @@ struct Launcher {
     settings_marked: usize,
     /// The Mods page's project card, kept in view beside its list.
     mods_sticky: sticky::Sticky,
-    /// The rows of the page's long list (Versions, Patch notes) last drawn.
+    /// The rows of the page's long list (Versions) last drawn.
     long_list: cull::Cull,
     opening: Option<Opening>,
     updates: Updates,
