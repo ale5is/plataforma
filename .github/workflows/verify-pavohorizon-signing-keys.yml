@@ -1,4 +1,5 @@
 name: Verify PavoHorizon signing keys
+# Isolated Ed25519 secret-to-public-key and sign/verify self-test.
 
 on:
   push:
