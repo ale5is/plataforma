@@ -29,12 +29,7 @@ pub fn digest(
     if let Some(hex) = horizon_release_sign::legacy_digest(tag, asset) {
         return Ok(hex.to_owned());
     }
-    let sums = fetch(&asset_url_from_repo(REPO, tag, SUMS))?;
-    let signature = fetch(&asset_url_from_repo(REPO, tag, SIGNATURE))?
-        .map(|bytes| String::from_utf8_lossy(&bytes).into_owned());
-    // Client releases never use the legacy checksum allowlist: only the dedicated client key
-    // may authorize replacing the PavoHorizon executable.
-    horizon_release_sign::signed_digest(tag, asset, sums.as_deref(), signature.as_deref(), keys)
+    digest_from_repo(REPO, tag, asset, keys, fetch)
 }
 
 /// The signed SHA-256 for a release hosted in `repo`, including PavoHorizon's verified mirror.
@@ -75,7 +70,12 @@ fn client_digest_with_keys(
     keys: &[PublicKey],
     fetch: impl Fn(&str) -> Result<Option<Vec<u8>>, String>,
 ) -> Result<String, String> {
-    digest_from_repo(REPO, tag, asset, keys, fetch)
+    let sums = fetch(&asset_url_from_repo(REPO, tag, SUMS))?;
+    let signature = fetch(&asset_url_from_repo(REPO, tag, SIGNATURE))?
+        .map(|bytes| String::from_utf8_lossy(&bytes).into_owned());
+    // Client releases never use the legacy checksum allowlist: only the dedicated client key
+    // may authorize replacing the PavoHorizon executable.
+    horizon_release_sign::signed_digest(tag, asset, sums.as_deref(), signature.as_deref(), keys)
 }
 
 /// The signed SHA-256 of `asset` in the Nightly published under `tag` (`nightly`, or a dated

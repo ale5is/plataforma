@@ -120,7 +120,7 @@ pub fn latest_remote_release() -> Result<RemoteRelease, String> {
     })
 }
 
-/// Downloads the client archive to a unique temporary file and verifies GitHub's SHA-256 digest.
+/// Downloads the client archive to a unique temporary file and verifies its signed SHA-256 digest.
 pub fn download_remote_release(
     release: &RemoteRelease,
     progress: impl Fn(f32),
@@ -357,7 +357,8 @@ fn verify_remote_archive(path: &Path, tag: &str) -> Result<(), String> {
 }
 
 fn verify_archive_sha256(path: &Path, expected: &str) -> Result<(), String> {
-    let bytes = fs::read(path).map_err(|error| format!("Could not read the client archive: {error}"))?;
+    let bytes = fs::read(path)
+        .map_err(|error| format!("Could not read the client archive: {error}"))?;
     let actual: String = Sha256::digest(&bytes)
         .iter()
         .map(|byte| format!("{byte:02x}"))
