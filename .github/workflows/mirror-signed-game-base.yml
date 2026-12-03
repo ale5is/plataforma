@@ -2,6 +2,11 @@ name: Mirror signed Horizon game builds into PavoHorizon
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - .github/workflows/mirror-signed-game-base.yml
   schedule:
     - cron: "17 */6 * * *"
 
