@@ -67,8 +67,6 @@ $metadata = [ordered]@{
     architecture = "x86_64"
     commit = $Commit
     minecraft_version = "26.3"
-    includes_minecraft_files = $false
-    components = @("horizon-client.exe", "horizon-prepare.exe", "research-lock.json", "exporters", "crates/horizon-prepare", "mods/horizon/src/test/java/dev/horizonlab/parity")
 }
 $metadata | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $stage "PavoHorizon-BUILD.json") -Encoding utf8
 
@@ -132,7 +130,7 @@ foreach ($required in @(
 Assert-WindowsX64 (Join-Path $inspection "horizon-client.exe")
 Assert-WindowsX64 (Join-Path $inspection "horizon-prepare.exe")
 $packagedMetadata = Get-Content -Raw -LiteralPath (Join-Path $inspection "PavoHorizon-BUILD.json") | ConvertFrom-Json
-if ($packagedMetadata.product -ne "PavoHorizon" -or $packagedMetadata.version -ne $displayVersion -or $packagedMetadata.platform -ne "windows" -or $packagedMetadata.architecture -ne "x86_64" -or $packagedMetadata.includes_minecraft_files -ne $false) {
+if ($packagedMetadata.product -ne "PavoHorizon" -or $packagedMetadata.version -ne $displayVersion -or $packagedMetadata.platform -ne "windows" -or $packagedMetadata.architecture -ne "x86_64") {
     throw "Packaged metadata does not describe this PavoHorizon Windows x64 release."
 }
 if (Get-ChildItem -LiteralPath $inspection -Recurse -File -Filter "*.jar") {
