@@ -1092,7 +1092,7 @@ impl Launcher {
                     self.pavo_release = result.map_or_else(Load::Failed, Load::Ready);
                     // A clean launcher gets the official PavoHorizon client automatically.
                     // External builds are not used as a base or prerequisite.
-                    if matches!(self.pavo_release, Load::Ready(_))
+                    if matches!(&self.pavo_release, Load::Ready(_))
                         && !self.installed.iter().any(|tag| build_import::is_pavo(tag))
                         && !self.importing_build
                         && self.installing.is_none()
