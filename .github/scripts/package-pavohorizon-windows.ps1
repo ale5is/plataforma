@@ -70,9 +70,11 @@ New-Item -ItemType Directory -Force -Path $tools | Out-Null
 Copy-Item -LiteralPath "tools/prepare_native_client.py" -Destination $tools -Force
 $crates = Join-Path $stage "crates"
 New-Item -ItemType Directory -Force -Path $crates | Out-Null
+Remove-Item -LiteralPath (Join-Path $crates "horizon-prepare") -Recurse -Force -ErrorAction SilentlyContinue
 Copy-Item -LiteralPath "crates/horizon-prepare" -Destination $crates -Recurse -Force
 $testSources = Join-Path $stage "mods/horizon/src/test"
 New-Item -ItemType Directory -Force -Path $testSources | Out-Null
+Remove-Item -LiteralPath (Join-Path $testSources "java") -Recurse -Force -ErrorAction SilentlyContinue
 Copy-Item -LiteralPath "mods/horizon/src/test/java" -Destination $testSources -Recurse -Force
 
 # Use the freshly compiled, hash-checked exporter bundle produced from this repository.
@@ -89,6 +91,7 @@ if (-not $bundleManifest.key -or -not $bundleManifest.classes -or $bundleManifes
     throw "The compiled exporter bundle has no valid key or class manifest."
 }
 $exporters = Join-Path $stage "exporters"
+Remove-Item -LiteralPath $exporters -Recurse -Force -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force -Path $exporters | Out-Null
 Copy-Item -Path (Join-Path $bundles[0].FullName "*") -Destination $exporters -Recurse -Force
 foreach ($class in $bundleManifest.classes.PSObject.Properties) {
@@ -208,6 +211,11 @@ $expectedClientHash = (Get-FileHash -LiteralPath "target/release/horizon-client.
 $packagedClientHash = (Get-FileHash -LiteralPath (Join-Path $inspection "horizon-client.exe") -Algorithm SHA256).Hash.ToLowerInvariant()
 if ($packagedClientHash -ne $expectedClientHash) {
     throw "The packaged game executable is not the PavoHorizon client built by this workflow."
+}
+$expectedPreparerHash = (Get-FileHash -LiteralPath "target/release/horizon-prepare.exe" -Algorithm SHA256).Hash.ToLowerInvariant()
+$packagedPreparerHash = (Get-FileHash -LiteralPath (Join-Path $inspection "horizon-prepare.exe") -Algorithm SHA256).Hash.ToLowerInvariant()
+if ($packagedPreparerHash -ne $expectedPreparerHash) {
+    throw "The packaged resource preparer is not the PavoHorizon preparer built by this workflow."
 }
 foreach ($entry in $baseFiles) {
     $isOverride = ($overriddenExact -contains $entry.Path) -or
