@@ -30,7 +30,7 @@
 - **Offline play stays available.** You can start the game under your own name without signing in. Builds configured with their own Microsoft application can also sign in optionally, verify Java Edition ownership and download Minecraft 26.3 directly from Mojang. This is needed for the automatic download and online-mode authentication; it does not remove offline play.
 - **Your own skin and cape.** Pick a skin PNG (classic or slim arms) and a cape PNG in Settings → Account: you wear them in single player and on servers that send no skin of their own.
 - **You can pick your own jar.** "Choose jar…" takes a `26.3.jar` from anywhere: TLauncher, your Downloads folder, a USB stick. Without a choice, the launcher finds it by itself in the folders of the official launcher, TLauncher, Prism, MultiMC, Modrinth, AstralRinth, ATLauncher, GDLauncher, Dawn and SKLauncher.
-- **PavoHorizon keeps its identity.** The launcher never replaces itself with an upstream binary. Its own executable updates are accepted only from PavoHorizon releases whose Ed25519 signature verifies. The default game catalog contains PavoHorizon 1.0 only; imported builds are kept separately.
+- **PavoHorizon keeps its identity.** The launcher never replaces itself with an upstream binary. Its own executable updates are accepted only from PavoHorizon releases whose Ed25519 signature verifies. The default game catalog is reserved for signed PavoHorizon 1.0 releases; compatible external builds are kept separately in Imported.
 - **PavoHorizon client.** The Windows client is built from this fork with the PavoHorizon fixes and safety checks; Nightly distributions are available only when imported manually.
 - **A Windows installer** with Start menu and optional desktop shortcuts. Current automated builds are published as GitHub Actions artifacts.
 
@@ -57,7 +57,7 @@ Currently, automated downloadable builds are provided for Windows. Linux and mac
 ## First run
 
 1. **Choose how to get the game files.** If you already have Minecraft 26.3, start it once in any launcher (official, TLauncher, Prism…). If you don't have the files, choose **Download and prepare**; the launcher downloads them directly from Mojang without a Microsoft sign-in. See [Mojang download setup](docs/descarga-minecraft-mojang.md).
-2. **Open PavoHorizon.** It installs the current PavoHorizon 1.0 game build from the PavoHorizon catalog.
+2. **Open PavoHorizon.** It checks the PavoHorizon catalog for a signed 1.0 game base. If one has not yet been published, the launcher says so; add an existing compatible build through Imported instead.
 3. **Press "Prepare"** on the Resources row. The launcher finds your `26.3.jar` and builds the textures and sounds from it: once, in a few minutes. If it can't find the jar, press **"Choose jar…"** and pick `26.3.jar`; it is usually in `.minecraft\versions\26.3\`.
 4. **Press "Play".**
 
@@ -110,7 +110,7 @@ Linux and macOS can be compiled from source with `cargo build --release` after i
 | Windows installer | no, a zip | yes, Setup.exe |
 | Your own jar file | no, launcher folders only | yes, "Choose jar…" |
 | Launcher updates | automatic, from Horizon | only signed PavoHorizon releases |
-| The game | Horizon releases | PavoHorizon 1.0; external builds are imported separately |
+| The game | Horizon releases | signed PavoHorizon 1.0 when published; external builds are imported separately |
 
 The launcher's changes: `launcher/src/account.rs` (optional sign-in), `launcher/src/sources.rs` (`from_jar`), `launcher/src/main.rs` (the UI), `launcher/src/backend.rs` (PavoHorizon-only default catalog and signed-only launcher updates). In the game: `crates/horizon-protocol/src/frame.rs` (compressed packets as vanilla reads them), `crates/horizon-client/src/skins.rs` (the offline skin). The installer: `packaging/windows/setup.iss`.
 
@@ -166,7 +166,7 @@ The game and nearly all of the code are [Horizon](https://github.com/horizon-rus
 ### Первый запуск
 
 1. **Нужен Minecraft 26.3.** Если его ещё нет, скачайте и один раз запустите версию **26.3** в любом лаунчере (официальном, TLauncher, Prism и т. д.).
-2. **Откройте PavoHorizon.** Он установит актуальную версию PavoHorizon 1.0 из собственного каталога.
+2. **Откройте PavoHorizon.** Он проверит каталог на наличие подписанной игровой базы PavoHorizon 1.0. Если она ещё не опубликована, лаунчер сообщит об этом; существующую совместимую сборку можно добавить через «Импортированные».
 3. **Нажмите «Подготовить»** в строке «Ресурсы». Лаунчер найдёт ваш `26.3.jar` и соберёт из него текстуры и звуки. Это делается один раз и занимает несколько минут. Если jar не нашёлся, нажмите **«Выбрать jar…»** и укажите файл `26.3.jar`; обычно он лежит в `.minecraft\versions\26.3\`.
 4. **Нажмите «Играть».**
 
@@ -215,7 +215,7 @@ Linux и macOS можно собрать из исходников команд�
 | Установщик для Windows | нет, zip | да, Setup.exe |
 | Свой jar-файл | нет, только папки лаунчеров | да, кнопка «Выбрать jar…» |
 | Обновление лаунчера | автоматически, из Horizon | только релизы PavoHorizon с подписью |
-| Игра | релизы Horizon | PavoHorizon 1.0; внешние сборки импортируются отдельно |
+| Игра | релизы Horizon | подписанная PavoHorizon 1.0 после публикации; внешние сборки импортируются отдельно |
 
 Изменения лаунчера: `launcher/src/account.rs` (вход необязателен), `launcher/src/sources.rs` (`from_jar`), `launcher/src/main.rs` (интерфейс), `launcher/src/backend.rs` (каталог PavoHorizon по умолчанию и обновление лаунчера только из подписанных релизов). В игре: `crates/horizon-protocol/src/frame.rs` (сжатые пакеты читаются как в ванилле), `crates/horizon-client/src/skins.rs` (офлайн-скин). Установщик: `packaging/windows/setup.iss`.
 
