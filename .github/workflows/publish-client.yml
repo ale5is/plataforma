@@ -135,7 +135,53 @@ jobs:
           done
 
           if [[ "$(wc -l < dist/SHA256SUMS | tr -d ' ')" != "1" ]] ||
-             ! grep -Eq '^[0-9a-f]{64}  PavoHorizon-client-windows-x64[.]zip$' dist/SHA256SUMS; then
+             ! grep -Eq '^[0-9a-f]{64} [ *]PavoHorizon-client-windows-x64[.]zip; then
+            echo "::error::SHA256SUMS must contain exactly the expected client archive."
+            exit 1
+          fi
+          (cd dist && sha256sum --check --strict SHA256SUMS)
+
+          trusted_public_key="$(grep -E '^[A-Za-z0-9+/=]{40,}$' "$public_key_file" | head -n1 | tr -d '\r\n')"
+          if [[ -z "$trusted_public_key" ]]; then
+            echo "::error::No valid pinned PavoHorizon client public key was found."
+            exit 1
+          fi
+
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          printf '\x30\x2a\x30\x05\x06\x03\x2b\x65\x70\x03\x21\x00' > "$work/client-public.der"
+          printf '%s' "$trusted_public_key" | base64 --decode >> "$work/client-public.der"
+          openssl pkey -inform DER -pubin -in "$work/client-public.der" -out "$work/client-public.pem"
+
+          printf 'horizon release %s\n' "$CLIENT_RELEASE_TAG" > "$work/message"
+          cat dist/SHA256SUMS >> "$work/message"
+          sed -n '1p' dist/SHA256SUMS.sig | base64 --decode > "$work/signature"
+          if [[ ! -s "$work/signature" ]]; then
+            echo "::error::Client release signature is missing or invalid Base64."
+            exit 1
+          fi
+          openssl pkeyutl -verify -rawin -pubin -inkey "$work/client-public.pem" -in "$work/message" -sigfile "$work/signature"
+          echo "::notice::Downloaded client archive checksum and dedicated client signature verified."
+
+      - name: Publish the signed PavoHorizon client release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: client-build-${{ github.run_id }}
+          target_commitish: ${{ github.sha }}
+          name: PavoHorizon Client client-build-${{ github.run_id }}
+          body: |
+            Signed Windows x64 PavoHorizon client release.
+
+            The launcher verifies SHA256SUMS.sig using the dedicated PavoHorizon client signing key before offering this update.
+          files: |
+            dist/PavoHorizon-client-windows-x64.zip
+            dist/SHA256SUMS
+            dist/SHA256SUMS.sig
+          fail_on_unmatched_files: true
+          draft: false
+          prerelease: true
+          make_latest: false
+ dist/SHA256SUMS; then
             echo "::error::SHA256SUMS must contain exactly the expected client archive."
             exit 1
           fi
