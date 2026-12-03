@@ -110,7 +110,7 @@ Linux and macOS can be compiled from source with `cargo build --release` after i
 | Windows installer | no, a zip | yes, Setup.exe |
 | Your own jar file | no, launcher folders only | yes, "Choose jar…" |
 | Launcher updates | automatic, from Horizon | only signed PavoHorizon releases |
-| The game | Horizon releases | signed PavoHorizon 1.0 when published; external builds are imported separately |
+| The game | Horizon releases | PavoHorizon 1.0 client; signed Horizon game base; external builds imported separately |
 
 The launcher's changes: `launcher/src/account.rs` (optional sign-in), `launcher/src/sources.rs` (`from_jar`), `launcher/src/main.rs` (the UI), `launcher/src/backend.rs` (PavoHorizon-only default catalog and signed-only launcher updates). In the game: `crates/horizon-protocol/src/frame.rs` (compressed packets as vanilla reads them), `crates/horizon-client/src/skins.rs` (the offline skin). The installer: `packaging/windows/setup.iss`.
 
