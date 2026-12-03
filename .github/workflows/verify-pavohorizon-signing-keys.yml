@@ -63,10 +63,10 @@ jobs:
               echo "::error::$label private key does not match the pinned public key."
               return 1
             fi
-            printf '\\x30\\x2a\\x30\\x05\\x06\\x03\\x2b\\x65\\x70\\x03\\x21\\x00' > "$pinned_der"
+            printf '\x30\x2a\x30\x05\x06\x03\x2b\x65\x70\x03\x21\x00' > "$pinned_der"
             printf '%s' "$trusted" | base64 --decode >> "$pinned_der"
             openssl pkey -inform DER -pubin -in "$pinned_der" -out "$pub_pem"
-            printf 'PavoHorizon signing-key self-test\\n%s\\n' "$label" > "$message"
+            printf 'PavoHorizon signing-key self-test\n%s\n' "$label" > "$message"
             if ! openssl pkeyutl -sign -rawin -inkey "$key_der" -keyform DER -in "$message" -out "$signature" 2>/dev/null; then
               echo "::error::$label signing operation failed."
               return 1
@@ -123,10 +123,10 @@ jobs:
               echo "::error::$label private key does not match the pinned public key."
               return 1
             fi
-            printf '\\x30\\x2a\\x30\\x05\\x06\\x03\\x2b\\x65\\x70\\x03\\x21\\x00' > "$pinned_der"
+            printf '\x30\x2a\x30\x05\x06\x03\x2b\x65\x70\x03\x21\x00' > "$pinned_der"
             printf '%s' "$trusted" | base64 --decode >> "$pinned_der"
             openssl pkey -inform DER -pubin -in "$pinned_der" -out "$pub_pem"
-            printf 'PavoHorizon signing-key self-test\\n%s\\n' "$label" > "$message"
+            printf 'PavoHorizon signing-key self-test\n%s\n' "$label" > "$message"
             if ! openssl pkeyutl -sign -rawin -inkey "$key_der" -keyform DER -in "$message" -out "$signature" 2>/dev/null; then
               echo "::error::$label signing operation failed."
               return 1
