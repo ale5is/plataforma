@@ -363,7 +363,8 @@ impl SigningKey {
         let v2 = Ed25519KeyPair::generate_pkcs8(&ring::rand::SystemRandom::new())
             .map_err(|_| "no randomness to make a key with".to_string())?;
         let seed = v2
-            .as_ref()            .strip_prefix(&V2_PREFIX)
+            .as_ref()
+            .strip_prefix(&V2_PREFIX)
             .and_then(|rest| rest.get(..32))
             .ok_or("ring's key document has an unexpected layout")?;
         let v1 = [&V1_PREFIX[..], seed].concat();
