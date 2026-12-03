@@ -1273,7 +1273,7 @@ fn install_with_source(
         .unwrap_or_default();
     if is_upstream_release_url(source) && !pavo_base {
         return Err(
-            "Installing game versions from Horizon Offline Launcher releases is disabled outside the PavoHorizon first-install bootstrap."
+            "Installing upstream game versions is disabled outside the PavoHorizon first-install bootstrap."
                 .into(),
         );
     }
@@ -3928,7 +3928,7 @@ pub fn stage_update(release: &Release, progress: impl Fn(f32)) -> Result<Option<
         .map(|(url, _)| url.as_str())
         .unwrap_or_default();
     if is_upstream_release_url(source) {
-        return Err("Launcher updates from Horizon Offline Launcher releases are disabled.".into());
+        return Err("Launcher updates from external distributions are disabled.".into());
     }
     let (url, size) = release
         .asset
