@@ -1177,5 +1177,11 @@
   "Minecraft jar": "Minecraft jar'ı",
   "This build of the launcher has no Microsoft sign-in (HORIZON_MSA_CLIENT_ID).": "Launcher'ın bu sürümünde Microsoft girişi yok (HORIZON_MSA_CLIENT_ID).",
   "Offline launcher {version}": "Çevrimdışı launcher {version}",
-  "Launcher {version}": "Launcher {version}"
+  "Launcher {version}": "Launcher {version}",
+  "Checking and setting up PavoHorizon…": "PavoHorizon denetleniyor ve hazırlanıyor…",
+  "Install and update official PavoHorizon packages. Imported builds remain separate.": "Resmî PavoHorizon paketlerini yükleyin ve güncelleyin. İçe aktarılan derlemeler ayrı tutulur.",
+  "Install or import a compatible game build first: an imported client needs its game files.": "Önce uyumlu bir oyun derlemesi yükleyin veya içe aktarın: içe aktarılan istemcinin oyun dosyalarına ihtiyacı vardır.",
+  "Installing the official PavoHorizon client…": "Resmî PavoHorizon istemcisi yükleniyor…",
+  "Manually imported builds and external game versions appear here. Select one to use it, or remove it here.": "Elle içe aktarılan derlemeler ve harici oyun sürümleri burada görünür. Kullanmak için birini seçin veya buradan kaldırın.",
+  "Preparing Minecraft resources…": "Minecraft kaynakları hazırlanıyor…"
 }
