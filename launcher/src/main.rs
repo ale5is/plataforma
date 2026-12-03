@@ -538,7 +538,12 @@ impl Launcher {
         let pavo = installed
             .iter()
             .filter(|tag| build_import::is_pavo(tag))
-            .max()
+            .max_by(|a, b| {
+                backend::compare_versions(
+                    &build_import::pavo_release_tag(a).unwrap_or_default(),
+                    &build_import::pavo_release_tag(b).unwrap_or_default(),
+                )
+            })
             .cloned();
         settings.selected = selection_at_start(&installed, settings.selected.take(), pavo);
 
