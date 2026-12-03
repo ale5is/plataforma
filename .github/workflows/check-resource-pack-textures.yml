@@ -159,7 +159,7 @@ jobs:
           set -euo pipefail
           tag="client-build-${GITHUB_SHA}"
           public_key_file="crates/horizon-release-sign/pavohorizon-client-keys.txt"
-          trusted_public_key="$(grep -E '^[A-Za-z0-9+/=]{40,} | head -n1 | tr -d '\r\n' || true)"
+          trusted_public_key="$(grep -E '^[A-Za-z0-9+/=]{40,}' "$public_key_file" | head -n1 | tr -d '\r\n' || true)"
           key_der="$(mktemp)"
           pub_der="$(mktemp)"
           pub_pem="$(mktemp)"
