@@ -38,6 +38,7 @@ const RETIRED_TRANSLATIONS: &[&str] = &[
     "Join the Discord",
     "Could not download skin from Ely.by: {error}",
     "What's new",
+    "No notes yet",
     "No notes yet.",
     "Not found. Choose the folder where your launcher keeps Minecraft.",
     "{online} of {max}",
