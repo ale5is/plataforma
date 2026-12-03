@@ -89,6 +89,14 @@ jobs:
           cargo test --locked -p horizon-client-render --lib pad_glyph::tests
           cargo test --locked -p horizon-client-input --lib gamepad::tests
 
+      - name: Test resource identifiers and texture atlas sources
+        run: |
+          cargo test --locked -p horizon-client-render texture_
+          cargo test --locked -p horizon-client-render atlas_sources::
+
+      - name: Test repro export privacy scrubbing
+        run: cargo test --locked -p horizon-client --lib game::repro::tests
+
       - name: Check full client integration
         run: cargo check --locked -p horizon-client --no-default-features
   build-client:
@@ -131,30 +139,6 @@ jobs:
 
       - name: Check renderer, client library and game client
         run: cargo check --locked -p horizon-client-render -p horizon-client-lib -p horizon-client
-
-      - name: Test graphics settings UI
-        run: cargo test --locked -p horizon-client-render --lib graphics_ui::tests
-
-      - name: Test shader packs and shader options
-        run: |
-          cargo test --locked -p horizon-client-render --lib shader_pack_list::tests
-          cargo test --locked -p horizon-client-render --lib shader_options::tests
-          cargo test --locked -p horizon-client-render --lib options_ui::tests
-          cargo test --locked -p horizon-client-render --lib shader_ui::tests
-
-      - name: Test controller UI and gamepad input
-        run: |
-          cargo test --locked -p horizon-client-render --lib controller_ui::tests
-          cargo test --locked -p horizon-client-render --lib pad_glyph::tests
-          cargo test --locked -p horizon-client-input --lib gamepad::tests
-
-      - name: Test resource identifiers and texture atlas sources
-        run: |
-          cargo test --locked -p horizon-client-render texture_
-          cargo test --locked -p horizon-client-render atlas_sources::
-
-      - name: Test repro export privacy scrubbing
-        run: cargo test --locked -p horizon-client --lib game::repro::tests
 
       - name: Build Windows x64 game client
         env:
