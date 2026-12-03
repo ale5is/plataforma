@@ -4092,9 +4092,7 @@ impl Launcher {
                     crate::glass_toast::open(cx, &dir);
                 }),
         );
-        let discord = self.links.discord.clone();
-        if !discord.is_empty() {
-            actions = actions.child(
+        actions = actions.child(
                 button("crash-discord", "Report on Discord", Kind::Secondary, &t)
                     .bg(t.plate)
                     .on_click(move |_, _, cx| cx.open_url(&discord)),
@@ -4108,11 +4106,6 @@ impl Launcher {
                 },
             )),
         );
-        let help = tr(if crash.report.is_some() {
-            "When you report it on Discord, attach the crash report file (or paste it with Copy report) and say what you were doing."
-        } else {
-            "The game ended without a crash report. When you report it on Discord, attach latest.log from the logs folder and say what you were doing."
-        });
         let mut body = div()
             .flex_1()
             .min_w_0()
@@ -4135,12 +4128,7 @@ impl Launcher {
                     .child(short(report)),
             );
         }
-        body = body.child(actions).child(
-            text(theme::CAPTION)
-                .mt(px(4.))
-                .text_color(t.muted)
-                .child(help),
-        );
+        body = body.child(actions);
         plate(&t)
             .flex()
             .gap(px(14.))
