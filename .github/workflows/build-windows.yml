@@ -138,34 +138,40 @@ jobs:
           trap 'rm -f "$key_der" "$pub_der" "$pub_pem" "$message" "$signature"' EXIT
           signing_ready=0
 
-          if [[ -n "$trusted_public_key" && -n "$RELEASE_SIGNING_KEY" ]] &&
-             printf '%s' "$RELEASE_SIGNING_KEY" | base64 --decode > "$key_der" 2>/dev/null &&
-             openssl pkey -inform DER -in "$key_der" -pubout -outform DER > "$pub_der" 2>/dev/null; then
-            derived_public_key="$(tail -c 32 "$pub_der" | base64 | tr -d '\r\n')"
-            if [[ "$derived_public_key" == "$trusted_public_key" ]]; then
+          if [[ -z "$trusted_public_key" ]]; then
+            echo "::error::No valid pinned launcher public key was found in $public_key_file."
+          elif [[ -z "$RELEASE_SIGNING_KEY" ]]; then
+            echo "::error::PAVOHORIZON_LAUNCHER_SIGNING_KEY is unavailable to this workflow run."
+          elif ! printf '%s' "$RELEASE_SIGNING_KEY" | base64 --decode > "$key_der" 2>/dev/null; then
+            echo "::error::PAVOHORIZON_LAUNCHER_SIGNING_KEY is not valid base64."
+          elif ! openssl pkey -inform DER -in "$key_der" -pubout -outform DER > "$pub_der" 2>/dev/null; then
+            echo "::error::Launcher signing secret is not a valid DER-encoded PKCS#8 Ed25519 private key."
+          else
+            derived_public_key="$(tail -c 32 "$pub_der" | base64 | tr -d '\\r\\n')"
+            if [[ "$derived_public_key" != "$trusted_public_key" ]]; then
+              echo "::error::Launcher private key does not match the pinned launcher public key."
+            else
+              echo "::notice::Launcher private key matches the pinned public key; creating and verifying the release signature."
               if bash ../tools/ci/sign_release.sh "launcher@$version" ../dist/PavoHorizon-windows-x64.zip &&
                  test -s ../dist/SHA256SUMS.sig; then
-                printf '\x30\x2a\x30\x05\x06\x03\x2b\x65\x70\x03\x21\x00' > "$pub_der"
+                printf '\\x30\\x2a\\x30\\x05\\x06\\x03\\x2b\\x65\\x70\\x03\\x21\\x00' > "$pub_der"
                 printf '%s' "$trusted_public_key" | base64 --decode >> "$pub_der"
                 openssl pkey -inform DER -pubin -in "$pub_der" -out "$pub_pem"
-                printf 'horizon release launcher@%s\n' "$version" > "$message"
+                printf 'horizon release launcher@%s\\n' "$version" > "$message"
                 cat ../dist/SHA256SUMS >> "$message"
                 sed -n '1p' ../dist/SHA256SUMS.sig | base64 --decode > "$signature"
                 if openssl pkeyutl -verify -rawin -pubin -inkey "$pub_pem" -in "$message" -sigfile "$signature"; then
                   signing_ready=1
+                  echo "::notice::Launcher release signature verified successfully."
                 else
                   rm -f ../dist/SHA256SUMS ../dist/SHA256SUMS.sig
-                  echo "::warning::Launcher signature verification failed; installer and standalone executable will still be produced, but the update archive will not be uploaded."
+                  echo "::error::Launcher release signature failed verification; the update archive will not be uploaded."
                 fi
               else
                 rm -f ../dist/SHA256SUMS ../dist/SHA256SUMS.sig
-                echo "::warning::Launcher signing failed; installer and standalone executable will still be produced, but the update archive will not be uploaded."
+                echo "::error::Launcher release signing command failed; the update archive will not be uploaded."
               fi
-            else
-              echo "::warning::Signing secret does not match the pinned launcher public key; installer and standalone executable will still be produced, but the update archive will not be uploaded."
             fi
-          else
-            echo "::warning::No valid matching launcher signing key is configured; installer and standalone executable will still be produced, but the update archive will not be uploaded."
           fi
 
           echo "update_signed=$([[ "$signing_ready" == "1" ]] && echo true || echo false)" >> "$GITHUB_OUTPUT"
