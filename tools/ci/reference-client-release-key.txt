@@ -1,0 +1,3 @@
+# Public Ed25519 key used by gerdaroot/Horizon-Offline-Launcher releases.
+# Source: crates/horizon-release-sign/release-keys.txt at commit 280c0ed1227262fda4972902acc7302334e3574d.
+uzGcg2Sc1fAl26IpR2jEnhbmRhXTaiTyO9eWc2cpK1E=
