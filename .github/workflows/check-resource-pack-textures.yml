@@ -1,37 +1,6 @@
 name: Check PavoHorizon resource-pack texture safety
 
 on:
-  push:
-    branches:
-      - fix/launcher-responsive-hud-pavohorizon
-    paths:
-      - Cargo.toml
-      - Cargo.lock
-      - crates/horizon-core/src/no_ai.rs
-      - crates/horizon-client-render/Cargo.toml
-      - crates/horizon-client-render/src/**
-      - crates/horizon-client-input/src/**
-      - crates/horizon-client-lib/src/**
-      - crates/horizon-client/src/**
-      - crates/horizon-core/src/**
-      - crates/horizon-client-render/src/atlas_sources.rs
-      - crates/horizon-client-render/src/extras.rs
-      - crates/horizon-client-render/src/gfx.rs
-      - crates/horizon-client-render/src/gfx/**
-      - crates/horizon-client-lib/Cargo.toml
-      - crates/horizon-client/Cargo.toml
-      - crates/horizon-client/src/game/packs.rs
-      - crates/horizon-client/src/entry.rs
-      - crates/horizon-client/src/game.rs
-      - crates/horizon-client/src/game/agent_settings.rs
-      - crates/horizon-client/src/game/control.rs
-      - crates/horizon-client/src/game/integrated.rs
-      - crates/horizon-client/src/game/remote.rs
-      - crates/horizon-client/src/game/repro.rs
-      - crates/horizon-client/src/game/saving.rs
-      - crates/horizon-client/src/game/scrub.rs
-      - crates/horizon-client/src/game/startup_menu.rs
-      - .github/workflows/check-resource-pack-textures.yml
   pull_request:
     branches:
       - main
