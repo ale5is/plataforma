@@ -676,16 +676,9 @@ fn stable_client_releases(releases: &serde_json::Value) -> Vec<&serde_json::Valu
 
 /// Stable official client tags use exactly `client@MAJOR.MINOR.PATCH`.
 fn is_stable_client_tag(tag: &str) -> bool {
-    let Some(version) = tag.strip_prefix("client@") else {
-        return false;
-    };
-    let parts: Vec<_> = version.split('.').collect();
-    parts.len() == 3
-        && parts.iter().all(|part| {
-            !part.is_empty()
-                && part.bytes().all(|byte| byte.is_ascii_digit())
-                && (*part == "0" || !part.starts_with('0'))
-        })
+    tag.strip_prefix("client@")
+        .and_then(|version| semver::Version::parse(version).ok())
+        .is_some_and(|version| version.pre.is_empty() && version.build.is_empty())
 }
 
 /// Replaces the marker through a same-directory staging file, preserving the old complete
@@ -1569,6 +1562,8 @@ mod tests {
             "client@1.0.0-rc.1",
             "client@01.0.0",
             "client@1.0.0.1",
+            "client@999999999999999999999999999999999999.0.0",
+            "client@1.0.0+metadata",
         ] {
             assert!(!is_stable_client_tag(tag), "{tag}");
         }
