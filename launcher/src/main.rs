@@ -1789,8 +1789,7 @@ impl Launcher {
     }
 
     fn can_remove_version(&self, tag: &str) -> bool {
-        self.can_change_version()
-            && removable(&self.installed, None, &self.removing, tag)
+        self.can_change_version() && removable(&self.installed, None, &self.removing, tag)
     }
     /// Starts importing the build at `path` on a thread, as the picker does.
     /// Separate from [`Self::import_build`] so a file dropped on the window can
