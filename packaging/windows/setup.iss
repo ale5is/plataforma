@@ -19,7 +19,6 @@ AppName={#AppName}
 AppVersion={#AppVersion}
 AppVerName={#AppName} {#AppVersion}
 AppPublisher=PavoHorizon
-AppPublisherURL=https://playhorizon.dev
 DefaultDirName={localappdata}\Programs\PavoHorizon
 DisableDirPage=yes
 DisableProgramGroupPage=yes
