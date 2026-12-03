@@ -4,7 +4,6 @@ on:
   push:
     branches:
       - fix/launcher-responsive-hud-pavohorizon
-      - build/pavohorizon-client-release
     paths:
       - Cargo.toml
       - Cargo.lock
@@ -141,7 +140,7 @@ jobs:
 
   publish-prerelease:
     needs: check
-    if: ${{ needs.check.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/build/pavohorizon-client-release' }}
+    if: ${{ needs.check.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/fix/launcher-responsive-hud-pavohorizon' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
