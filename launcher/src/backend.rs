@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex};
 /// Game and launcher releases come from this fork (signed with its own key, release-keys.txt),
 /// never from upstream's `horizon-rust/horizon`: those would bring the account gate back.
 pub const REPO: &str = "ale5is/plataforma";
-/// PavoHorizon-owned mirror of signed game archives used only for the first-install base.
+/// Repository holding this fork's stable external game releases; never a PavoHorizon client base.
 pub const PAVO_GAME_REPO: &str = "ale5is/plataforma";
 /// Horizon's own repository: native mods' sources and commits this fork doesn't have come from it.
 pub const UPSTREAM_REPO: &str = "horizon-rust/horizon";
@@ -689,8 +689,8 @@ fn release_list() -> Result<serde_json::Value, String> {
     ))
 }
 
-/// Signed game releases mirrored into PavoHorizon's own repository. The launcher never downloads
-/// its first-install game base directly from the upstream repository.
+/// Stable external game releases published in this repository. PavoHorizon client installation
+/// does not consult this list or download a game-base archive.
 fn pavo_game_release_list() -> Result<serde_json::Value, String> {
     crate::github::json(&format!(
         "https://api.github.com/repos/{PAVO_GAME_REPO}/releases?per_page=100"
