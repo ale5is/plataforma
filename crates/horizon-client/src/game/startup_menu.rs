@@ -80,8 +80,6 @@ impl StartupMenu {
             menu.options.resource_error = Some(error.to_owned());
             menu.options_open = true;
         }
-        if menu.pending.is_some() {
-        }
         Ok(menu)
     }
 

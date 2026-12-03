@@ -1665,7 +1665,8 @@ impl Scrubber {
     fn term(mut self, term: String) -> Self {
         if !term.is_empty() && !self.terms.contains(&term) {
             self.terms.push(term);
-            self.terms.sort_by_key(|value| std::cmp::Reverse(value.len()));
+            self.terms
+                .sort_by_key(|value| std::cmp::Reverse(value.len()));
         }
         self
     }
