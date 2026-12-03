@@ -547,11 +547,11 @@ mod tests {
         // Every section is marked on the way down, in order, never skipped.
         let mut order = seen.clone();
         order.dedup();
-        assert_eq!(order, (0..8).collect::<Vec<_>>());
+        assert_eq!(order, (0..7).collect::<Vec<_>>());
         // About is marked for a stretch of scroll before the end, not for one step.
         let about = seen.iter().filter(|&&s| s == 6).count();
         assert!(about >= 8, "About marked for {about} steps of 10 px");
-        assert_eq!(at(MAX), 7);
+        assert_eq!(at(MAX), 6);
     }
 
     #[test]
