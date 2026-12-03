@@ -1,6 +1,9 @@
 name: Build PavoHorizon (Windows)
 
 on:
+  push:
+    branches:
+      - fix/launcher-responsive-hud-pavohorizon
   workflow_dispatch:
 
 permissions:
@@ -163,7 +166,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.PAVOHORIZON_RELEASE_TOKEN || github.token }}
         run: |
-          $versionMatch = Select-String -Path Cargo.toml -Pattern '^version\\s*=\\s*"([^"]+)"' | Select-Object -First 1
+          $versionMatch = Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"' | Select-Object -First 1
           $version = $versionMatch.Matches[0].Groups[1].Value
           if (-not $version) { throw "Could not read launcher version from Cargo.toml" }
           $tag = "launcher@$version"
