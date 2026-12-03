@@ -1608,11 +1608,18 @@ fn execute(command: Cmd, as_json: bool) -> Result<(), String> {
                     let existing = accounts.find(&who).cloned()
                         .ok_or_else(|| format!("No signed-in account {who}."))?;
                     let sign_in = account::SignIn::start_for(existing);
+                    let mut shown_code = false;
                     loop {
                         match sign_in.state() {
+                            account::SignInState::Code(code) if !shown_code => {
+                                println!("Open {} and enter {}", code.verification_uri, code.user_code);
+                                shown_code = true;
+                            }
                             account::SignInState::Done(Ok(a)) => { println!("Refreshed {}.", a.name); break; }
                             account::SignInState::Done(Err(e)) => return Err(e),
-                            _ => std::thread::sleep(std::time::Duration::from_millis(150)),
+                            account::SignInState::Starting | account::SignInState::Working(_) | account::SignInState::Code(_) => {
+                                std::thread::sleep(std::time::Duration::from_millis(150));
+                            }
                         }
                     }
                 }
