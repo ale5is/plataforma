@@ -838,13 +838,13 @@ fn newest_launcher_tags(refs: &serde_json::Value) -> Vec<String> {
 
 /// The newest Horizon release that has a build for this platform.
 pub fn latest(releases: &[Release]) -> Option<&Release> {
-    // First-install bootstrap must never pick an unsigned Nightly or an older hand-installed
-    // prerelease. The current signed Nightly and stable releases have prerelease == false.
+    // Legacy external-release helper only. PavoHorizon first-run installation uses its
+    // separately signed client@X.Y.Z package, never this upstream release catalog.
     releases.iter().find(|r| r.asset.is_some() && !r.prerelease)
 }
 
-/// The releases a launcher installs by itself: every one that is published as a release, so
-/// GitHub's latest when it comes out. The pre-releases of the old Alpha channel are left out.
+/// Stable external releases accepted by legacy update helpers. The official PavoHorizon
+/// startup and update path does not consume this catalog; external builds are manually imported.
 pub fn installable_updates(releases: &[Release]) -> Vec<Release> {
     releases.iter().filter(|r| !r.prerelease).cloned().collect()
 }
@@ -3309,11 +3309,8 @@ pub fn check_updates() -> Result<Updates, String> {
     releases_and_updates(|_| {})
 }
 
-/// Whether a version installed as an update becomes the selected one: when the player had none,
-/// was on a Nightly, or on the newest installed release (so a player of the release channel moves
-/// to the Nightly at the first check, docs/release-flow.md). An older release picked by hand
-/// stays, and so does an imported build (`build_import`); an instance pinned to a version keeps it
-/// either way.
+/// Whether a legacy external release update becomes selected. The official PavoHorizon
+/// client channel is handled independently; imported builds and instance-pinned versions stay put.
 pub fn select_after_update(selected: Option<&str>, installed_before: &[String]) -> bool {
     match selected {
         None => true,
