@@ -1423,6 +1423,7 @@ dependencies = [
  "horizon-optifine",
  "horizon-protocol",
  "horizon-server-files",
+ "horizon-system-info",
  "horizon-shader-api",
  "horizon-shaders",
  "horizon-theme",
