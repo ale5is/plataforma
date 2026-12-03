@@ -3527,9 +3527,8 @@ fn launcher_asset_running_from(appimage: bool) -> Option<&'static str> {
     }
 }
 
-/// PavoHorizon launcher releases use a separate tag and asset channel in this repository.
-/// Keep binary replacement disabled until PavoHorizon has its own signing key; the upstream
-/// Horizon key may verify mirrored game archives, but must never authorize this launcher binary.
+/// Only a PavoHorizon-specific public key may authorize replacing this launcher binary.
+/// Upstream game/server keys are deliberately not accepted for launcher self-updates.
 pub fn self_update_allowed() -> bool {
     !horizon_release_sign::trusted_launcher_keys().is_empty()
 }
