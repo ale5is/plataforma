@@ -471,7 +471,7 @@ impl Launcher {
         }
 
         // PavoHorizon keeps the sidebar focused on installed instances and launcher controls.
-        // Community promotions, sponsor cards and external project links are intentionally omitted.
+        // External promotion panels are not part of the launcher.
         foot = foot.child(
             ui::text(12., FontWeight::NORMAL, ink::DIM)
                 .id("launcher-version")
