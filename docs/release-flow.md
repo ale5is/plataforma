@@ -436,24 +436,36 @@ launcher and the website read: both then look the newest launcher tags up one by
 
 ## PavoHorizon client releases
 
-Push a tag named `client@X.Y.Z` (or `client@X.Y.Z-rc.N` for a prerelease) to run
-`.github/workflows/publish-client.yml`. The workflow builds the Windows x64 client from that tag,
-checks the release-signing crate, creates the minimal client ZIP, and signs its `SHA256SUMS` with
-`PAVOHORIZON_CLIENT_SIGNING_KEY`. It derives the public key from the secret and compares it with
-`pavohorizon-client-keys.txt` before signing, then verifies the signature and checksum again. Only
-the separate publish job has `contents: write`; it attaches the ZIP, `SHA256SUMS` and
-`SHA256SUMS.sig` to the tag's GitHub Release. Do not create a client tag until the changes are
-merged and the repository secret has been validated by a protected run. No release is created by
-a pull-request build.
+Push a stable tag named `client@X.Y.Z` to run `.github/workflows/publish-client.yml`. The workflow
+builds both `horizon-client.exe` and `horizon-prepare.exe` from this repository for Windows x64,
+then packages the executables with `research-lock.json`, the complete `crates/horizon-prepare`
+sources, the parity source files used to validate prepared-resource compatibility, the preparer
+wrapper, license and third-party notices. The package deliberately excludes Minecraft JARs and
+proprietary Minecraft assets; those are prepared from the player's own Minecraft installation or
+downloaded from Mojang by the launcher.
 
-The launcher considers only client releases with a valid signature under the client-only trust
-list. It verifies the archive before showing the update and rechecks the archive at installation.
-Each update is installed as a separate PavoHorizon version folder, so the previous client remains
-available for rollback and shared worlds, settings and game data are not overwritten.
+The package is inspected after extraction, both executables are checked as x64 PE files, and its
+metadata is checked against the tag. The complete ZIP is signed with
+`PAVOHORIZON_CLIENT_SIGNING_KEY`; the workflow verifies the configured key against
+`pavohorizon-client-keys.txt`, then verifies the checksum and signature again after transferring
+the artifact to the publish job. Only the publish job has `contents: write`, and it creates a
+stable release with the ZIP, `SHA256SUMS` and `SHA256SUMS.sig`. Do not create a client tag until
+the changes are merged and the repository secret has been validated by a protected run.
+
+The launcher considers only stable `client@X.Y.Z` releases with a valid signature under the
+client-only trust list. It verifies the package before offering it and rechecks the package,
+metadata, required files and Windows x64 executables at installation. Each version is installed
+into its own complete PavoHorizon folder, so previous releases remain available for rollback.
+No Horizon Nightly archive or separate game base is downloaded during this process.
 
 ## Nightly channel
 
-`.github/workflows/nightly-build.yml` builds and publishes the Nightly, the only build players get since
+PavoHorizon does not use this Nightly channel as an official install source or a hidden runtime
+dependency. A Nightly build can appear in PavoHorizon only after the player imports it explicitly;
+it remains in Imported and is not promoted to the official PavoHorizon catalog.
+
+The upstream project’s Nightly channel is described below for reference. `.github/workflows/nightly-build.yml`
+builds and publishes the Nightly, the only build players get since
 2026-10-28: when the batch train decides ([Game releases](#game-releases), with the commit as `base`), once a night
 (20:17 UTC) and when a trusted reviewer asks (#2681). It builds main's newest commit where
 `checks` and `parity-main` passed, as a release does (or the `base` input), plus the pull requests the trusted
