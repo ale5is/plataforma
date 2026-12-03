@@ -119,6 +119,15 @@ jobs:
           Copy-Item target\release\horizon-launcher.exe (Join-Path $stage "horizon-launcher.exe")
           Compress-Archive -LiteralPath (Join-Path $stage "horizon-launcher.exe") -DestinationPath ..\dist\PavoHorizon-windows-x64.zip -CompressionLevel Optimal -Force
 
+      - name: Sign PavoHorizon launcher update archive
+        shell: bash
+        env:
+          RELEASE_SIGNING_KEY: ${{ secrets.PAVOHORIZON_LAUNCHER_SIGNING_KEY }}
+        run: |
+          version="$(sed -nE 's/^version[[:space:]]*=[[:space:]]*"([^"]+)"/\\1/p' Cargo.toml | head -n1)"
+          test -n "$version"
+          bash ../tools/ci/sign_release.sh "launcher@$version" ../dist/PavoHorizon-windows-x64.zip
+
       - name: Upload launcher update archive
         uses: actions/upload-artifact@v4
         with:
@@ -142,5 +151,7 @@ jobs:
           $version = $versionMatch.Matches[0].Groups[1].Value
           if (-not $version) { throw "Could not read launcher version from Cargo.toml" }
           $tag = "launcher@$version"
-          gh release create $tag "dist/PavoHorizon-Setup.exe" "dist/PavoHorizon.exe" "dist/PavoHorizon-windows-x64.zip" --repo "$env:GITHUB_REPOSITORY" --target "$env:GITHUB_SHA" --title "PavoHorizon Launcher $version" --notes "Pre-release independiente del launcher de PavoHorizon para Windows x64. Las actualizaciones automáticas se habilitarán cuando esté configurada la firma propia de PavoHorizon." --prerelease
+          $assets = @("dist/PavoHorizon-Setup.exe", "dist/PavoHorizon.exe", "dist/PavoHorizon-windows-x64.zip", "dist/SHA256SUMS")
+          if (Test-Path "dist/SHA256SUMS.sig") { $assets += "dist/SHA256SUMS.sig" }
+          gh release create $tag @assets --repo "$env:GITHUB_REPOSITORY" --target "$env:GITHUB_SHA" --title "PavoHorizon Launcher $version" --notes "Pre-release independiente del launcher de PavoHorizon para Windows x64. La firma usa la clave propia de PavoHorizon." --prerelease
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
