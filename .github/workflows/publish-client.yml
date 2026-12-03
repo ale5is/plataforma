@@ -26,8 +26,17 @@ jobs:
       - name: Install stable Rust
         uses: dtolnay/rust-toolchain@stable
 
-      - name: Check formatting
+      - name: Check game workspace formatting
         run: cargo fmt --all --check
+
+      - name: Check launcher workspace formatting
+        run: cargo fmt --manifest-path launcher/Cargo.toml --all --check
+
+      - name: Test launcher install, import and signature flows
+        run: cargo test --manifest-path launcher/Cargo.toml --locked
+
+      - name: Test resource preparer
+        run: cargo test --locked -p horizon-prepare
 
       - name: Test release-signing crate
         run: cargo test --locked -p horizon-release-sign
