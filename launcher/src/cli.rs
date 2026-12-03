@@ -1616,8 +1616,69 @@ fn execute(command: Cmd, as_json: bool) -> Result<(), String> {
                         }
                     }
                 }
-                AccountCmd::Session { .. } | AccountCmd::Skin { .. } => {
-                    return Err("This account operation is available from the PavoHorizon launcher window.".into());
+                AccountCmd::Session { who } => {
+                    let uuid = accounts.find(&who).map(|a| a.uuid.clone())
+                        .ok_or_else(|| format!("No signed-in account {who}."))?;
+                    let home = std::env::current_dir().map_err(|e| e.to_string())?;
+                    let session = account::session_for_game_as(&home, &account::Player::Microsoft(uuid))?;
+                    match session.file {
+                        Some(file) if as_json => json(serde_json::json!({"session_file": file})),
+                        Some(file) => println!("{}", file.display()),
+                        None => {
+                            let reason = session.offline.unwrap_or_else(|| "The account could not authenticate this game session.".into());
+                            if as_json { json(serde_json::json!({"authentication": reason})); }
+                            else { return Err(reason); }
+                        }
+                    }
+                }
+                AccountCmd::Skin { name, file, model, cape, no_skin, no_cape } => {
+                    if !account::valid_offline_name(&name) {
+                        return Err("Offline player names must be 3 to 16 letters, digits or underscores.".into());
+                    }
+                    if no_skin && file.is_some() { return Err("Use either --no-skin or a skin file, not both.".into()); }
+                    if no_cape && cape.is_some() { return Err("Use either --no-cape or a cape file, not both.".into()); }
+                    let key = name.to_ascii_lowercase();
+                    let (skin_path, cape_path) = crate::skins::files(&crate::skins::dir(), &name);
+                    let mut look = accounts.looks.get(&key).cloned().unwrap_or_default();
+                    if let Some(model) = model.as_deref() {
+                        look.model = match model {
+                            "classic" => crate::skins::Model::Classic,
+                            "slim" => crate::skins::Model::Slim,
+                            _ => return Err("Skin model must be classic or slim.".into()),
+                        };
+                    }
+                    let remove_file = |path: &std::path::Path| -> Result<(), String> {
+                        match std::fs::remove_file(path) {
+                            Ok(()) => Ok(()),
+                            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+                            Err(e) => Err(e.to_string()),
+                        }
+                    };
+                    if no_skin { remove_file(&skin_path)?; look.skin = false; }
+                    if let Some(file) = file {
+                        let bytes = std::fs::read(&file).map_err(|e| e.to_string())?;
+                        crate::skins::read_skin(&bytes)?;
+                        std::fs::create_dir_all(crate::skins::dir()).map_err(|e| e.to_string())?;
+                        std::fs::copy(&file, &skin_path).map_err(|e| e.to_string())?;
+                        look.skin = true;
+                    }
+                    if no_cape { remove_file(&cape_path)?; look.cape = false; }
+                    if let Some(file) = cape {
+                        let bytes = std::fs::read(&file).map_err(|e| e.to_string())?;
+                        crate::skins::read_cape(&bytes)?;
+                        std::fs::create_dir_all(crate::skins::dir()).map_err(|e| e.to_string())?;
+                        std::fs::copy(&file, &cape_path).map_err(|e| e.to_string())?;
+                        look.cape = true;
+                    }
+                    accounts.looks.insert(key, look.clone());
+                    accounts.save()?;
+                    if as_json {
+                        json(serde_json::json!({"name": name, "model": look.model.name(), "skin": look.skin, "cape": look.cape}));
+                    } else {
+                        println!("{name}: model {}, skin {}, cape {}.", look.model.name(),
+                            if look.skin { "set" } else { "default" },
+                            if look.cape { "set" } else { "none" });
+                    }
                 }
             }
         }
