@@ -55,8 +55,6 @@ jobs:
   build-windows:
     needs: detect-launcher-changes
     if: needs.detect-launcher-changes.outputs.launcher == 'true'
-    outputs:
-      update_signed: ${{ steps.sign-update.outputs.update_signed }}
     runs-on: windows-latest
     timeout-minutes: 90
     defaults:
