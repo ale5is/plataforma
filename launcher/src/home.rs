@@ -28,7 +28,7 @@ impl Launcher {
             if tag.is_empty() {
                 "Minecraft"
             } else {
-                "PavoHorizon"
+                "PavoHorizon 1.0"
             },
             |i| i.name.as_str(),
         );
