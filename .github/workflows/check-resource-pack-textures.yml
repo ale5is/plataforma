@@ -159,8 +159,66 @@ jobs:
           set -euo pipefail
           tag="client-build-${GITHUB_SHA}"
           public_key_file="crates/horizon-release-sign/pavohorizon-client-keys.txt"
-          trusted_public_key="$(grep -E '^[A-Za-z0-9+/=]{40,}
- "$public_key_file" | head -n1 | tr -d '\r\n' || true)"
+          trusted_public_key="$(grep -E '^[A-Za-z0-9+/=]{40,} | head -n1 | tr -d '\r\n' || true)"
+          key_der="$(mktemp)"
+          pub_der="$(mktemp)"
+          pub_pem="$(mktemp)"
+          message="$(mktemp)"
+          signature="$(mktemp)"
+          trap 'rm -f "$key_der" "$pub_der" "$pub_pem" "$message" "$signature"' EXIT
+          signing_ready=0
+
+          if [[ -n "$trusted_public_key" && -n "$RELEASE_SIGNING_KEY" ]] &&
+             printf '%s' "$RELEASE_SIGNING_KEY" | base64 --decode > "$key_der" 2>/dev/null &&
+             openssl pkey -inform DER -in "$key_der" -pubout -outform DER > "$pub_der" 2>/dev/null; then
+            derived_public_key="$(tail -c 32 "$pub_der" | base64 | tr -d '\r\n')"
+            if [[ "$derived_public_key" == "$trusted_public_key" ]]; then
+              if RELEASE_SIGNING_KEY="$RELEASE_SIGNING_KEY" bash tools/ci/sign_release.sh "$tag" dist/PavoHorizon-client-windows-x64.zip &&
+                 test -s dist/SHA256SUMS.sig; then
+                printf '\\x30\\x2a\\x30\\x05\\x06\\x03\\x2b\\x65\\x70\\x03\\x21\\x00' > "$pub_der"
+                printf '%s' "$trusted_public_key" | base64 --decode >> "$pub_der"
+                openssl pkey -inform DER -pubin -in "$pub_der" -out "$pub_pem"
+                printf 'horizon release %s\\n' "$tag" > "$message"
+                cat dist/SHA256SUMS >> "$message"
+                sed -n '1p' dist/SHA256SUMS.sig | base64 --decode > "$signature"
+                if openssl pkeyutl -verify -rawin -pubin -inkey "$pub_pem" -in "$message" -sigfile "$signature"; then
+                  signing_ready=1
+                else
+                  rm -f dist/SHA256SUMS dist/SHA256SUMS.sig
+                  echo "::warning::Client signature verification failed; only the unsigned CI diagnostic artifact will be uploaded."
+                fi
+              else
+                rm -f dist/SHA256SUMS dist/SHA256SUMS.sig
+                echo "::warning::Client signing failed; only the unsigned CI diagnostic artifact will be uploaded."
+              fi
+            else
+              echo "::warning::PAVOHORIZON_CLIENT_SIGNING_KEY does not match the pinned client public key; no signed update artifact will be uploaded."
+            fi
+          else
+            echo "::warning::No valid matching client signing key is configured; no signed update artifact will be uploaded."
+          fi
+
+          echo "client_signed=$([[ "$signing_ready" == "1" ]] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
+      - name: Upload signed PavoHorizon client package
+        if: steps.sign-client.outputs.client_signed == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: PavoHorizon-client-signed-windows-x64
+          path: |
+            dist/PavoHorizon-client-windows-x64.zip
+            dist/SHA256SUMS
+            dist/SHA256SUMS.sig
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload verified client artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: PavoHorizon-client-windows-x64
+          path: dist/PavoHorizon-client-windows-x64.zip
+          if-no-files-found: error
+          retention-days: 14 "$public_key_file" | head -n1 | tr -d '\r\n' || true)"
           key_der="$(mktemp)"
           pub_der="$(mktemp)"
           pub_pem="$(mktemp)"
