@@ -33,6 +33,12 @@ on:
       - crates/horizon-client/src/game/startup_menu.rs
       - .github/workflows/check-resource-pack-textures.yml
   workflow_dispatch:
+    inputs:
+      publish_prerelease:
+        description: "Publicar una prerelease del cliente (requiere confirmación explícita)"
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -158,7 +164,7 @@ jobs:
 
   publish-prerelease:
     needs: check
-    if: ${{ needs.check.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/fix/launcher-responsive-hud-pavohorizon' }}
+    if: ${{ needs.check.result == 'success' && github.event_name == 'workflow_dispatch' && inputs.publish_prerelease == true && github.ref == 'refs/heads/fix/launcher-responsive-hud-pavohorizon' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
