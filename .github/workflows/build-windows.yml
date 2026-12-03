@@ -160,7 +160,7 @@ jobs:
             if [[ "$derived_public_key" == "$trusted_public_key" ]]; then
               bash ../tools/ci/sign_release.sh "launcher@$version" ../dist/PavoHorizon-windows-x64.zip
               test -s ../dist/SHA256SUMS.sig
-              printf '\\x30\\x2a\\x30\\x05\\x06\\x03\\x2b\\x65\\x70\\x03\\x21\\x00' > "$pub_der"
+              printf '\x30\x2a\x30\x05\x06\x03\x2b\x65\x70\x03\x21\x00' > "$pub_der"
               printf '%s' "$trusted_public_key" | base64 --decode >> "$pub_der"
               openssl pkey -inform DER -pubin -in "$pub_der" -out "$pub_pem"
               printf 'horizon release launcher@%s\n' "$version" > "$message"
