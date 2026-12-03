@@ -94,7 +94,9 @@ jobs:
             choco install innosetup -y --no-progress
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
           }
-          & $iscc /Q "/DAppVersion=1.4.4" "/DSource=$PWD\target\release\horizon-launcher.exe" "/O$PWD\..\dist" ..\packaging\windows\setup.iss
+          $version = (Select-String -Path Cargo.toml -Pattern '^version\\s*=\\s*"([^"]+)"').Matches.Groups[1].Value
+          if (-not $version) { throw "Could not read launcher version from Cargo.toml" }
+          & $iscc /Q "/DAppVersion=$version" "/DSource=$PWD\target\release\horizon-launcher.exe" "/O$PWD\..\dist" ..\packaging\windows\setup.iss
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
       - name: Upload Windows installer
@@ -109,6 +111,20 @@ jobs:
           New-Item -ItemType Directory -Force ..\dist | Out-Null
           Copy-Item target\release\horizon-launcher.exe ..\dist\PavoHorizon.exe
 
+      - name: Package PavoHorizon launcher update archive
+        run: |
+          $stage = Join-Path $PWD "..\dist\launcher-update"
+          New-Item -ItemType Directory -Force $stage | Out-Null
+          Copy-Item target\release\horizon-launcher.exe (Join-Path $stage "horizon-launcher.exe")
+          Compress-Archive -LiteralPath (Join-Path $stage "horizon-launcher.exe") -DestinationPath ..\dist\PavoHorizon-windows-x64.zip -CompressionLevel Optimal -Force
+
+      - name: Upload launcher update archive
+        uses: actions/upload-artifact@v4
+        with:
+          name: PavoHorizon-windows-x64
+          path: dist/PavoHorizon-windows-x64.zip
+          if-no-files-found: error
+
       - name: Upload standalone executable
         uses: actions/upload-artifact@v4
         with:
@@ -121,6 +137,8 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.PAVOHORIZON_RELEASE_TOKEN || github.token }}
         run: |
-          $tag = "launcher-build-$env:GITHUB_RUN_NUMBER"
-          gh release create $tag "dist/PavoHorizon-Setup.exe" "dist/PavoHorizon.exe" --repo "$env:GITHUB_REPOSITORY" --target "$env:GITHUB_SHA" --title "PavoHorizon Launcher $tag" --notes "Pre-release independiente del launcher de PavoHorizon para Windows x64." --prerelease
+          $version = (Select-String -Path Cargo.toml -Pattern '^version\\s*=\\s*"([^"]+)"').Matches.Groups[1].Value
+          if (-not $version) { throw "Could not read launcher version from Cargo.toml" }
+          $tag = "launcher@$version"
+          gh release create $tag "dist/PavoHorizon-Setup.exe" "dist/PavoHorizon.exe" "dist/PavoHorizon-windows-x64.zip" --repo "$env:GITHUB_REPOSITORY" --target "$env:GITHUB_SHA" --title "PavoHorizon Launcher $version" --notes "Pre-release independiente del launcher de PavoHorizon para Windows x64. Las actualizaciones automáticas se habilitarán cuando esté configurada la firma propia de PavoHorizon." --prerelease
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
