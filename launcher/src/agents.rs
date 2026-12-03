@@ -121,10 +121,19 @@ pub fn locate(program: &str) -> std::path::PathBuf {
 /// Starts `exe mcp` as a client would, lists its tools and returns how many answered: the
 /// Settings page's "Test the connection".
 pub fn self_test(exe: &Path) -> Result<usize, String> {
+    self_test_with_home(exe, None)
+}
+
+/// The integration test supplies an isolated game home with an explicit AI opt-in; production
+/// connection checks always use the player's real setting through self_test.
+pub fn self_test_with_home(exe: &Path, home: Option<&Path>) -> Result<usize, String> {
     use std::io::Write;
     use std::process::Stdio;
-    let mut child = crate::process::command(exe)
-        .arg("mcp")
+    let mut command = crate::process::command(exe).arg("mcp");
+    if let Some(home) = home {
+        command.env("HORIZON_HOME", home);
+    }
+    let mut child = command
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
