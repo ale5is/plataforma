@@ -425,7 +425,7 @@ mod tests {
             .find(|sub| sub.get_name() == "no-ai")
             .expect("no-ai command");
         let about = no_ai.get_about().expect("no-ai help").to_string();
-        assert!(about.contains("on (the default)"), "{about}");
+        assert!(about.contains("on hides and turns off every AI feature"), "{about}");
         assert!(about.contains("off is an explicit opt-in"), "{about}");
     }
 
