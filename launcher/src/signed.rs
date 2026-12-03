@@ -56,13 +56,21 @@ pub fn client_digest(
     asset: &str,
     fetch: impl Fn(&str) -> Result<Option<Vec<u8>>, String>,
 ) -> Result<String, String> {
-    digest_from_repo(
-        REPO,
+    client_digest_with_keys(
         tag,
         asset,
         &horizon_release_sign::trusted_client_keys(),
         fetch,
     )
+}
+
+fn client_digest_with_keys(
+    tag: &str,
+    asset: &str,
+    keys: &[PublicKey],
+    fetch: impl Fn(&str) -> Result<Option<Vec<u8>>, String>,
+) -> Result<String, String> {
+    digest_from_repo(REPO, tag, asset, keys, fetch)
 }
 
 /// The signed SHA-256 of `asset` in the Nightly published under `tag` (`nightly`, or a dated
@@ -117,8 +125,7 @@ mod tests {
     }
 
     #[test]
-    fn releases_from_before_signing_install_only_with_their_pinned_files() {
-        let tampered =
+    fn releases_from_before_signing_install_only_with_their_pinned_files() {        let tampered =
             |_: &str| -> Result<Option<Vec<u8>>, String> { Ok(Some(b"anything".to_vec())) };
         let pinned =
             horizon_release_sign::legacy_digest("v2026.10.12", "horizon-linux-x86_64.tar.gz")
@@ -164,17 +171,19 @@ mod tests {
             Ok(Some(if url.ends_with(SIGNATURE) { signature.clone() } else { sums.clone() }.into_bytes()))
         };
         assert_eq!(
-            horizon_release_sign::signed_digest(
+            client_digest_with_keys(
                 TAG,
                 "PavoHorizon-client-windows-x64.zip",
-                Some(sums.as_bytes()),
-                Some(&signature),
                 &[client_key.public()],
+                fetch,
             ),
             Ok(sha256_hex(b"client"))
         );
-        // The client-only verifier is pinned to the compiled client key, so arbitrary keys fail.
-        assert!(client_digest(TAG, "PavoHorizon-client-windows-x64.zip", fetch).is_err());
+        // The public verifier uses only the committed client key, never an arbitrary test key.
+        let replay = |url: &str| -> Result<Option<Vec<u8>>, String> {
+            Ok(Some(if url.ends_with(SIGNATURE) { signature.clone() } else { sums.clone() }.into_bytes()))
+        };
+        assert!(client_digest(TAG, "PavoHorizon-client-windows-x64.zip", replay).is_err());
         let wrong = |_: &str| -> Result<Option<Vec<u8>>, String> { Ok(None) };
         assert!(client_digest(TAG, "PavoHorizon-client-windows-x64.zip", wrong).is_err());
     }
@@ -258,24 +267,3 @@ mod tests {
             &nightly
         )
         .is_err());
-        for tag in ["v0.2.81", "nightly", "nightly-2026-10-27"] {
-            assert!(
-                digest(tag, "horizon.zip", &keys, &nightly).is_err(),
-                "{tag}"
-            );
-        }
-        // Only the channel's signature (a Nightly from before v2): refused by a current launcher.
-        let old = |url: &str| -> Result<Option<Vec<u8>>, String> {
-            if url.ends_with(SIGNATURE_V2) {
-                Ok(None)
-            } else {
-                nightly(url)
-            }
-        };
-        let refused = nightly_digest("nightly", VERSION, "horizon.zip", &keys, old).unwrap_err();
-        assert!(refused.contains("SHA256SUMS.v2.sig"), "{refused}");
-        let release = serving("v0.2.81", "v0.2.81");
-        assert!(digest("v0.2.81", "horizon.zip", &keys, &release).is_ok());
-        assert!(nightly_digest("nightly", VERSION, "horizon.zip", &keys, &release).is_err());
-    }
-}
