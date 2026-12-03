@@ -1,5 +1,5 @@
 name: Verify PavoHorizon signing keys
-# Windows runner parity test for the launcher's Ed25519 signing environment. No release artifacts are built.
+# Windows runner parity test for the launcher's Ed25519 signing environment. No release artifacts are built; validates the exact Git Bash/OpenSSL toolchain used by the Windows launcher job.
 
 on:
   push:
