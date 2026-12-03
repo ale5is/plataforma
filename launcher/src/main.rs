@@ -1120,9 +1120,9 @@ impl Launcher {
                             !backend::is_prepared(tag)
                                 && self.selected().is_none_or(|selected| build_import::is_pavo(selected))
                         }) {
-                            self.settings.selected = Some(tag);
+                            self.settings.selected = Some(tag.clone());
                             let _ = self.save_settings();
-                            self.prepare(backend::MinecraftFrom::Mojang);
+                            self.prepare_version(tag, backend::MinecraftFrom::Mojang);
                         } else if !self.installed.iter().any(|tag| build_import::is_pavo(tag)) {
                             self.install_pavo_build(cx);
                         }
@@ -1379,7 +1379,7 @@ impl Launcher {
                             // Minecraft resources automatically from Mojang so first launch needs
                             // no manual version picker or Nightly installation.
                             if build_import::is_pavo(&tag) {
-                                self.prepare(backend::MinecraftFrom::Mojang);
+                                self.prepare_version(tag, backend::MinecraftFrom::Mojang);
                             }
                         }
                         Err(e) => self.import_error = Some(e),
@@ -1951,6 +1951,12 @@ impl Launcher {
         let Some(tag) = self.selected().cloned() else {
             return;
         };
+        self.prepare_version(tag, from);
+    }
+
+    /// Prepares an exact version. First-run PavoHorizon setup uses this instead of resolving the
+    /// selected instance, which may still point at an imported external build.
+    fn prepare_version(&mut self, tag: String, from: backend::MinecraftFrom) {
         horizon_launcher::mojang::CANCEL.store(false, Ordering::Relaxed);
         // The jar the player picked comes first, then the folder they chose.
         let minecraft = self
