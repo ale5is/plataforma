@@ -105,6 +105,12 @@ def main() -> int:
     preparer = ROOT / "target" / "release" / "horizon-prepare.exe"
     if not preparer.is_file():
         raise RuntimeError(f"Missing built preparer: {preparer}")
+    # A clean bundle directory prevents stale bundles from masking a failed/partial build.
+    exporter_cache = ROOT / ".local" / "exporters"
+    if exporter_cache.exists():
+        import shutil
+        shutil.rmtree(exporter_cache)
+
     command = [
         str(preparer),
         "compile-exporters",
@@ -126,9 +132,23 @@ def main() -> int:
         raise RuntimeError(f"Expected exactly one verified exporter bundle, found {len(candidates)}")
     manifest = json.loads((candidates[0] / "manifest.json").read_text(encoding="utf-8"))
     classes = manifest.get("classes", {})
-    if not classes or not any((candidates[0] / name).is_file() for name in classes):
-        raise RuntimeError("The compiled exporter bundle has no usable class files")
-    print(f"Verified exporter bundle {manifest.get('key')} with {len(classes)} classes.", flush=True)
+    if not isinstance(manifest.get("key"), str) or not manifest["key"]:
+        raise RuntimeError("The compiled exporter bundle has no source key")
+    if not isinstance(classes, dict) or not classes:
+        raise RuntimeError("The compiled exporter bundle has no class manifest")
+    for relative, expected in classes.items():
+        path = PurePosixPath(relative)
+        if path.is_absolute() or not path.parts or any(part in ("", ".", "..") for part in path.parts):
+            raise RuntimeError(f"Unsafe exporter class path: {relative}")
+        if path.parts[0] not in ("client", "server") or path.suffix != ".class":
+            raise RuntimeError(f"Unexpected exporter class path: {relative}")
+        class_file = candidates[0].joinpath(*path.parts)
+        if not class_file.is_file():
+            raise RuntimeError(f"Missing compiled exporter class: {relative}")
+        actual = hashlib.sha256(class_file.read_bytes()).hexdigest()
+        if actual != expected:
+            raise RuntimeError(f"Exporter class checksum mismatch: {relative}")
+    print(f"Verified exporter bundle {manifest['key']} with {len(classes)} classes.", flush=True)
     return 0
 
 
