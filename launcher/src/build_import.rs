@@ -467,7 +467,7 @@ fn is_windows_x64_pe(bytes: &[u8]) -> bool {
     }
     let offset = u32::from_le_bytes([bytes[0x3c], bytes[0x3d], bytes[0x3e], bytes[0x3f]]) as usize;
     offset.checked_add(6).is_some_and(|end| end <= bytes.len())
-        && &bytes[offset..offset + 4] == b"PE\\0\\0"
+        && &bytes[offset..offset + 4] == b"PE\0\0"
         && u16::from_le_bytes([bytes[offset + 4], bytes[offset + 5]]) == 0x8664
 }
 
@@ -476,9 +476,23 @@ fn install_pavo_package(path: &Path, release_tag: &str) -> Result<String, String
     let versions = backend::version_dir("");
     let tag = release_tag.to_owned();
     let destination = versions.join(&tag);
-    let archive_bytes = fs::read(path).map_err(|e| format!("Could not read PavoHorizon package: {e}"))?;
-    let archive_hash = Sha256::digest(&archive_bytes)
-        .iter()
+    let file_size = fs::metadata(path)
+        .map_err(|e| format!("Could not inspect PavoHorizon package: {e}"))?
+        .len();
+    if file_size > MAX_PACKAGE_BYTES {
+        return Err("PavoHorizon package exceeds the 4 GiB safety limit.".into());
+    }
+    let mut file = fs::File::open(path)
+        .map_err(|e| format!("Could not read PavoHorizon package: {e}"))?;
+    let mut hasher = Sha256::new();
+    let mut buffer = [0u8; 64 * 1024];
+    loop {
+        let count = file.read(&mut buffer)
+            .map_err(|e| format!("Could not hash PavoHorizon package: {e}"))?;
+        if count == 0 { break; }
+        hasher.update(&buffer[..count]);
+    }
+    let archive_hash = hasher.finalize().iter()
         .map(|byte| format!("{byte:02x}"))
         .collect::<String>();
     if destination.join(".installed").is_file() {
@@ -596,9 +610,7 @@ fn remote_tag_from_path(path: &Path) -> Option<String> {
         || process.is_empty()
         || !sequence.bytes().all(|b| b.is_ascii_digit())
         || !process.bytes().all(|b| b.is_ascii_digit())
-        || !(tag.starts_with("build-")
-            || tag.starts_with("client-build-")
-            || tag.starts_with("client@"))
+        || !is_stable_client_tag(tag)
     {
         return None;
     }
