@@ -418,6 +418,18 @@ mod tests {
     }
 
     #[test]
+    fn no_ai_help_matches_the_safe_default() {
+        let command = crate::cli::command();
+        let no_ai = command
+            .get_subcommands()
+            .find(|sub| sub.get_name() == "no-ai")
+            .expect("no-ai command");
+        let about = no_ai.get_about().expect("no-ai help").to_string();
+        assert!(about.contains("on (the default)"), "{about}");
+        assert!(about.contains("off is an explicit opt-in"), "{about}");
+    }
+
+    #[test]
     fn arguments_become_cli_words() {
         let search = tool("mods_search");
         let schema = search.describe();
