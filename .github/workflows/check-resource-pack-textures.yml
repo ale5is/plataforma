@@ -4,29 +4,38 @@ on:
   push:
     branches:
       - fix/launcher-responsive-hud-pavohorizon
+      - build/pavohorizon-client-release
     paths:
       - Cargo.toml
       - Cargo.lock
-      - crates/horizon-client-render/Cargo.toml
-      - crates/horizon-client-render/src/atlas_sources.rs
-      - crates/horizon-client-render/src/gfx.rs
-      - crates/horizon-client-render/src/gfx/**
-      - crates/horizon-client-lib/Cargo.toml
-      - crates/horizon-client/Cargo.toml
-      - crates/horizon-client/src/game/packs.rs
+      - crates/horizon-client-input/**
+      - crates/horizon-client-lib/**
+      - crates/horizon-client-render/**
+      - crates/horizon-client/**
+      - crates/horizon-core/**
+      - crates/horizon-assets/**
+      - crates/horizon-protocol/**
+      - crates/horizon-world/**
+      - crates/horizon-threads/**
+      - third_party/wgpu-hal/src/dx12/**
+      - .github/workflows/check-resource-pack-textures.yml
   pull_request:
     branches:
       - main
     paths:
       - Cargo.toml
       - Cargo.lock
-      - crates/horizon-client-render/Cargo.toml
-      - crates/horizon-client-render/src/atlas_sources.rs
-      - crates/horizon-client-render/src/gfx.rs
-      - crates/horizon-client-render/src/gfx/**
-      - crates/horizon-client-lib/Cargo.toml
-      - crates/horizon-client/Cargo.toml
-      - crates/horizon-client/src/game/packs.rs
+      - crates/horizon-client-input/**
+      - crates/horizon-client-lib/**
+      - crates/horizon-client-render/**
+      - crates/horizon-client/**
+      - crates/horizon-core/**
+      - crates/horizon-assets/**
+      - crates/horizon-protocol/**
+      - crates/horizon-world/**
+      - crates/horizon-threads/**
+      - third_party/wgpu-hal/src/dx12/**
+      - .github/workflows/check-resource-pack-textures.yml
   workflow_dispatch:
 
 permissions:
@@ -72,7 +81,7 @@ jobs:
           fi
 
           files="$(git diff --name-only "$base" "$HEAD_SHA")"
-          if printf '%s\n' "$files" | grep -Eq '^(Cargo\.toml|Cargo\.lock|crates/horizon-client-render/(Cargo\.toml|src/(atlas_sources\.rs|gfx\.rs|gfx/))|crates/horizon-client(-lib)?/(Cargo\.toml)|crates/horizon-client/src/game/packs\.rs)$'; then
+          if printf '%s\n' "$files" | grep -Eq '^(Cargo\.toml|Cargo\.lock|crates/horizon-client-input/|crates/horizon-client-lib/|crates/horizon-client-render/|crates/horizon-client/|crates/horizon-(core|assets|protocol|world|threads)/|third_party/wgpu-hal/src/dx12/|\.github/workflows/check-resource-pack-textures\.yml$)'; then
             echo "client=true" >> "$GITHUB_OUTPUT"
           else
             echo "client=false" >> "$GITHUB_OUTPUT"
@@ -132,7 +141,7 @@ jobs:
 
   publish-prerelease:
     needs: check
-    if: ${{ needs.check.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/fix/launcher-responsive-hud-pavohorizon' }}
+    if: ${{ needs.check.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/build/pavohorizon-client-release' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
