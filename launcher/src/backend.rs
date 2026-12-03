@@ -81,7 +81,7 @@ pub const PLATFORMS: [(&str, &str, &str, &str); 5] = [
         "windows",
         "x86_64",
         "horizon-windows-x64.zip",
-        "horizon-launcher-windows-x64.zip",
+        "PavoHorizon-windows-x64.zip",
     ),
     (
         "windows",
@@ -4869,7 +4869,7 @@ mod tests {
             platform_assets("windows", "x86_64"),
             Some((
                 "horizon-windows-x64.zip",
-                "horizon-launcher-windows-x64.zip"
+                "PavoHorizon-windows-x64.zip"
             ))
         );
         assert_eq!(
@@ -5158,7 +5158,7 @@ mod tests {
     fn an_arm64_launcher_skips_a_release_without_its_zip() {
         let (arm, x64) = (
             "horizon-launcher-windows-arm64.zip",
-            "horizon-launcher-windows-x64.zip",
+            "PavoHorizon-windows-x64.zip",
         );
         let asset = |name: &str| serde_json::json!({"name": name, "browser_download_url": format!("https://example.test/{name}"), "size": 1});
         let list = serde_json::json!([
@@ -5681,7 +5681,7 @@ mod tests {
         let inside = |dir: &str| in_temp_folder(Path::new(dir), temp);
         assert!(inside("/tmp/t"));
         assert!(inside(
-            "/tmp/t/Temp12_horizon-launcher-windows-x64.zip/inner"
+            "/tmp/t/Temp12_PavoHorizon-windows-x64.zip/inner"
         ));
         assert!(inside("/tmp/t/7zO8A1B2C3D"));
         assert!(!inside("/tmp/tools"));
