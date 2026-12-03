@@ -5085,7 +5085,8 @@ impl Launcher {
                 ))
             }))
             .children(self.import_error.clone().map(|e| notice(e, &t)))
-            // Keep the external game-base catalog visible but separate from PavoHorizon client builds.
+            // Only locally installed external builds appear under Imported; the official
+            // PavoHorizon catalog above contains our own signed client packages.
             .children(self.local_builds("PavoHorizon", build_import::is_pavo, None, &on_disk, cx))
             .children(self.local_builds(
                 "Imported versions",
