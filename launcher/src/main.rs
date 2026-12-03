@@ -5276,23 +5276,21 @@ impl Launcher {
             .gap(px(32.))
             .child(header)
             .child(self.pavo_build_panel(cx))
-            .child(
-                div().flex().justify_end().child({
-                    let import = button(
-                        "import-game-build",
-                        tr("Import a game build…"),
-                        Kind::Ghost,
-                        &t,
-                    );
-                    if self.can_import_build() {
-                        import.on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                            this.import_build(cx);
-                        }))
-                    } else {
-                        disabled(import)
-                    }
-                }),
-            )
+            .child(div().flex().justify_end().child({
+                let import = button(
+                    "import-game-build",
+                    tr("Import a game build…"),
+                    Kind::Ghost,
+                    &t,
+                );
+                if self.can_import_build() {
+                    import.on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                        this.import_build(cx);
+                    }))
+                } else {
+                    disabled(import)
+                }
+            }))
             .child(text(theme::UI).text_color(t.muted).when(used > 0, |d| {
                 d.child(trf(
                     "Installed versions use {size}.",
