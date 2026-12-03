@@ -60,9 +60,11 @@ and some are waiting for Ludovic:
 - **Signed game and server updates.** Mirrored game and server archives retain the upstream Horizon
   signature and are checked with `release-keys.txt`. PavoHorizon launcher binaries use a separate trust list,
   `pavohorizon-launcher-keys.txt`, and the `PAVOHORIZON_LAUNCHER_SIGNING_KEY` repository secret. The upstream
-  key can never authorize replacing the PavoHorizon launcher. Until the dedicated public key and secret are
-  configured, launcher self-updates remain disabled; the launcher can still display releases from its own
-  `launcher@X.Y.Z` channel for manual inspection.
+  key can never authorize replacing the PavoHorizon launcher. A launcher update is offered only after the
+  `launcher@X.Y.Z` release's checksum manifest verifies with the dedicated PavoHorizon key; the downloaded
+  archive is checked against that signed digest again before it can replace the running executable. If the
+  signing secret is missing, malformed or mismatched, the build still produces the installer and standalone
+  executable, but does not upload an update archive.
 - **Nightly signatures.** A Nightly carries two signatures over the same `SHA256SUMS`. `SHA256SUMS.sig` is signed
   for the channel (`horizon release nightly`), for launchers and servers from before this change, which read only
   that one. `SHA256SUMS.v2.sig` is signed for the Nightly's own version (`horizon release nightly-<date>-<commit>`),
