@@ -58,7 +58,7 @@ Currently, automated downloadable builds are provided for Windows. Linux and mac
 
 1. **Open PavoHorizon.** On a clean installation, the Home page automatically checks for the latest stable PavoHorizon release and installs the complete, signed Windows x64 client. You do not need to open Versions, choose an external build, or install Horizon Nightly.
 2. **Wait for automatic preparation.** After the client package is installed, the launcher downloads the pinned Minecraft 26.3 files and the required Java 25 toolchain (including `javac`) from Mojang, verifies the files, and prepares the resources, textures and sounds. This download does not require Microsoft sign-in. If you already have a compatible Minecraft installation, you can select it later in Settings instead.
-3. **Press "Play".** The game starts from the installed PavoHorizon folder. Nightly and other external distributions are not used as a base, runtime dependency, or automatic update source.
+3. **Press "Play".** If you close the launcher during preparation, reopening it resumes setup automatically. The game starts from the installed PavoHorizon folder. Nightly and other external distributions are not used as a base, runtime dependency, or automatic update source.
 
 See [Mojang download setup](docs/descarga-minecraft-mojang.md) for details about the files the launcher prepares.
 
