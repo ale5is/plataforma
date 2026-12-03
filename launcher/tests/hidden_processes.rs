@@ -91,7 +91,13 @@ fn cli_keeps_redirected_stdout_and_stderr() {
 #[test]
 fn mcp_keeps_its_stdio_transport() {
     let executable = Path::new(env!("CARGO_BIN_EXE_horizon-launcher"));
-    assert!(horizon_launcher::agents::self_test(executable).unwrap() > 0);
+    let home = std::env::temp_dir().join(format!("pavohorizon-mcp-test-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&home);
+    fs::create_dir_all(&home).unwrap();
+    fs::write(home.join(horizon_core::no_ai::FILE), "noAi:false\n").unwrap();
+    let result = horizon_launcher::agents::self_test_with_home(executable, Some(&home));
+    let _ = fs::remove_dir_all(&home);
+    assert!(result.unwrap() > 0);
 }
 
 #[test]
