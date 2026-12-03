@@ -1,9 +1,7 @@
 name: Refresh PavoHorizon Rust lockfiles
 
 on:
-  push:
-    branches:
-      - fix/launcher-responsive-hud-pavohorizon
+  workflow_dispatch:
 
 permissions:
   contents: write
