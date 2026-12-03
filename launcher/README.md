@@ -372,8 +372,8 @@ and PowerShell don't wait for a windowed program: they show the prompt again bef
 and don't set `%ERRORLEVEL%` / `$LASTEXITCODE`. Scripts that need the exit code use
 `start /wait horizon-launcher …` or `Start-Process -Wait`, or read its output through a pipe.
 
-    horizon-launcher versions [--installed]       releases on GitHub, or what is installed (* = selected)
-    horizon-launcher install <tag|latest>
+    horizon-launcher versions [--installed]       current PavoHorizon build, or installed versions
+    horizon-launcher install <latest|build-tag>
     horizon-launcher remove <tag>
     horizon-launcher import-build <path> [--version <tag>] --trust-unsigned   a game program you have, as its own version
     horizon-launcher prepare [--minecraft <dir>] [--version <tag>]
