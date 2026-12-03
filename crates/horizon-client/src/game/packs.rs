@@ -504,10 +504,7 @@ impl Game<'_> {
         // New GPU textures: a renderer built from the reloaded resources; the
         // sections are uploaded again as they are meshed.
         if let Some(renderer) = renderer {
-            // Release the previous renderer and its GPU texture allocations before
-            // retaining the replacement built from the new pack resources.
-            let old_renderer = self.renderer.replace(renderer);
-            drop(old_renderer);
+            self.renderer = Some(renderer);
             self.apply_ui_settings();
         }
         // Horizon's own shader pack is built again: its sprite tags name the old atlas's
