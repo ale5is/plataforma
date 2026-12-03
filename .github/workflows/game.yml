@@ -23,7 +23,6 @@ concurrency:
 
 env:
   UPSTREAM: ${{ inputs.upstream || 'nightly-2026-11-22' }}
-  HORIZON_TELEMETRY_URL: "off"
 
 jobs:
   upstream:
