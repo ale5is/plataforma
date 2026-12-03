@@ -1,0 +1,140 @@
+name: Verify PavoHorizon signing keys
+
+on:
+  push:
+    branches:
+      - test/signature-verification
+    paths:
+      - .github/workflows/verify-pavohorizon-signing-keys.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify-signing-keys:
+    name: Verify launcher and client signatures
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Verify launcher signing key
+        shell: bash
+        env:
+          SIGNING_KEY: ${{ secrets.PAVOHORIZON_LAUNCHER_SIGNING_KEY }}
+          PUBLIC_KEY_FILE: crates/horizon-release-sign/pavohorizon-launcher-keys.txt
+          KEY_LABEL: launcher
+        run: |
+          set -euo pipefail
+          verify_key() {
+            local secret="${SIGNING_KEY:-}"
+            local public_file="$PUBLIC_KEY_FILE"
+            local label="$KEY_LABEL"
+            if [[ -z "$secret" ]]; then
+              echo "::error::$label signing secret is not configured."
+              return 1
+            fi
+            local trusted
+            trusted="$(grep -E '^[A-Za-z0-9+/=]{40,}$' "$public_file" | head -n1 | tr -d '\r\n' || true)"
+            if [[ -z "$trusted" ]]; then
+              echo "::error::No valid pinned $label public key was found."
+              return 1
+            fi
+            local key_der pub_der pinned_der pub_pem message signature
+            key_der="$(mktemp)"
+            pub_der="$(mktemp)"
+            pinned_der="$(mktemp)"
+            pub_pem="$(mktemp)"
+            message="$(mktemp)"
+            signature="$(mktemp)"
+            trap 'rm -f "$key_der" "$pub_der" "$pinned_der" "$pub_pem" "$message" "$signature"' EXIT
+            if ! printf '%s' "$secret" | base64 --decode > "$key_der" 2>/dev/null; then
+              echo "::error::$label secret is not valid base64."
+              return 1
+            fi
+            if ! openssl pkey -inform DER -in "$key_der" -pubout -outform DER > "$pub_der" 2>/dev/null; then
+              echo "::error::$label secret is not a valid Ed25519 PKCS#8 private key."
+              return 1
+            fi
+            local derived
+            derived="$(tail -c 32 "$pub_der" | base64 | tr -d '\r\n')"
+            if [[ "$derived" != "$trusted" ]]; then
+              echo "::error::$label private key does not match the pinned public key."
+              return 1
+            fi
+            printf '\\x30\\x2a\\x30\\x05\\x06\\x03\\x2b\\x65\\x70\\x03\\x21\\x00' > "$pinned_der"
+            printf '%s' "$trusted" | base64 --decode >> "$pinned_der"
+            openssl pkey -inform DER -pubin -in "$pinned_der" -out "$pub_pem"
+            printf 'PavoHorizon signing-key self-test\\n%s\\n' "$label" > "$message"
+            if ! openssl pkeyutl -sign -rawin -inkey "$key_der" -keyform DER -in "$message" -out "$signature" 2>/dev/null; then
+              echo "::error::$label signing operation failed."
+              return 1
+            fi
+            if ! openssl pkeyutl -verify -rawin -pubin -inkey "$pub_pem" -in "$message" -sigfile "$signature" >/dev/null 2>&1; then
+              echo "::error::$label signature did not verify against the pinned public key."
+              return 1
+            fi
+            echo "::notice::$label key matches its pinned public key and the test signature verified."
+          }
+          verify_key
+
+      - name: Verify client signing key
+        shell: bash
+        env:
+          SIGNING_KEY: ${{ secrets.PAVOHORIZON_CLIENT_SIGNING_KEY }}
+          PUBLIC_KEY_FILE: crates/horizon-release-sign/pavohorizon-client-keys.txt
+          KEY_LABEL: client
+        run: |
+          set -euo pipefail
+          verify_key() {
+            local secret="${SIGNING_KEY:-}"
+            local public_file="$PUBLIC_KEY_FILE"
+            local label="$KEY_LABEL"
+            if [[ -z "$secret" ]]; then
+              echo "::error::$label signing secret is not configured."
+              return 1
+            fi
+            local trusted
+            trusted="$(grep -E '^[A-Za-z0-9+/=]{40,}$' "$public_file" | head -n1 | tr -d '\r\n' || true)"
+            if [[ -z "$trusted" ]]; then
+              echo "::error::No valid pinned $label public key was found."
+              return 1
+            fi
+            local key_der pub_der pinned_der pub_pem message signature
+            key_der="$(mktemp)"
+            pub_der="$(mktemp)"
+            pinned_der="$(mktemp)"
+            pub_pem="$(mktemp)"
+            message="$(mktemp)"
+            signature="$(mktemp)"
+            trap 'rm -f "$key_der" "$pub_der" "$pinned_der" "$pub_pem" "$message" "$signature"' EXIT
+            if ! printf '%s' "$secret" | base64 --decode > "$key_der" 2>/dev/null; then
+              echo "::error::$label secret is not valid base64."
+              return 1
+            fi
+            if ! openssl pkey -inform DER -in "$key_der" -pubout -outform DER > "$pub_der" 2>/dev/null; then
+              echo "::error::$label secret is not a valid Ed25519 PKCS#8 private key."
+              return 1
+            fi
+            local derived
+            derived="$(tail -c 32 "$pub_der" | base64 | tr -d '\r\n')"
+            if [[ "$derived" != "$trusted" ]]; then
+              echo "::error::$label private key does not match the pinned public key."
+              return 1
+            fi
+            printf '\\x30\\x2a\\x30\\x05\\x06\\x03\\x2b\\x65\\x70\\x03\\x21\\x00' > "$pinned_der"
+            printf '%s' "$trusted" | base64 --decode >> "$pinned_der"
+            openssl pkey -inform DER -pubin -in "$pinned_der" -out "$pub_pem"
+            printf 'PavoHorizon signing-key self-test\\n%s\\n' "$label" > "$message"
+            if ! openssl pkeyutl -sign -rawin -inkey "$key_der" -keyform DER -in "$message" -out "$signature" 2>/dev/null; then
+              echo "::error::$label signing operation failed."
+              return 1
+            fi
+            if ! openssl pkeyutl -verify -rawin -pubin -inkey "$pub_pem" -in "$message" -sigfile "$signature" >/dev/null 2>&1; then
+              echo "::error::$label signature did not verify against the pinned public key."
+              return 1
+            fi
+            echo "::notice::$label key matches its pinned public key and the test signature verified."
+          }
+          verify_key
