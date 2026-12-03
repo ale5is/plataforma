@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: pavohorizon-client-release-\${{ github.ref }}
+  group: pavohorizon-client-release-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -18,8 +18,8 @@ jobs:
     timeout-minutes: 180
     env:
       RUSTFLAGS: -C target-feature=+crt-static
-      CLIENT_RELEASE_TAG: \${{ github.ref_name }}
-      CLIENT_VERSION: \${{ github.ref_name }}
+      CLIENT_RELEASE_TAG: ${{ github.ref_name }}
+      CLIENT_VERSION: ${{ github.ref_name }}
     steps:
       - uses: actions/checkout@v4
 
@@ -52,7 +52,7 @@ jobs:
       - name: Sign the complete package with the PavoHorizon client key
         shell: bash
         env:
-          PAVOHORIZON_CLIENT_SIGNING_KEY: \${{ secrets.PAVOHORIZON_CLIENT_SIGNING_KEY }}
+          PAVOHORIZON_CLIENT_SIGNING_KEY: ${{ secrets.PAVOHORIZON_CLIENT_SIGNING_KEY }}
         run: |
           set -euo pipefail
           if [[ -z "$PAVOHORIZON_CLIENT_SIGNING_KEY" ]]; then
@@ -105,7 +105,7 @@ jobs:
     permissions:
       contents: write
     env:
-      CLIENT_RELEASE_TAG: \${{ github.ref_name }}
+      CLIENT_RELEASE_TAG: ${{ github.ref_name }}
     steps:
       - uses: actions/checkout@v4
 
@@ -171,9 +171,9 @@ jobs:
       - name: Publish stable official PavoHorizon release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: \${{ github.ref_name }}
-          target_commitish: \${{ github.sha }}
-          name: PavoHorizon \${{ github.ref_name }}
+          tag_name: ${{ github.ref_name }}
+          target_commitish: ${{ github.sha }}
+          name: PavoHorizon ${{ github.ref_name }}
           body: |
             Official PavoHorizon Windows x64 package built from this repository.
 
