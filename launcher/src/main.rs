@@ -1118,7 +1118,7 @@ impl Launcher {
                             .cloned();
                         if let Some(tag) = installed_pavo.filter(|tag| {
                             !backend::is_prepared(tag)
-                                && self.selected().is_none_or(|selected| build_import::is_pavo(selected))
+                                && self.settings.selected.as_deref().is_none_or(build_import::is_pavo)
                         }) {
                             self.settings.selected = Some(tag.clone());
                             let _ = self.save_settings();
