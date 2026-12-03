@@ -7,7 +7,38 @@
 use std::path::Path;
 use std::sync::OnceLock;
 
-use crate::payload::System;
+/// Local machine facts used only to annotate a benchmark report. This type is never uploaded.
+#[derive(Clone, Debug, Default)]
+pub struct System {
+    pub os: String,
+    pub os_version: String,
+    pub arch: String,
+    pub cpu: String,
+    pub threads: u16,
+    pub cores: u16,
+    pub cpu_base_mhz: u32,
+    pub cpu_boost_mhz: u32,
+    pub ram_gb: u16,
+    pub gpu: String,
+    pub gpu_vendor: String,
+    pub gpu_kind: String,
+    pub vram_mb: u32,
+    pub driver: String,
+    pub backend: String,
+    pub storage: String,
+    pub display: Option<Display>,
+    pub power: String,
+    pub form: String,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Display {
+    pub width: u32,
+    pub height: u32,
+    pub refresh_hz: u32,
+    pub scale: f32,
+}
+
 
 /// What `program args` prints, trimmed, when it succeeds and prints something. On Windows the
 /// program opens no console window: a GUI launcher or a game started without one would flash a
