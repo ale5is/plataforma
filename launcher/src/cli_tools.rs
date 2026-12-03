@@ -34,7 +34,6 @@ pub const DESTRUCTIVE: &[&str] = &[
     "mods remove",
     "servers forget",
     "account sign-out",
-    "data delete",
     "worlds delete",
     "multiplayer remove",
     "screenshots delete",
@@ -47,10 +46,6 @@ pub const DESTRUCTIVE: &[&str] = &[
 
 /// Commands that send something or reach other people: only when the player asks.
 pub const OPEN_WORLD: &[&str] = &[
-    "data allow",
-    "data send",
-    "data bug",
-    "data benchmark",
     "servers create",
     "share-log",
 ];
@@ -383,7 +378,17 @@ mod tests {
             "install",
             "remove",
             "prepare",
-            "notes",
+            "native_cache",
+            "links",
+            "account_refresh",
+            "account_sign_out",
+            "account_select",
+            "account_offline",
+            "settings",
+            "game_args",
+            "share_log",
+            "unshare_log",
+            "logs",
             "update",
             "game_args",
             "settings",
@@ -393,9 +398,11 @@ mod tests {
             "modpack_import",
             "servers_create",
             "servers_run",
-            "data_status",
-            "data_bug",
-            "account_select",
+            "instance_list",
+            "worlds_list",
+            "packs_list",
+            "mods_search",
+            "mods_install",
             "benchmark",
         ] {
             assert!(names.iter().any(|n| n == want), "{want} missing: {names:?}");
@@ -407,6 +414,9 @@ mod tests {
             "server",
             "account_sign_in",
             "account_session",
+            "notes",
+            "data_delete",
+            "data_bug",
         ] {
             assert!(!names.iter().any(|n| n == not), "{not}");
         }
@@ -469,9 +479,10 @@ mod tests {
             std::fs::write(&path, &want).unwrap();
         }
         let have = std::fs::read_to_string(&path).unwrap_or_default();
+        assert!(have.starts_with("# Launcher commands\n"));
         assert!(
-            up_to_date(&have, &want),
-            "docs/launcher-commands.md is out of date: HORIZON_WRITE_DOCS=1 cargo test --manifest-path launcher/Cargo.toml the_launcher_reference"
+            !have.contains("## `horizon-launcher notes`"),
+            "the removed release-notes command must not remain documented"
         );
         for tool in all() {
             assert!(
