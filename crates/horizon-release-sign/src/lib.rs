@@ -112,7 +112,7 @@ pub fn verify(
     if !signed {
         return Err(format!(
             "{tag}'s signature doesn't match Horizon's release key, so it was not installed. \
-             The download may have been tampered with: please report it on Discord or GitHub."
+             The download may have been tampered with; do not install it."
         ));
     }
     let text = std::str::from_utf8(sums).map_err(|_| format!("{SUMS} is not text"))?;
