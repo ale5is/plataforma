@@ -75,5 +75,8 @@ jobs:
           cargo test --locked -p horizon-client-render --lib pad_glyph::tests
           cargo test --locked -p horizon-client-input --lib gamepad::tests
 
+      - name: Test No AI default and explicit opt-in
+        run: cargo test --locked -p horizon-core no_ai::tests
+
       - name: Check full client integration
         run: cargo check --locked -p horizon-client --no-default-features
