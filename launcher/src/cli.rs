@@ -2,7 +2,7 @@
 //! command goes through `backend`; this file only parses arguments and prints.
 use clap::{Parser, Subcommand};
 use horizon_launcher::account::{self, Accounts};
-use horizon_launcher::backend::{self, Release};
+use horizon_launcher::backend;
 use horizon_launcher::build_import;
 use horizon_launcher::github_mods;
 use horizon_launcher::i18n::{tr, trf};
@@ -1181,13 +1181,6 @@ fn attached(cmd: Command) -> Result<(), String> {
     } else {
         Err(format!("Exited with {status}"))
     }
-}
-
-fn release_json(r: &Release) -> serde_json::Value {
-    serde_json::json!({
-        "tag": r.tag, "name": r.name, "date": r.date, "prerelease": r.prerelease,
-        "available_here": r.asset.is_some(), "installed": backend::installed().contains(&r.tag),
-    })
 }
 
 fn execute(command: Cmd, as_json: bool) -> Result<(), String> {
