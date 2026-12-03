@@ -4024,7 +4024,7 @@ impl Launcher {
                                 // after pressing it, not below the fold (#666).
                                 .children(steps),
                         )
-                        // Notes and friends are Horizon's.
+                        // Keep the Java compatibility card beside the Play actions.
                         .children(java.is_none().then(|| self.home_card(&tag, cx))),
                 )
         };
