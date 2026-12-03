@@ -1202,5 +1202,11 @@
   "Retry game files": "Retry game files",
   "Skin de Ely.by": "Skin de Ely.by",
   "{name}'s skin was downloaded from Ely.by.": "{name}'s skin was downloaded from Ely.by.",
-  "Not installed": "Non installé"
+  "Not installed": "Non installé",
+  "Checking and setting up PavoHorizon…": "Vérification et préparation de PavoHorizon…",
+  "Install and update official PavoHorizon packages. Imported builds remain separate.": "Installer et mettre à jour les paquets officiels PavoHorizon. Les versions importées restent séparées.",
+  "Install or import a compatible game build first: an imported client needs its game files.": "Installez ou importez d’abord une version du jeu compatible : un client importé nécessite ses fichiers de jeu.",
+  "Installing the official PavoHorizon client…": "Installation du client officiel PavoHorizon…",
+  "Manually imported builds and external game versions appear here. Select one to use it, or remove it here.": "Les versions importées manuellement et les versions externes apparaissent ici. Sélectionnez-en une pour l’utiliser ou la supprimer.",
+  "Preparing Minecraft resources…": "Préparation des ressources Minecraft…"
 }
