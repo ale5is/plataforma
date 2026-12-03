@@ -1570,6 +1570,25 @@ mod tests {
     }
 
     #[test]
+    fn package_jar_scan_distinguishes_downloaded_runtime_data_from_archive_contents() {
+        let root = dir("pavo-package-jar-scan");
+        let downloaded = root.join(".local/minecraft");
+        fs::create_dir_all(&downloaded).unwrap();
+        fs::write(downloaded.join("client.jar"), b"Mojang client").unwrap();
+
+        // Before installation, even a JAR under .local is an archive payload and is rejected.
+        assert!(contains_minecraft_jar(&root, false).unwrap());
+        // After installation, Mojang's prepared runtime JARs are expected under .local.
+        assert!(!contains_minecraft_jar(&root, true).unwrap());
+
+        let mod_jar = root.join("mods/example.jar");
+        fs::create_dir_all(mod_jar.parent().unwrap()).unwrap();
+        fs::write(&mod_jar, b"external mod").unwrap();
+        assert!(contains_minecraft_jar(&root, true).unwrap());
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
     fn remote_download_filename_keeps_the_full_release_tag() {
         assert_eq!(
             remote_tag_from_path(Path::new("pavohorizon-client@1.0.0-12345-3.zip")),
