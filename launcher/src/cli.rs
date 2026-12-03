@@ -665,13 +665,13 @@ impl SourceArg {
 enum Cmd {
     /// Write a shell completion script to stdout
     Completions { shell: clap_complete::Shell },
-    /// List Horizon releases, or the installed versions
+    /// List the current PavoHorizon client build, or the installed versions
     Versions {
         /// Only the versions installed here (no network)
         #[arg(long)]
         installed: bool,
     },
-    /// Download and install a release (a tag such as v2026.10.13, or "latest")
+    /// Install the current PavoHorizon client build ("latest" or its exact build tag)
     Install { tag: String },
     /// Remove an installed version
     Remove { tag: String },
@@ -1232,36 +1232,51 @@ fn execute(command: Cmd, as_json: bool) -> Result<(), String> {
             }
         }
         Cmd::Versions { installed: false } => {
-            let releases = backend::releases()?;
-            if as_json {
-                json(releases.iter().map(release_json).collect());
-                return Ok(());
-            }
+            // The private signed Horizon game base is a dependency of PavoHorizon, not a
+            // player-facing version choice. The default CLI catalog mirrors the GUI's Pavo-only
+            // client panel; external releases and Nightlies are added through ImportBuild.
+            let release = build_import::latest_remote_release()?;
             let installed = backend::installed();
-            for r in &releases {
-                let state = match (installed.contains(&r.tag), r.asset.is_some()) {
-                    (true, _) => "installed",
-                    (false, true) => "",
-                    (false, false) => "no build for this platform",
-                };
-                println!("{:<15} {}  {}", r.tag, r.date, state);
+            let is_installed = installed.iter().any(|version| {
+                build_import::is_pavo(version)
+                    && build_import::pavo_release_tag(version).as_deref() == Some(release.tag.as_str())
+            });
+            let item = serde_json::json!({
+                "tag": release.tag,
+                "name": release.name,
+                "date": release.date,
+                "available_here": true,
+                "installed": is_installed,
+            });
+            if as_json {
+                json(vec![item]);
+            } else {
+                println!("{:<24} {}  {}", release.tag, release.date, if is_installed { "installed" } else { "PavoHorizon 1.0" });
             }
         }
         Cmd::Install { tag } => {
-            let label = format!("Installing {tag}");
-            let tag = backend::install_tag(&tag, false, progress(label))?;
+            let release = build_import::latest_remote_release()?;
+            if tag != "latest" && tag != release.tag {
+                return Err(format!(
+                    "{tag} is not a PavoHorizon client release. The default install command accepts only latest ({}) ; use import-build for an external or Nightly build.",
+                    release.tag
+                ));
+            }
+            let path = build_import::download_remote_release(
+                &release,
+                progress(format!("Downloading PavoHorizon 1.0 · {}", release.tag)),
+            )?;
+            let imported = build_import::import_pavo_remote(&path, None);
+            let _ = std::fs::remove_file(&path);
+            let installed = imported?;
             if as_json {
-                json(
-                    serde_json::json!({ "installed": tag, "prepared": backend::is_prepared(&tag) }),
-                );
-            } else if backend::is_prepared(&tag) {
-                println!(
-                    "Installed {tag}. It is prepared already, from another installed version."
-                );
+                json(serde_json::json!({
+                    "installed": installed,
+                    "pavo_release": release.tag,
+                    "prepared": backend::is_prepared(&installed),
+                }));
             } else {
-                println!(
-                    "Installed {tag}. Prepare it next: horizon-launcher prepare --version {tag}"
-                );
+                println!("Installed PavoHorizon 1.0 ({}) as {installed}.", release.tag);
             }
         }
         Cmd::NativeCache { clear } => {
