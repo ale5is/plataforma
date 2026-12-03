@@ -131,7 +131,7 @@ pub fn download_remote_release(
         .tag
         .chars()
         .map(|c| {
-            if c.is_ascii_alphanumeric() || c == '-' {
+            if c.is_ascii_alphanumeric() || matches!(c, '-' | '@' | '.') {
                 c
             } else {
                 '_'
@@ -408,7 +408,9 @@ fn remote_tag_from_path(path: &Path) -> Option<String> {
         || process.is_empty()
         || !sequence.bytes().all(|b| b.is_ascii_digit())
         || !process.bytes().all(|b| b.is_ascii_digit())
-        || !(tag.starts_with("build-") || tag.starts_with("client-build-") || tag.starts_with("client@"))
+        || !(tag.starts_with("build-")
+            || tag.starts_with("client-build-")
+            || tag.starts_with("client@"))
     {
         return None;
     }
@@ -1223,6 +1225,10 @@ mod tests {
                 "pavohorizon-client-build-47095582052-12345-2.zip"
             )),
             Some("client-build-47095582052".to_string())
+        );
+        assert_eq!(
+            remote_tag_from_path(Path::new("pavohorizon-client@1.0.0-12345-3.zip")),
+            Some("client@1.0.0".to_string())
         );
         assert_eq!(
             remote_tag_from_path(Path::new("pavohorizon-not-a-release-12345-2.zip")),
