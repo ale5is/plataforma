@@ -57,7 +57,7 @@ Currently, automated downloadable builds are provided for Windows. Linux and mac
 ## First run
 
 1. **Open PavoHorizon.** On a clean installation, the Home page automatically checks for the latest stable PavoHorizon release and installs the complete, signed Windows x64 client. You do not need to open Versions, choose an external build, or install Horizon Nightly.
-2. **Wait for automatic preparation.** After the client package is installed, the launcher downloads the pinned Minecraft 26.3 files and the required Java 25 toolchain (including `javac`) from Mojang, verifies the files, and prepares the resources, textures and sounds. This download does not require Microsoft sign-in. If you already have a compatible Minecraft installation, you can select it later in Settings instead.
+2. **Wait for automatic preparation.** After the client package is installed, the launcher downloads the pinned Minecraft 26.3 files and Java 25 runtime from Mojang, verifies the files, and prepares the resources, textures and sounds. The signed client package already includes the verified original exporter classes, so a JDK or `javac` is not required. This download does not require Microsoft sign-in. If you already have a compatible Minecraft installation, you can select it later in Settings instead.
 3. **Press "Play".** If you close the launcher during preparation, reopening it resumes setup automatically. The game starts from the installed PavoHorizon folder. Nightly and other external distributions are not used as a base, runtime dependency, or automatic update source.
 
 See [Mojang download setup](docs/descarga-minecraft-mojang.md) for details about the files the launcher prepares.
@@ -72,7 +72,7 @@ The launcher can fetch the version JSON, client JAR, libraries and assets direct
 
 **Will a jar of another version (1.21, say) work?** No. Horizon reproduces 26.3 exactly: its data and network protocol are tied to that version. The launcher checks the file's checksum and says so when the jar isn't the right one.
 
-**Preparing cannot find Java.** On a clean setup, the launcher downloads the pinned Java 25 toolchain from Mojang, including the compiler needed to build Horizon's vanilla resource exporters. If Mojang's runtime download is blocked or incomplete, Home shows the preparation error and lets you retry; installing a matching JDK manually is only a fallback for restricted networks.
+**Preparing cannot find Java.** On a clean setup, the launcher downloads the pinned Java 25 runtime from Mojang. The official signed PavoHorizon package includes the verified exporter classes, so normal preparation does not need a compiler or JDK. If the runtime download is blocked or incomplete, Home shows the preparation error and lets you retry. A matching JDK is needed only for development builds whose exporter bundle is absent or invalid.
 
 **How do I play with friends?** Pause → Friends gives an invite code; LAN works too. Any server that lets players without an account in (`online-mode=false`) works; online-mode servers (Hypixel and the like) check every player's Minecraft license with Mojang and don't.
 
@@ -178,7 +178,7 @@ The game and nearly all of the code are [Horizon](https://github.com/horizon-rus
 
 **Подойдёт jar другой версии, например 1.21?** Нет. Horizon воспроизводит именно 26.3, его данные и сетевой протокол привязаны к этой версии. Лаунчер проверяет контрольную сумму файла и, если jar не тот, прямо говорит об этом.
 
-**«Подготовка» не может найти Java.** Обычно лаунчер сам загружает с Mojang совместимый комплект Java 25 с компилятором, необходимым для подготовки. Если загрузка Mojang недоступна или повреждена, Home покажет ошибку; проверьте соединение и повторите подготовку. Ручная установка JDK — только запасной вариант для сетей, блокирующих серверы Mojang.
+**«Подготовка» не может найти Java.** Обычно лаунчер сам загружает с Mojang среду выполнения Java 25. Официальный пакет PavoHorizon уже содержит проверенные классы экспортёров, поэтому для обычной подготовки компилятор и JDK не нужны. Если загрузка Mojang недоступна или повреждена, Home покажет ошибку; проверьте соединение и повторите подготовку. JDK нужен только для сборок разработки без корректного пакета экспортёров.
 
 **Как играть с друзьями?** Пауза → «Друзья» даёт код приглашения, LAN тоже работает. Подходит любой сервер, который пускает игроков без аккаунта (`online-mode=false`). Серверы с online-mode (Hypixel и подобные) проверяют лицензию каждого игрока у Mojang и не пустят.
 
