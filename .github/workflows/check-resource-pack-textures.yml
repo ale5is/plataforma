@@ -1,44 +1,7 @@
 name: Check PavoHorizon resource-pack texture safety
 
 on:
-  pull_request:
-    branches:
-      - main
-    paths:
-      - Cargo.toml
-      - Cargo.lock
-      - crates/horizon-core/src/no_ai.rs
-      - crates/horizon-client-render/Cargo.toml
-      - crates/horizon-client-render/src/**
-      - crates/horizon-client-input/src/**
-      - crates/horizon-client-lib/src/**
-      - crates/horizon-client/src/**
-      - crates/horizon-core/src/**
-      - crates/horizon-client-render/src/atlas_sources.rs
-      - crates/horizon-client-render/src/extras.rs
-      - crates/horizon-client-render/src/gfx.rs
-      - crates/horizon-client-render/src/gfx/**
-      - crates/horizon-client-lib/Cargo.toml
-      - crates/horizon-client/Cargo.toml
-      - crates/horizon-client/src/game/packs.rs
-      - crates/horizon-client/src/entry.rs
-      - crates/horizon-client/src/game.rs
-      - crates/horizon-client/src/game/agent_settings.rs
-      - crates/horizon-client/src/game/control.rs
-      - crates/horizon-client/src/game/integrated.rs
-      - crates/horizon-client/src/game/remote.rs
-      - crates/horizon-client/src/game/repro.rs
-      - crates/horizon-client/src/game/saving.rs
-      - crates/horizon-client/src/game/scrub.rs
-      - crates/horizon-client/src/game/startup_menu.rs
-      - .github/workflows/check-resource-pack-textures.yml
   workflow_dispatch:
-    inputs:
-      publish_prerelease:
-        description: "Publicar una prerelease del cliente (requiere confirmación explícita)"
-        required: false
-        default: false
-        type: boolean
 
 permissions:
   contents: read
@@ -114,6 +77,27 @@ jobs:
       - name: Check renderer, client library and game client with the committed lockfile
         run: cargo check --locked -p horizon-client-render -p horizon-client-lib -p horizon-client
 
+      - name: Test graphics settings UI
+        run: cargo test --locked -p horizon-client-render --lib graphics_ui::tests
+
+      - name: Test shader pack screens and options
+        run: |
+          cargo test --locked -p horizon-client-render --lib shader_pack_list::tests
+          cargo test --locked -p horizon-client-render --lib shader_options::tests
+          cargo test --locked -p horizon-client-render --lib options_ui::tests
+          cargo test --locked -p horizon-client-render --lib shader_ui::tests
+
+      - name: Test controller UI, glyph art and input settings
+        run: |
+          cargo test --locked -p horizon-client-render --lib controller_ui::tests
+          cargo test --locked -p horizon-client-render --lib pad_glyph::tests
+          cargo test --locked -p horizon-client-input --lib gamepad::tests
+
+      - name: Test No AI default and explicit opt-in
+        run: |
+          cargo test --locked -p horizon-core no_ai::tests
+          cargo test --locked -p horizon-client-render extras::tests::no_ai_fails_closed_until_the_player_explicitly_opts_in
+
       - name: Test local repro privacy scrubbing
         run: cargo test --locked -p horizon-client --bin horizon-client game::scrub::tests
 
@@ -162,34 +146,3 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  publish-prerelease:
-    needs: check
-    if: ${{ needs.check.result == 'success' && github.event_name == 'workflow_dispatch' && inputs.publish_prerelease == true && github.ref == 'refs/heads/fix/launcher-responsive-hud-pavohorizon' }}
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-      actions: read
-    steps:
-      - name: Download the verified Windows client
-        uses: actions/download-artifact@v4
-        with:
-          name: PavoHorizon-client-windows-x64
-          path: dist
-
-      - name: Verify downloaded client package
-        shell: bash
-        run: test -s dist/PavoHorizon-client-windows-x64.zip
-
-      - name: Publish launcher-installable prerelease
-        env:
-          GH_TOKEN: ${{ secrets.PAVOHORIZON_RELEASE_TOKEN || github.token }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          tag="client-build-${GITHUB_RUN_ID}"
-          gh release create "$tag" "dist/PavoHorizon-client-windows-x64.zip" \
-            --repo "$GITHUB_REPOSITORY" \
-            --target "$GITHUB_SHA" \
-            --title "PavoHorizon Windows x64 $tag" \
-            --notes "Pre-release verificada del cliente Windows x64 de PavoHorizon. Incluye únicamente el ejecutable del cliente; requiere los archivos del juego ya instalados." \
-            --prerelease
