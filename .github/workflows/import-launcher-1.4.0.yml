@@ -1,17 +1,20 @@
 name: Import Horizon Offline Launcher 1.4.0
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - ".github/workflows/import-launcher-1.4.0.yml"
   workflow_dispatch:
+    inputs:
+      confirm_replace_repository:
+        description: Confirm replacing the repository contents with the pinned upstream source
+        required: true
+        default: false
+        type: boolean
 
 permissions:
   contents: write
 
 jobs:
   import-release-source:
+    if: inputs.confirm_replace_repository == true
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
