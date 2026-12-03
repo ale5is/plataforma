@@ -122,7 +122,7 @@ MCP: none: the player's switch.
 
 ## `horizon-launcher links`
 
-Show the Discord, sponsor and website links.
+Show the community and website links.
 
     horizon-launcher links
 
