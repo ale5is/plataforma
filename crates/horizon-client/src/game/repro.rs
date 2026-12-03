@@ -20,7 +20,6 @@ use super::input_trace::{InputOrigin, TraceEvent, TraceKind};
 use super::{Game, Screen};
 use horizon_client::{Result, gamepad::Button, keybinds, text::Text, title::world_management};
 use horizon_core::geometry::Vec3;
-use horizon_telemetry::scrub::Scrubber;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
@@ -1649,6 +1648,33 @@ fn bundle_status(status: &Value) -> Value {
         }
     }
     status
+}
+
+/// Local privacy scrubber for repro bundles. The telemetry crate was removed; these
+/// exact-value redactions remain so exported recordings still hide user paths, worlds,
+/// servers and player names.
+#[derive(Default)]
+struct Scrubber {
+    terms: Vec<String>,
+}
+impl Scrubber {
+    fn new() -> Self {
+        Self::default()
+    }
+
+    fn term(mut self, term: String) -> Self {
+        if !term.is_empty() && !self.terms.contains(&term) {
+            self.terms.push(term);
+            self.terms.sort_by_key(|value| std::cmp::Reverse(value.len()));
+        }
+        self
+    }
+
+    fn scrub(&self, input: &str) -> String {
+        self.terms.iter().fold(input.to_owned(), |text, term| {
+            text.replace(term, "[redacted]")
+        })
+    }
 }
 
 /// The places and names the bundle's text must not say: the user folder, the
