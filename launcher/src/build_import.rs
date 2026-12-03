@@ -273,28 +273,28 @@ fn official(version: &str) -> bool {
     backend::is_game_tag(version) || crate::nightly::date_of(version).is_some()
 }
 
-/// The installed version an import takes its game files from: `requested` (`--version`), else
-/// `selected` when Horizon published it, else the newest installed release or Nightly.
+/// The installed version an import takes its game files from. An imported version may be
+/// used as a base too, which lets a user import another client on top of an externally imported
+/// Nightly without making Nightly part of the official install catalog.
 fn base_for(
     installed: &[String],
     requested: Option<&str>,
     selected: Option<&str>,
 ) -> Result<String, String> {
-    let usable = |v: &str| official(v) && installed.iter().any(|t| t == v);
+    let usable = |v: &str| {
+        (official(v) || is_imported(v)) && installed.iter().any(|tag| tag == v)
+    };
     match requested {
-        Some(b) if usable(b) => Ok(b.to_owned()),
-        Some(b) => Err(format!("{b} is not an installed release or Nightly.")),
-        None => {
-            selected
-                .filter(|s| usable(s))
-                .map(str::to_owned)
-                .or_else(|| native_mods::newest_installed(installed).cloned())
-                .ok_or_else(|| {
-                    tr("Install a release or Nightly first: an imported build plays with its game \
-                    files.")
-                .to_string()
-                })
-        }
+        Some(base) if usable(base) => Ok(base.to_owned()),
+        Some(base) => Err(format!("{base} is not an installed release or imported build.")),
+        None => selected
+            .filter(|version| usable(version))
+            .map(str::to_owned)
+            .or_else(|| native_mods::newest_installed(installed).cloned())
+            .ok_or_else(|| {
+                tr("Install or import a compatible game build first: an imported client needs its game files.")
+                    .to_string()
+            }),
     }
 }
 
