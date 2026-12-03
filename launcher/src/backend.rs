@@ -41,7 +41,6 @@ const fn version_or(injected: Option<&'static str>) -> &'static str {
 pub struct Release {
     pub tag: String,
     pub name: String,
-    pub body: String,
     pub date: String,
     /// When it was published, `HH:MM` UTC (empty if GitHub didn't say).
     pub time: String,
@@ -721,7 +720,6 @@ pub(crate) fn parse_releases(
         out.push(Release {
             tag: tag.into(),
             name: r["name"].as_str().unwrap_or_default().into(),
-            body: r["body"].as_str().unwrap_or_default().replace("\r\n", "\n"),
             date: r["published_at"]
                 .as_str()
                 .unwrap_or_default()
@@ -3185,21 +3183,6 @@ pub fn server(tag: &str, folder: &Path, accept_eula: bool) -> Result<Command, St
     Ok(server_command(tag, folder))
 }
 
-/// One release's notes: the tag given, or the newest.
-pub fn release_notes(tag: Option<&str>) -> Result<Release, String> {
-    let releases = releases()?;
-    match tag {
-        Some(tag) => releases
-            .into_iter()
-            .find(|r| r.tag == tag)
-            .ok_or_else(|| format!("No Horizon release is tagged {tag}.")),
-        None => releases
-            .into_iter()
-            .next()
-            .ok_or_else(|| "No release is published yet.".into()),
-    }
-}
-
 /// A process whose output is kept: the last `LOG_KEEP` lines, and its result once it ends.
 pub struct Logged {
     pub running: Running,
@@ -4124,73 +4107,6 @@ pub fn restart() -> String {
     )
 }
 
-/// Plain text from markdown, for terminals: headings on their own lines, bullets as "- ",
-/// links followed by their address.
-pub fn markdown_to_text(md: &str) -> String {
-    use pulldown_cmark::{Event, Parser, Tag, TagEnd};
-    let mut out = String::new();
-    let mut links = Vec::new();
-    let mut lists: Vec<Option<u64>> = Vec::new();
-    for event in Parser::new(md) {
-        match event {
-            Event::Start(Tag::Item) => {
-                let depth = lists.len().saturating_sub(1);
-                out.push_str(&"  ".repeat(depth));
-                match lists.last_mut() {
-                    Some(Some(n)) => {
-                        out.push_str(&format!("{n}. "));
-                        *n += 1;
-                    }
-                    _ => out.push_str("- "),
-                }
-            }
-            Event::Start(Tag::List(start)) => {
-                if !out.ends_with('\n') && !out.is_empty() {
-                    out.push('\n');
-                }
-                lists.push(start)
-            }
-            Event::End(TagEnd::List(_)) => {
-                lists.pop();
-                if lists.is_empty() {
-                    out.push('\n');
-                }
-            }
-            Event::Start(Tag::Link { dest_url, .. }) => links.push(dest_url.to_string()),
-            Event::End(TagEnd::Link) => {
-                if let Some(url) = links.pop() {
-                    out.push_str(&format!(" ({url})"));
-                }
-            }
-            Event::End(TagEnd::Heading(_)) => out.push_str("\n\n"),
-            Event::End(TagEnd::Paragraph) => {
-                out.push_str(if lists.is_empty() { "\n\n" } else { "\n" })
-            }
-            Event::End(TagEnd::Item) if !out.ends_with('\n') => out.push('\n'),
-            Event::End(TagEnd::CodeBlock) => out.push('\n'),
-            Event::Text(t) | Event::Code(t) => out.push_str(&t),
-            Event::SoftBreak | Event::HardBreak => out.push('\n'),
-            Event::Rule => out.push_str("---\n\n"),
-            _ => {}
-        }
-    }
-    out.trim_end().to_string() + "\n"
-}
-
-/// The first sentence-like line of a release's notes, for a one-line summary.
-pub fn notes_summary(body: &str) -> Option<String> {
-    let text = markdown_to_text(body);
-    let line = text
-        .lines()
-        .map(str::trim)
-        .find(|l| l.len() > 24 && !l.starts_with("---"))?;
-    let line = line.trim_start_matches("- ");
-    Some(match line.char_indices().nth(140) {
-        Some((i, _)) => format!("{}…", line[..i].trim_end()),
-        None => line.to_string(),
-    })
-}
-
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Job {
     Prepare,
@@ -4639,7 +4555,6 @@ mod tests {
         let release = |tag: &str, prerelease: bool| Release {
             tag: tag.into(),
             name: tag.into(),
-            body: String::new(),
             date: String::new(),
             time: String::new(),
             asset: Some((format!("https://example.test/{tag}.zip"), 1)),
@@ -6918,17 +6833,6 @@ mod tests {
         assert_eq!(tail_of(&log, 100).unwrap(), "a\nb\nc\n");
         assert!(tail_of(&dir.join("missing.log"), 5).is_err());
         let _ = fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn plain_notes() {
-        let text = markdown_to_text(
-            "# Title\n\nSome *words* and [a link](https://x.y).\n\n- one\n- two\n",
-        );
-        assert_eq!(
-            text,
-            "Title\n\nSome words and a link (https://x.y).\n\n- one\n- two\n"
-        );
     }
 
     #[test]
