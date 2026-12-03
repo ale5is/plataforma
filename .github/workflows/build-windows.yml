@@ -52,7 +52,7 @@ jobs:
           fi
 
           files="$(git diff --name-only "$base" "$HEAD_SHA")"
-          if printf '%s\n' "$files" | grep -Eq '^(launcher/|packaging/windows/|packaging/icons/horizon\.ico$|tools/ci/sign_release\.sh$|Cargo\.toml$|crates/(horizon-(core|bench|system-info|theme|cosmetics|mcp|prepare|friends|port-pack|mods|release-sign|protocol|world|mod-api-gen|items|assets|threads|anticheat|chat-filter|server-files|optifine|shader-api))/)' ; then
+          if printf '%s\n' "$files" | grep -Eq '^(\.github/workflows/build-windows\.yml$|launcher/|packaging/windows/|packaging/icons/horizon\.ico$|tools/ci/sign_release\.sh$|Cargo\.toml$|crates/(horizon-(core|bench|system-info|theme|cosmetics|mcp|prepare|friends|port-pack|mods|release-sign|protocol|world|mod-api-gen|items|assets|threads|anticheat|chat-filter|server-files|optifine|shader-api))/)' ; then
             echo "launcher=true" >> "$GITHUB_OUTPUT"
           else
             echo "launcher=false" >> "$GITHUB_OUTPUT"
@@ -197,6 +197,8 @@ jobs:
       contents: write
       actions: read
     steps:
+      - uses: actions/checkout@v4
+
       - name: Download installer
         uses: actions/download-artifact@v4
         with:
