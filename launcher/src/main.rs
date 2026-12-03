@@ -1090,6 +1090,17 @@ impl Launcher {
             match msg {
                 Msg::PavoRelease(result) => {
                     self.pavo_release = result.map_or_else(Load::Failed, Load::Ready);
+                    // A clean launcher gets the official PavoHorizon client automatically.
+                    // External builds are not used as a base or prerequisite.
+                    if matches!(self.pavo_release, Load::Ready(_))
+                        && !self.installed.iter().any(|tag| build_import::is_pavo(tag))
+                        && !self.importing_build
+                        && self.installing.is_none()
+                        && !self.preparing
+                        && self.removing.is_empty()
+                    {
+                        self.install_pavo_build(cx);
+                    }
                 }
                 Msg::Releases(r) => {
                     if let (Ok(_), Some(checked)) = (&r, self.checked) {
@@ -1337,7 +1348,13 @@ impl Launcher {
                             // Import/install routines persist the selected version. A self-contained
                             // PavoHorizon package has no Nightly base to retain or prune; externally
                             // imported Nightlies remain untouched in the user's Imported section.
-                            self.settings.selected = Some(tag);
+                            self.settings.selected = Some(tag.clone());
+                            // Installing the official client is only the first stage: prepare its
+                            // Minecraft resources automatically from Mojang so first launch needs
+                            // no manual version picker or Nightly installation.
+                            if build_import::is_pavo(&tag) {
+                                self.prepare(backend::MinecraftFrom::Mojang);
+                            }
                         }
                         Err(e) => self.import_error = Some(e),
                     }
@@ -3524,12 +3541,16 @@ impl Launcher {
             .cloned()
             .or_else(|| java.is_some().then(String::new))
         else {
-            // No hero without a version: the page starts below the top bar like the others.
+            // With no selected game, the Home page owns first-run setup: check, install
+            // and prepare the official PavoHorizon package instead of sending the player to an
+            // empty version picker or asking them to install an upstream Nightly.
             let memory = self.memory_row(cx);
-            // The first version, downloading since an instance was made to play it.
-            let waiting = match &self.installing {
-                Some((_, p)) => format!("{} {:.0}%", tr("Installing"), p * 100.),
-                None => tr("No version installed yet.").to_string(),
+            let waiting = if self.preparing {
+                "Preparing Minecraft resources…"
+            } else if self.importing_build {
+                "Installing the official PavoHorizon client…"
+            } else {
+                "Checking and setting up PavoHorizon…"
             };
             return div()
                 .flex()
@@ -3538,17 +3559,10 @@ impl Launcher {
                 .pt(px(28.))
                 .child(page_header(
                     "Play",
-                    "Start the game, or run a server for others to join.",
+                    "PavoHorizon installs and prepares its own game client automatically.",
                     &t,
                 ))
-                .child(centered(&waiting, &t).child(
-                    button("go-versions", "Choose a version", Kind::Secondary, &t).on_click(
-                        cx.listener(|this, _: &ClickEvent, _, cx| {
-                            this.go(Page::Versions);
-                            cx.notify();
-                        }),
-                    ),
-                ))
+                .child(centered(waiting, &t).child(self.pavo_build_panel(cx)))
                 .children(memory);
         };
         let prepared = backend::is_prepared(&tag);
