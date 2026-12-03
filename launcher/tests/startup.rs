@@ -11,16 +11,10 @@ use std::{
 
 fn fixture() -> PathBuf {
     let root = std::env::temp_dir().join(format!("horizon-startup-{}", std::process::id()));
-    for folder in ["game/telemetry", "launcher", "data", "config", "probes"] {
+    for folder in ["launcher", "data", "config", "probes"] {
         fs::create_dir_all(root.join(folder)).unwrap();
     }
     fs::write(root.join("launcher/settings.json"), r#"{"skip_opening":true,"install_new_versions":false,"desktop_entry":false,"ping_notice_seen":true}"#).unwrap();
-    let consent = serde_json::json!({"version":horizon_telemetry::CONSENT_VERSION,"choices":{}});
-    fs::write(
-        root.join("game/telemetry/consent.json"),
-        consent.to_string(),
-    )
-    .unwrap();
     fs::copy(support::console_probe(), root.join("probes/powershell.exe")).unwrap();
     root
 }
@@ -37,7 +31,6 @@ fn launch(root: &Path) -> Child {
         .env("XDG_CONFIG_HOME", root.join("config"))
         .env("HORIZON_LAUNCHER_NO_SELF_UPDATE", "1")
         .env("HORIZON_NO_AUDIO", "1")
-        .env("HORIZON_TELEMETRY_URL", "off")
         .env("HORIZON_STARTUP_PROBE_LOG", root.join("probes.log"))
         .env("HORIZON_LAUNCHER_BENCH", root.join("timing.json"))
         .stdout(Stdio::piped())

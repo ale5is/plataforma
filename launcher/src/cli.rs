@@ -1645,12 +1645,12 @@ fn execute(command: Cmd, as_json: bool) -> Result<(), String> {
                     if no_skin && file.is_some() { return Err("Use either --no-skin or a skin file, not both.".into()); }
                     if no_cape && cape.is_some() { return Err("Use either --no-cape or a cape file, not both.".into()); }
                     let key = name.to_ascii_lowercase();
-                    let (skin_path, cape_path) = crate::skins::files(&crate::skins::dir(), &name);
+                    let (skin_path, cape_path) = horizon_launcher::skins::files(&horizon_launcher::skins::dir(), &name);
                     let mut look = accounts.looks.get(&key).cloned().unwrap_or_default();
                     if let Some(model) = model.as_deref() {
                         look.model = match model {
-                            "classic" => crate::skins::Model::Classic,
-                            "slim" => crate::skins::Model::Slim,
+                            "classic" => horizon_launcher::skins::Model::Classic,
+                            "slim" => horizon_launcher::skins::Model::Slim,
                             _ => return Err("Skin model must be classic or slim.".into()),
                         };
                     }
@@ -1664,16 +1664,16 @@ fn execute(command: Cmd, as_json: bool) -> Result<(), String> {
                     if no_skin { remove_file(&skin_path)?; look.skin = false; }
                     if let Some(file) = file {
                         let bytes = std::fs::read(&file).map_err(|e| e.to_string())?;
-                        crate::skins::read_skin(&bytes)?;
-                        std::fs::create_dir_all(crate::skins::dir()).map_err(|e| e.to_string())?;
+                        horizon_launcher::skins::read_skin(&bytes)?;
+                        std::fs::create_dir_all(horizon_launcher::skins::dir()).map_err(|e| e.to_string())?;
                         std::fs::copy(&file, &skin_path).map_err(|e| e.to_string())?;
                         look.skin = true;
                     }
                     if no_cape { remove_file(&cape_path)?; look.cape = false; }
                     if let Some(file) = cape {
                         let bytes = std::fs::read(&file).map_err(|e| e.to_string())?;
-                        crate::skins::read_cape(&bytes)?;
-                        std::fs::create_dir_all(crate::skins::dir()).map_err(|e| e.to_string())?;
+                        horizon_launcher::skins::read_cape(&bytes)?;
+                        std::fs::create_dir_all(horizon_launcher::skins::dir()).map_err(|e| e.to_string())?;
                         std::fs::copy(&file, &cape_path).map_err(|e| e.to_string())?;
                         look.cape = true;
                     }
