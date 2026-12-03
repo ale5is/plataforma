@@ -1177,5 +1177,11 @@
   "Minecraft jar": "Minecraft の jar",
   "This build of the launcher has no Microsoft sign-in (HORIZON_MSA_CLIENT_ID).": "このランチャーのビルドには Microsoft サインインがありません(HORIZON_MSA_CLIENT_ID)。",
   "Offline launcher {version}": "オフラインランチャー {version}",
-  "Launcher {version}": "ランチャー {version}"
+  "Launcher {version}": "ランチャー {version}",
+  "Checking and setting up PavoHorizon…": "PavoHorizonを確認してセットアップしています…",
+  "Install and update official PavoHorizon packages. Imported builds remain separate.": "PavoHorizon公式パッケージをインストール・更新します。インポートしたビルドは別々に管理されます。",
+  "Install or import a compatible game build first: an imported client needs its game files.": "先に互換性のあるゲームビルドをインストールまたはインポートしてください。インポートしたクライアントにはゲームファイルが必要です。",
+  "Installing the official PavoHorizon client…": "PavoHorizon公式クライアントをインストールしています…",
+  "Manually imported builds and external game versions appear here. Select one to use it, or remove it here.": "手動でインポートしたビルドと外部ゲームバージョンがここに表示されます。使用するものを選択するか、ここから削除してください。",
+  "Preparing Minecraft resources…": "Minecraftのリソースを準備しています…"
 }
