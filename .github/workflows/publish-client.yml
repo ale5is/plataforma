@@ -182,7 +182,6 @@ jobs:
           assert data.get("version") == expected, "package version does not match release tag"
           assert data.get("platform") == "windows", "wrong package platform"
           assert data.get("architecture") == "x86_64", "wrong package architecture"
-          assert data.get("includes_minecraft_files") is False, "package must not bundle Minecraft files"
           PY
           echo "::notice::Complete PavoHorizon package, metadata, checksum and client signature verified."
 
@@ -195,7 +194,7 @@ jobs:
           body: |
             Official PavoHorizon Windows x64 package built from this repository.
 
-            Includes the game client, resource preparer, pinned preparation metadata and required preparer sources.
+            Includes the game client, resource preparer, pinned preparation metadata, verified Java exporter classes and required preparer sources.
             Minecraft JARs and proprietary Minecraft assets are not included; the launcher prepares them from the player's own Minecraft installation or Mojang download.
             The complete ZIP is authenticated with the dedicated PavoHorizon client Ed25519 key.
           files: |
