@@ -85,7 +85,7 @@ The launcher can fetch the version JSON, client JAR, libraries and assets direct
 
 **Where are my worlds?** Where the official Horizon launcher keeps them: both use the same data folder, so worlds, instances and settings are shared.
 
-**How do I update?** The launcher checks for newer PavoHorizon 1.0 client builds in its own catalog and checks each downloaded client archive against GitHub's SHA-256 release digest. Its own executable updates are offered only when the PavoHorizon Ed25519 signature and checksum manifest verify. External distributions, including Nightly, stay in Imported and are not installed as default updates. Worlds and settings stay.
+**How do I update?** The launcher checks for stable PavoHorizon `client@X.Y.Z` releases, verifies the SHA-256 manifest and dedicated Ed25519 signature, then installs the complete package into a separate version folder. External distributions, including Nightly, stay in Imported and are never used as an automatic base or update. Worlds and settings stay.
 
 ## Building from source
 
@@ -110,7 +110,7 @@ Linux and macOS can be compiled from source with `cargo build --release` after i
 | Windows installer | no, a zip | yes, Setup.exe |
 | Your own jar file | no, launcher folders only | yes, "Choose jar…" |
 | Launcher updates | automatic, from Horizon | only signed PavoHorizon releases |
-| The game | Horizon releases | PavoHorizon 1.0 client; signed Horizon game base; external builds imported separately |
+| The game | Horizon releases | Complete, signed PavoHorizon package; Minecraft resources prepared from the player's own installation; external builds imported separately |
 
 The launcher's changes: `launcher/src/account.rs` (optional sign-in), `launcher/src/sources.rs` (`from_jar`), `launcher/src/main.rs` (the UI), `launcher/src/backend.rs` (PavoHorizon-only default catalog and signed-only launcher updates). In the game: `crates/horizon-protocol/src/frame.rs` (compressed packets as vanilla reads them), `crates/horizon-client/src/skins.rs` (the offline skin). The installer: `packaging/windows/setup.iss`.
 
@@ -139,7 +139,7 @@ The game and nearly all of the code are [Horizon](https://github.com/horizon-rus
 - **Аккаунт не нужен.** «Играть» запускает игру офлайн под вашим ником, и без аккаунта работает всё: моды, ресурс-паки, шейдеры, сборки, серверы, друзья. Входа через Microsoft в этих сборках нет вообще.
 - **Свой скин и плащ.** PNG скина (обычные или тонкие руки) и PNG плаща выбираются в «Настройки → Аккаунт»: они видны на вас в одиночной игре и на серверах, которые не дают свой скин.
 - **Можно выбрать свой jar.** Кнопка «Выбрать jar…» берёт файл `26.3.jar` откуда угодно: из TLauncher, папки «Загрузки» или с флешки. Без выбора лаунчер сам ищет его в папках официального лаунчера, TLauncher, Prism, MultiMC, Modrinth, AstralRinth, ATLauncher, GDLauncher и Dawn.
-- **PavoHorizon сохраняет своё имя и изменения.** Лаунчер не заменяет себя бинарником из upstream. Обновления самого лаунчера принимаются только из релизов PavoHorizon с проверенной подписью Ed25519. В обычном каталоге игры доступны только версии PavoHorizon 1.0; внешние сборки находятся отдельно в «Импортированных».
+- **PavoHorizon сохраняет своё имя и изменения.** Лаунчер устанавливает только стабильные релизы PavoHorizon с проверенной подписью Ed25519. Полный пакет Windows x64 содержит клиент, подготовщик ресурсов, метаданные и исходники подготовщика; файлы Minecraft в него не входят. Внешние сборки, включая Nightly, остаются отдельно в «Импортированных».
 - **Клиент PavoHorizon.** Windows-клиент собирается из этого форка с исправлениями и проверками безопасности PavoHorizon; Nightly можно добавить только вручную в «Импортированные».
 - **Установщик для Windows** с ярлыком в меню «Пуск» и необязательным ярлыком на рабочем столе.
 
@@ -190,7 +190,7 @@ The game and nearly all of the code are [Horizon](https://github.com/horizon-rus
 
 **Где мои миры?** Там же, где у официального лаунчера Horizon: обе программы используют одну папку данных, так что миры, сборки и настройки общие.
 
-**Как обновиться?** Лаунчер проверяет новые версии PavoHorizon 1.0 в собственном каталоге. Обновление самого лаунчера предлагается только при успешной проверке подписи Ed25519 и контрольной суммы релиза PavoHorizon. Внешние сборки, включая Nightly, остаются в «Импортированных» и не подменяют установку по умолчанию. Миры и настройки сохраняются.
+**Как обновиться?** Лаунчер проверяет стабильные релизы PavoHorizon `client@X.Y.Z`, проверяет SHA-256 и отдельную подпись Ed25519, затем устанавливает полный пакет в отдельную папку версии. Внешние сборки, включая Nightly, остаются в «Импортированных» и не используются как автоматическая база или обновление. Миры и настройки сохраняются.
 
 ### Сборка из исходников
 
