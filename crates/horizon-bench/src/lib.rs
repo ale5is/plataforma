@@ -1,7 +1,7 @@
 //! The benchmark report format, version 1 (docs/benchmark-report.md).
 //!
 //! One JSON file per run, the same for the game, the launcher and `tools/perf_bench.py`: the local log
-//! a player can attach, and, with consent, what the telemetry upload sends ([`Report::for_upload`]).
+//! a player can attach. It is never uploaded by the game or launcher.
 //! It holds summaries and fixed-edge histogram counts, never raw frame streams.
 
 use std::collections::BTreeMap;
