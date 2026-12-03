@@ -16,8 +16,7 @@ pub const REPO: &str = "ale5is/plataforma";
 pub const PAVO_GAME_REPO: &str = "ale5is/plataforma";
 /// Horizon's own repository: native mods' sources and commits this fork doesn't have come from it.
 pub const UPSTREAM_REPO: &str = "horizon-rust/horizon";
-pub const README_URL: &str =
-    "https://github.com/ale5is/plataforma";
+pub const README_URL: &str = "https://github.com/ale5is/plataforma";
 /// The players' page on connecting an AI agent (the website's docs/agents.md).
 pub const AGENT_DOCS_URL: &str = "https://playhorizon.dev/docs/agents";
 /// This launcher's version: the release workflow sets `HORIZON_LAUNCHER_VERSION` from the
@@ -796,9 +795,7 @@ fn game_releases_with(
                 .as_array()
                 .into_iter()
                 .flatten()
-                .any(|asset| {
-                    asset["name"].as_str() == Some(horizon_release_sign::SIGNATURE_V2)
-                })
+                .any(|asset| asset["name"].as_str() == Some(horizon_release_sign::SIGNATURE_V2))
         })
         .filter_map(|release| release["tag_name"].as_str())
         .collect();
@@ -806,8 +803,8 @@ fn game_releases_with(
         if horizon_release_sign::is_nightly(&release.tag) {
             let version = crate::nightly::version_of(release);
             let tag = std::mem::replace(&mut release.tag, version);
-            release.prerelease = tag != horizon_release_sign::NIGHTLY
-                || unsigned.contains(&tag.as_str());
+            release.prerelease =
+                tag != horizon_release_sign::NIGHTLY || unsigned.contains(&tag.as_str());
             release.nightly = Some(tag);
         }
     }
@@ -1246,9 +1243,7 @@ fn unpack(archive: &Path, url: &str, to: &Path) -> Result<(), String> {
 
 /// Whether an asset belongs to any release download from the upstream launcher repository.
 pub(crate) fn is_upstream_release_url(url: &str) -> bool {
-    url.starts_with(
-        "https://github.com/gerdaroot/Horizon-Offline-Launcher/releases/download/",
-    )
+    url.starts_with("https://github.com/gerdaroot/Horizon-Offline-Launcher/releases/download/")
 }
 
 /// Whether an asset is hosted by PavoHorizon's own signed game-release mirror.
@@ -1344,7 +1339,7 @@ fn install_with_source(
             } else {
                 signed_digest(tag, asset)?
             }
-        },
+        }
         None => return Err(format!("{tag} is not a Horizon release.")),
     };
     install_as(
@@ -2485,7 +2480,8 @@ pub fn preparer(
                     sources::Resolved::Folder(dir) => dir,
                     sources::Resolved::NotFound(checked) => {
                         let not_found = sources::not_found(&version, &checked, minecraft);
-                        download_from_mojang(&pins, &own, &fetch, log).map_err(|e| not_found + &e)?;
+                        download_from_mojang(&pins, &own, &fetch, log)
+                            .map_err(|e| not_found + &e)?;
                         own
                     }
                 }
@@ -3439,10 +3435,7 @@ pub fn install_tag(tag: &str, as_update: bool, progress: impl Fn(f32)) -> Result
         releases
             .iter()
             .find(|r| {
-                r.asset.is_some()
-                    && !r.prerelease
-                    && r.nightly.is_none()
-                    && is_game_tag(&r.tag)
+                r.asset.is_some() && !r.prerelease && r.nightly.is_none() && is_game_tag(&r.tag)
             })
             .ok_or("No published stable game release has a build for this platform yet.")?
     } else {
@@ -4794,13 +4787,15 @@ mod tests {
     /// The downloader still validates files against Mojang's published metadata.
     #[test]
     fn mojang_download_does_not_require_sign_in() {
-        let dir = std::env::temp_dir().join(format!("horizon-mojang-public-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("horizon-mojang-public-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         let pins = sources::Pins::read(&serde_json::json!({ "minecraft": {
             "version": "26.3",
             "client_sha1": "00",
             "manifest_sha1": "00",
-        }})).unwrap();
+        }}))
+        .unwrap();
         let asked = std::sync::Mutex::new(Vec::<String>::new());
         let fetch = |url: &str| -> Result<Vec<u8>, String> {
             asked.lock().unwrap().push(url.to_string());
@@ -4898,10 +4893,7 @@ mod tests {
         );
         assert_eq!(
             platform_assets("windows", "x86_64"),
-            Some((
-                "horizon-windows-x64.zip",
-                "PavoHorizon-windows-x64.zip"
-            ))
+            Some(("horizon-windows-x64.zip", "PavoHorizon-windows-x64.zip"))
         );
         assert_eq!(
             platform_assets("windows", "aarch64"),
@@ -5215,9 +5207,7 @@ mod tests {
             nightly: None,
         };
         let releases = [release("launcher@0.30.0")];
-        assert!(
-            launcher_update_if_signed(&releases, "launcher@0.29.0", |_, _| false).is_none()
-        );
+        assert!(launcher_update_if_signed(&releases, "launcher@0.29.0", |_, _| false).is_none());
         let verified = launcher_update_if_signed(&releases, "launcher@0.29.0", |tag, asset| {
             assert_eq!(tag, "launcher@0.30.0");
             assert_eq!(asset, "PavoHorizon-windows-x64.zip");
@@ -5737,9 +5727,7 @@ mod tests {
         let temp = Path::new("/tmp/t");
         let inside = |dir: &str| in_temp_folder(Path::new(dir), temp);
         assert!(inside("/tmp/t"));
-        assert!(inside(
-            "/tmp/t/Temp12_PavoHorizon-windows-x64.zip/inner"
-        ));
+        assert!(inside("/tmp/t/Temp12_PavoHorizon-windows-x64.zip/inner"));
         assert!(inside("/tmp/t/7zO8A1B2C3D"));
         assert!(!inside("/tmp/tools"));
         assert!(!inside("/home/me/Temp1_horizon.zip"));

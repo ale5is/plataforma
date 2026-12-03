@@ -591,10 +591,7 @@ mod tests {
         );
         // The uninstaller finds its shortcuts by the program's path inside them.
         assert!(points_to(&link, &exe));
-        assert!(!points_to(
-            &link,
-            Path::new(r"C:\Other\PavoHorizon.exe")
-        ));
+        assert!(!points_to(&link, Path::new(r"C:\Other\PavoHorizon.exe")));
         let _ = fs::remove_dir_all(&dir);
     }
 }

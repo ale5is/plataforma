@@ -1335,7 +1335,8 @@ impl Launcher {
                         } else {
                             self.pavo_fail(
                                 Some(path),
-                                install_failure.unwrap_or_else(|| "The base game installation failed.".into()),
+                                install_failure
+                                    .unwrap_or_else(|| "The base game installation failed.".into()),
                             );
                         }
                     }
@@ -1378,9 +1379,8 @@ impl Launcher {
                                     .into_iter()
                                     .filter_map(|instance| instance.version)
                                     .collect();
-                                let obsolete: Vec<String> = protected_bases.map_or_else(
-                                    Vec::new,
-                                    |bases| {
+                                let obsolete: Vec<String> =
+                                    protected_bases.map_or_else(Vec::new, |bases| {
                                         installed
                                             .into_iter()
                                             .filter(|version| {
@@ -1392,8 +1392,7 @@ impl Launcher {
                                                         .is_some()
                                             })
                                             .collect()
-                                    },
-                                );
+                                    });
                                 let tx = self.tx.clone();
                                 std::thread::spawn(move || {
                                     let mut removed = Vec::new();
@@ -1411,7 +1410,7 @@ impl Launcher {
                                     let _ = tx.send(Msg::Pruned(removed));
                                 });
                             }
-                        },
+                        }
                         Err(e) => self.import_error = Some(e),
                     }
                 }
@@ -1421,7 +1420,7 @@ impl Launcher {
                 Msg::PavoDownloaded(result) => self.pavo_downloaded(result, cx),
                 Msg::ElySkinDownloaded(name, result) => {
                     self.ely_skin_downloaded(&name, result);
-                },
+                }
                 Msg::Pruned(gone) => {
                     if !gone.is_empty() {
                         self.installed = backend::installed();
@@ -1915,10 +1914,9 @@ impl Launcher {
                     self.pavo_after_prepare = Some((path, base.clone()));
                     self.settings.selected = Some(base);
                     if !self.save_settings() {
-                        let error = self
-                            .settings_save_error
-                            .clone()
-                            .unwrap_or_else(|| "Could not select the installed base version.".into());
+                        let error = self.settings_save_error.clone().unwrap_or_else(|| {
+                            "Could not select the installed base version.".into()
+                        });
                         if let Some((path, _)) = self.pavo_after_prepare.take() {
                             self.pavo_fail(Some(path), error);
                         }
@@ -1968,10 +1966,14 @@ impl Launcher {
         let installed_pavo = self.installed.iter().any(|tag| build_import::is_pavo(tag));
         let installed_stable_base = self.installed.iter().any(|tag| backend::is_game_tag(tag));
         let update_available = match &self.pavo_release {
-            Load::Ready(release) => installed_pavo && !self.installed.iter().any(|tag| {
-                build_import::is_pavo(tag)
-                    && build_import::pavo_release_tag(tag).as_deref() == Some(release.tag.as_str())
-            }),
+            Load::Ready(release) => {
+                installed_pavo
+                    && !self.installed.iter().any(|tag| {
+                        build_import::is_pavo(tag)
+                            && build_import::pavo_release_tag(tag).as_deref()
+                                == Some(release.tag.as_str())
+                    })
+            }
             _ => false,
         };
         let details = match &self.pavo_release {
@@ -1981,13 +1983,17 @@ impl Launcher {
             Load::Failed(error) => text(theme::MICRO)
                 .text_color(t.danger)
                 .child(format!("Could not check PavoHorizon: {error}")),
-            Load::Ready(release) => text(theme::MICRO).text_color(t.muted).child(if update_available {
-                format!("Update available · {} · {}", release.tag, release.date)
-            } else if installed_pavo {
-                format!("PavoHorizon 1.0 installed · {}", release.tag)
-            } else {
-                format!("PavoHorizon 1.0 · {} · {}", release.tag, release.date)
-            }),
+            Load::Ready(release) => {
+                text(theme::MICRO)
+                    .text_color(t.muted)
+                    .child(if update_available {
+                        format!("Update available · {} · {}", release.tag, release.date)
+                    } else if installed_pavo {
+                        format!("PavoHorizon 1.0 installed · {}", release.tag)
+                    } else {
+                        format!("PavoHorizon 1.0 · {} · {}", release.tag, release.date)
+                    })
+            }
         };
         let action: AnyElement = if self.importing_build {
             div()
@@ -1995,7 +2001,11 @@ impl Launcher {
                 .items_center()
                 .gap(px(10.))
                 .w(px(190.))
-                .child(progress_bar(self.pavo_download_progress.map(|progress| (progress, progress)), &t))
+                .child(progress_bar(
+                    self.pavo_download_progress
+                        .map(|progress| (progress, progress)),
+                    &t,
+                ))
                 .child(
                     text(theme::MICRO)
                         .text_color(t.muted)
@@ -2008,14 +2018,17 @@ impl Launcher {
                     .text_color(t.muted)
                     .child("Checking compatible game files…")
                     .into_any_element(),
-                Load::Ready(_) if matches!(&self.releases, Load::Failed(_)) => {
-                    button("retry-game-releases", tr("Retry game files"), Kind::Secondary, &t)
-                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                            this.fetch_releases();
-                            cx.notify();
-                        }))
-                        .into_any_element()
-                }
+                Load::Ready(_) if matches!(&self.releases, Load::Failed(_)) => button(
+                    "retry-game-releases",
+                    tr("Retry game files"),
+                    Kind::Secondary,
+                    &t,
+                )
+                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                    this.fetch_releases();
+                    cx.notify();
+                }))
+                .into_any_element(),
                 Load::Ready(_)
                     if matches!(
                         &self.releases,
@@ -2026,17 +2039,22 @@ impl Launcher {
                         .flex()
                         .items_center()
                         .gap(px(10.))
+                        .child(text(theme::MICRO).text_color(t.muted).child(tr(
+                            "No signed game base is published in PavoHorizon releases yet.",
+                        )))
                         .child(
-                            text(theme::MICRO)
-                                .text_color(t.muted)
-                                .child(tr("No signed game base is published in PavoHorizon releases yet.")),
-                        )
-                        .child(
-                            button("retry-game-releases", tr("Retry game files"), Kind::Secondary, &t)
-                                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                            button(
+                                "retry-game-releases",
+                                tr("Retry game files"),
+                                Kind::Secondary,
+                                &t,
+                            )
+                            .on_click(cx.listener(
+                                |this, _: &ClickEvent, _, cx| {
                                     this.fetch_releases();
                                     cx.notify();
-                                })),
+                                },
+                            )),
                         )
                         .into_any_element()
                 }
@@ -2090,7 +2108,11 @@ impl Launcher {
                     .flex_col()
                     .gap(px(5.))
                     .flex_1()
-                    .child(text(theme::HEADING).text_color(t.ink).child("PavoHorizon 1.0"))
+                    .child(
+                        text(theme::HEADING)
+                            .text_color(t.ink)
+                            .child("PavoHorizon 1.0"),
+                    )
                     .child(details)
                     .children(self.import_error.clone().map(|error| notice(error, &t))),
             )
@@ -3754,7 +3776,8 @@ impl Launcher {
         let left = self.download_left();
         let steps = self.preparing.then(|| self.steps(&version, left));
 
-        let no_install = self.settings.minecraft_dir.is_none() && self.settings.minecraft_jar.is_none();
+        let no_install =
+            self.settings.minecraft_dir.is_none() && self.settings.minecraft_jar.is_none();
         let resources_value = if self.preparing {
             tr("Preparing…").to_string()
         } else if !prepared {
@@ -3767,7 +3790,11 @@ impl Launcher {
         };
         let mut prepare = button(
             "prepare",
-            if prepared { "Prepare again" } else { "From my install" },
+            if prepared {
+                "Prepare again"
+            } else {
+                "From my install"
+            },
             if prepared && !silent {
                 Kind::Ghost
             } else {
@@ -5246,12 +5273,8 @@ impl Launcher {
                             .child("Add a compatible external game client to Imported."),
                     )
                     .child({
-                        let import = button(
-                            "import-game-build",
-                            "Import a game build…",
-                            Kind::Ghost,
-                            &t,
-                        );
+                        let import =
+                            button("import-game-build", "Import a game build…", Kind::Ghost, &t);
                         if self.can_import_build() {
                             import.on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                                 this.import_build(cx);
@@ -5261,25 +5284,15 @@ impl Launcher {
                         }
                     }),
             )
-            .child(
-                text(theme::UI)
-                    .text_color(t.muted)
-                    .when(used > 0, |d| {
-                        d.child(trf(
-                            "Installed versions use {size}.",
-                            &[("size", &megabytes(used))],
-                        ))
-                    }),
-            )
+            .child(text(theme::UI).text_color(t.muted).when(used > 0, |d| {
+                d.child(trf(
+                    "Installed versions use {size}.",
+                    &[("size", &megabytes(used))],
+                ))
+            }))
             .children(self.import_error.clone().map(|e| notice(e, &t)))
             // Keep the external game-base catalog visible but separate from PavoHorizon client builds.
-            .children(self.local_builds(
-                "PavoHorizon",
-                build_import::is_pavo,
-                None,
-                &on_disk,
-                cx,
-            ))
+            .children(self.local_builds("PavoHorizon", build_import::is_pavo, None, &on_disk, cx))
             .children(self.local_builds(
                 "Imported",
                 build_import::is_visible_imported_version,
@@ -5851,10 +5864,8 @@ fn main() {
                 .primary_display()
                 .map(|display| display.visible_bounds().size)
                 .unwrap_or(size(px(1212.), px(808.)));
-            let [width, height] = responsive_window_dimensions([
-                f32::from(visible.width),
-                f32::from(visible.height),
-            ]);
+            let [width, height] =
+                responsive_window_dimensions([f32::from(visible.width), f32::from(visible.height)]);
             let bounds = Bounds::centered(None, size(px(width), px(height)), cx);
             cx.open_window(
                 WindowOptions {
@@ -6139,10 +6150,15 @@ mod tests {
     #[test]
     fn launcher_window_fits_small_and_high_dpi_displays() {
         use super::responsive_window_dimensions;
-        assert_eq!(responsive_window_dimensions([1366.0, 728.0]), [1280.0, 680.0]);
+        assert_eq!(
+            responsive_window_dimensions([1366.0, 728.0]),
+            [1280.0, 680.0]
+        );
         assert_eq!(responsive_window_dimensions([910.0, 480.0]), [878.0, 432.0]);
         assert_eq!(responsive_window_dimensions([640.0, 400.0]), [608.0, 352.0]);
-        assert_eq!(responsive_window_dimensions([1920.0, 1080.0]), [1280.0, 720.0]);
+        assert_eq!(
+            responsive_window_dimensions([1920.0, 1080.0]),
+            [1280.0, 720.0]
+        );
     }
-
 }

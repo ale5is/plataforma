@@ -258,7 +258,6 @@ impl Launcher {
             .child(head)
             .child(body)
     }
-
 }
 
 /// A card's title: 16 px semibold.

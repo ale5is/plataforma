@@ -112,11 +112,7 @@ impl Launcher {
         });
     }
 
-    pub(super) fn ely_skin_downloaded(
-        &mut self,
-        name: &str,
-        result: Result<Vec<u8>, String>,
-    ) {
+    pub(super) fn ely_skin_downloaded(&mut self, name: &str, result: Result<Vec<u8>, String>) {
         let Some(current) = self.skin.as_ref().map(|p| p.name.clone()) else {
             return;
         };
@@ -135,10 +131,18 @@ impl Launcher {
         if let Some(panel) = &mut self.skin {
             panel.seen = None;
             panel.note = Some(
-                done.map(|()| trf("{name}'s skin was downloaded from Ely.by.", &[("name", name)]))
-                    .map_err(|error| {
-                        trf("Could not import skin from Ely.by: {error}", &[("error", &error)])
-                    }),
+                done.map(|()| {
+                    trf(
+                        "{name}'s skin was downloaded from Ely.by.",
+                        &[("name", name)],
+                    )
+                })
+                .map_err(|error| {
+                    trf(
+                        "Could not import skin from Ely.by: {error}",
+                        &[("error", &error)],
+                    )
+                }),
             );
         }
     }
@@ -275,16 +279,12 @@ impl Launcher {
         if look.skin {
             skin_buttons = skin_buttons.child(drop("skin-remove", tr("Default skin"), false, cx));
         }
-        let ely_button = button(
-            "skin-ely-by",
-            tr("Ely.by"),
-            Kind::Secondary,
-            &t,
-        )
-        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-            this.fetch_ely_skin();
-            cx.notify();
-        }));
+        let ely_button = button("skin-ely-by", tr("Ely.by"), Kind::Secondary, &t).on_click(
+            cx.listener(|this, _: &ClickEvent, _, cx| {
+                this.fetch_ely_skin();
+                cx.notify();
+            }),
+        );
         let ely_buttons = div().flex().flex_wrap().gap(px(6.)).child(ely_button);
         let mut cape_buttons = div().flex().flex_wrap().gap(px(6.)).child(pick(
             "cape-choose",

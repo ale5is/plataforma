@@ -55,9 +55,9 @@ pub fn latest_remote_release() -> Result<RemoteRelease, String> {
         .flatten()
         .find(|release| {
             !release["draft"].as_bool().unwrap_or(true)
-                && release["tag_name"]
-                    .as_str()
-                    .is_some_and(|tag| tag.starts_with("build-") || tag.starts_with("client-build-"))
+                && release["tag_name"].as_str().is_some_and(|tag| {
+                    tag.starts_with("build-") || tag.starts_with("client-build-")
+                })
         })
         .ok_or("No published PavoHorizon build was found.")?;
     let tag = release["tag_name"]
@@ -89,7 +89,9 @@ pub fn latest_remote_release() -> Result<RemoteRelease, String> {
             .take(10)
             .collect(),
         url: url.to_owned(),
-        size: asset["size"].as_u64().ok_or("The PavoHorizon asset has no size.")?,
+        size: asset["size"]
+            .as_u64()
+            .ok_or("The PavoHorizon asset has no size.")?,
         sha256: digest.to_owned(),
     })
 }
@@ -104,16 +106,26 @@ pub fn download_remote_release(
     let safe_tag: String = release
         .tag
         .chars()
-        .map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '_' })
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' {
+                c
+            } else {
+                '_'
+            }
+        })
         .collect();
     let path = std::env::temp_dir().join(format!(
         "pavohorizon-{safe_tag}-{}-{sequence}.zip",
         std::process::id()
     ));
     let _ = fs::remove_file(&path);
-    if let Err(error) =
-        backend::download(&release.url, release.size, &release.sha256, &path, &progress)
-    {
+    if let Err(error) = backend::download(
+        &release.url,
+        release.size,
+        &release.sha256,
+        &path,
+        &progress,
+    ) {
         let _ = fs::remove_file(&path);
         return Err(error);
     }
@@ -326,7 +338,11 @@ fn pavo_record(base: &str, sha256: &str, release_tag: &str) -> serde_json::Value
 /// record if the new metadata cannot be committed.
 fn write_pavo_record(dir: &Path, record: &serde_json::Value) -> Result<(), String> {
     static WRITES: AtomicUsize = AtomicUsize::new(0);
-    let suffix = format!("{}-{}", std::process::id(), WRITES.fetch_add(1, Ordering::Relaxed));
+    let suffix = format!(
+        "{}-{}",
+        std::process::id(),
+        WRITES.fetch_add(1, Ordering::Relaxed)
+    );
     let marker = dir.join(PAVO_RECORD);
     let staged = dir.join(format!(".pavohorizon-record-{suffix}.tmp"));
     let backup = dir.join(format!(".pavohorizon-record-{suffix}.bak"));
@@ -364,8 +380,11 @@ fn remote_tag_from_path(path: &Path) -> Option<String> {
     let sequence = parts.next()?;
     let process = parts.next()?;
     let tag = parts.next()?;
-    if sequence.is_empty() || process.is_empty() || !sequence.bytes().all(|b| b.is_ascii_digit())
-        || !process.bytes().all(|b| b.is_ascii_digit()) || !(tag.starts_with("build-") || tag.starts_with("client-build-"))
+    if sequence.is_empty()
+        || process.is_empty()
+        || !sequence.bytes().all(|b| b.is_ascii_digit())
+        || !process.bytes().all(|b| b.is_ascii_digit())
+        || !(tag.starts_with("build-") || tag.starts_with("client-build-"))
     {
         return None;
     }
@@ -507,18 +526,26 @@ pub fn replace_remote(path: &Path, requested: Option<&str>) -> Result<String, St
                 .map_err(|e| format!("Could not stage existing PavoHorizon metadata: {e}"))?;
         }
         if let Err(error) = fs::rename(&client, &backup) {
-            if had_marker { let _ = fs::rename(&marker_backup, &marker); }
-            return Err(format!("Could not replace the existing game client (is the game running?): {error}"));
+            if had_marker {
+                let _ = fs::rename(&marker_backup, &marker);
+            }
+            return Err(format!(
+                "Could not replace the existing game client (is the game running?): {error}"
+            ));
         }
         if let Err(error) = fs::rename(&staged, &client) {
             let _ = fs::rename(&backup, &client);
-            if had_marker { let _ = fs::rename(&marker_backup, &marker); }
+            if had_marker {
+                let _ = fs::rename(&marker_backup, &marker);
+            }
             return Err(format!("Could not install the PavoHorizon client: {error}"));
         }
         if let Err(error) = fs::rename(&marker_staged, &marker) {
             let _ = fs::remove_file(&client);
             let _ = fs::rename(&backup, &client);
-            if had_marker { let _ = fs::rename(&marker_backup, &marker); }
+            if had_marker {
+                let _ = fs::rename(&marker_backup, &marker);
+            }
             return Err(format!("Could not save PavoHorizon metadata: {error}"));
         }
         let _ = fs::remove_file(backup);
@@ -853,7 +880,11 @@ mod tests {
         assert!(!visible_imported_version(imported, true, false));
         assert!(!visible_imported_version(imported, false, true));
         assert!(visible_imported_version("v0.2.97", false, false));
-        assert!(visible_imported_version("nightly-2026-12-01-abcdef0", false, false));
+        assert!(visible_imported_version(
+            "nightly-2026-12-01-abcdef0",
+            false,
+            false
+        ));
     }
 
     #[test]
@@ -908,7 +939,10 @@ mod tests {
             fs::read_dir(&root)
                 .unwrap()
                 .flatten()
-                .filter(|entry| entry.file_name().to_string_lossy().starts_with(".pavohorizon-record-"))
+                .filter(|entry| entry
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with(".pavohorizon-record-"))
                 .count(),
             0
         );
@@ -1161,7 +1195,9 @@ mod tests {
             Some("build-2026-11-30".to_string())
         );
         assert_eq!(
-            remote_tag_from_path(Path::new("pavohorizon-client-build-47095582052-12345-2.zip")),
+            remote_tag_from_path(Path::new(
+                "pavohorizon-client-build-47095582052-12345-2.zip"
+            )),
             Some("client-build-47095582052".to_string())
         );
         assert_eq!(

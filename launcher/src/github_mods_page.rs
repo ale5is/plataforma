@@ -459,26 +459,36 @@ impl Launcher {
                 "Local bundle: {id} {version}.",
                 &[("id", &packed.id), ("version", &packed.version)],
             ))
-            .child(tr("Native mods run with full access to this computer. Only install a file you trust."))
+            .child(tr(
+                "Native mods run with full access to this computer. Only install a file you trust.",
+            ))
             .child(
                 div()
                     .flex()
                     .flex_wrap()
                     .gap(px(8.))
                     .child(
-                        button("github-local-trust", "I trust this file: install", Kind::Primary, &t)
-                            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                        button(
+                            "github-local-trust",
+                            "I trust this file: install",
+                            Kind::Primary,
+                            &t,
+                        )
+                        .on_click(cx.listener(
+                            move |this, _: &ClickEvent, _, cx| {
                                 this.github_local_install(install.clone());
                                 cx.notify();
-                            })),
+                            },
+                        )),
                     )
                     .child(
-                        button("github-local-cancel", "Cancel", Kind::Ghost, &t)
-                            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                        button("github-local-cancel", "Cancel", Kind::Ghost, &t).on_click(
+                            cx.listener(move |this, _: &ClickEvent, _, cx| {
                                 github_mods::discard_local(&cancel);
                                 this.github.stage = Stage::Idle;
                                 cx.notify();
-                            })),
+                            }),
+                        ),
                     ),
             )
     }

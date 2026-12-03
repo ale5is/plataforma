@@ -27,9 +27,7 @@ impl Launcher {
                 // Read the persisted value on each click, not the value captured when
                 // this row was last rendered: rapid clicks must still toggle both ways.
                 let currently_on = backend::no_ai();
-                this.agents.status = backend::set_no_ai(!currently_on)
-                    .err()
-                    .map(|e| (false, e));
+                this.agents.status = backend::set_no_ai(!currently_on).err().map(|e| (false, e));
                 cx.notify();
             }));
         index_row(

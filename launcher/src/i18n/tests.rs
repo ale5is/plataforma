@@ -252,8 +252,7 @@ fn every_language_has_every_string_the_code_asks_for() {
         let missing: Vec<_> = asked
             .iter()
             .filter(|s| {
-                !table.contains_key(*s)
-                    && !ENGLISH_FALLBACK_TRANSLATIONS.contains(&s.as_str())
+                !table.contains_key(*s) && !ENGLISH_FALLBACK_TRANSLATIONS.contains(&s.as_str())
             })
             .collect();
         assert!(

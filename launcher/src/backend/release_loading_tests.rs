@@ -26,8 +26,12 @@ fn upstream_repository_releases_are_neither_game_nor_launcher_updates() {
     };
     assert!(horizon_update(&[game.clone()], &["v0.2.96".into()]).is_none());
     assert!(launcher_update_from(&[launcher.clone()], "0.1.0").is_none());
-    assert!(is_upstream_release_url(game.asset.as_ref().unwrap().0.as_str()));
-    assert!(is_upstream_release_url(launcher.asset.as_ref().unwrap().0.as_str()));
+    assert!(is_upstream_release_url(
+        game.asset.as_ref().unwrap().0.as_str()
+    ));
+    assert!(is_upstream_release_url(
+        launcher.asset.as_ref().unwrap().0.as_str()
+    ));
 }
 
 #[test]

@@ -669,10 +669,11 @@ pub fn read_local(path: &Path) -> Result<Packed, String> {
         .extension()
         .is_some_and(|extension| extension.to_string_lossy().eq_ignore_ascii_case("hnmod"))
     {
-        return Err("Choose a .hnmod native mod bundle. Other file types aren't supported here.".into());
+        return Err(
+            "Choose a .hnmod native mod bundle. Other file types aren't supported here.".into(),
+        );
     }
-    let file = fs::File::open(path)
-        .map_err(|e| format!("{}: {e}", path.display()))?;
+    let file = fs::File::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let mut bytes = Vec::new();
     file.take(MAX_ASSET + 1)
         .read_to_end(&mut bytes)
@@ -700,7 +701,10 @@ pub fn install_local(home: &Path, packed: &Packed) -> Result<String, String> {
         return Err(error);
     }
     let _ = fs::remove_file(&packed.file);
-    Ok(format!("Installed {} {} from a local file. Build it on the Mods page.", packed.id, packed.version))
+    Ok(format!(
+        "Installed {} {} from a local file. Build it on the Mods page.",
+        packed.id, packed.version
+    ))
 }
 
 /// Removes a locally staged bundle when the player cancels its review.

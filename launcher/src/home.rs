@@ -57,8 +57,7 @@ impl Launcher {
                     .font_weight(FontWeight::MEDIUM)
                     .flex()
                     .gap(px(4.))
-                    .child(what.join(" · "))
-
+                    .child(what.join(" · ")),
             );
         // Never squeezed by the rows below: the ping notice can make it tall.
         let mut hero = div()

@@ -66,7 +66,11 @@ impl Launcher {
         let head = if wide {
             div().flex().flex_row().items_end().child(page_title)
         } else {
-            div().flex().flex_col().items_start().child(page_title.w_full())
+            div()
+                .flex()
+                .flex_col()
+                .items_start()
+                .child(page_title.w_full())
         };
         // The space they take and Import a game build (not in the mockup): a quiet line above
         // the list.
@@ -84,23 +88,28 @@ impl Launcher {
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.import_build(cx)))
                 .into_any_element()
         };
-        let mut page = div().flex().flex_col().child(head).child(self.pavo_build_panel(cx)).child(
-            div()
-                .flex()
-                .items_center()
-                .justify_between()
-                .gap(px(16.))
-                .mb(px(10.))
-                .child(
-                    ui::text(13., FontWeight::NORMAL, ink::QUIET).when(used > 0, |d| {
-                        d.child(trf(
-                            "Installed versions use {size}.",
-                            &[("size", &megabytes(used))],
-                        ))
-                    }),
-                )
-                .child(import),
-        );
+        let mut page = div()
+            .flex()
+            .flex_col()
+            .child(head)
+            .child(self.pavo_build_panel(cx))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap(px(16.))
+                    .mb(px(10.))
+                    .child(
+                        ui::text(13., FontWeight::NORMAL, ink::QUIET).when(used > 0, |d| {
+                            d.child(trf(
+                                "Installed versions use {size}.",
+                                &[("size", &megabytes(used))],
+                            ))
+                        }),
+                    )
+                    .child(import),
+            );
         page = page
             .children(self.import_error.clone().map(|e| notice(e, &t).mb(px(10.))))
             .children(self.glass_local_builds(

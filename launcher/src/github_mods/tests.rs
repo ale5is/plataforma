@@ -408,7 +408,6 @@ fn installing_records_the_origin_and_updates_follow_releases_or_the_head() {
     let _ = fs::remove_dir_all(source);
 }
 
-
 #[test]
 fn a_local_hnmod_is_checked_and_installed_without_a_github_origin() {
     let source = tree("local-source");
@@ -418,7 +417,10 @@ fn a_local_hnmod_is_checked_and_installed_without_a_github_origin() {
     fs::write(&file, &bytes).unwrap();
 
     let ready = read_local(&file).unwrap();
-    assert_eq!((ready.id.as_str(), ready.version.as_str()), ("zoom", "0.1.0"));
+    assert_eq!(
+        (ready.id.as_str(), ready.version.as_str()),
+        ("zoom", "0.1.0")
+    );
     let home = tree("local-install");
     let result = install_local(&home, &ready).unwrap();
     assert!(result.contains("zoom 0.1.0"));

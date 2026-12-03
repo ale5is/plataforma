@@ -51,9 +51,16 @@ impl Launcher {
 
     pub(super) fn glass_mods_page(&mut self, cx: &mut Context<Self>) -> Div {
         let t = self.theme;
-        let instance = self
-            .selected_instance()
-            .map_or_else(|| "PavoHorizon".to_owned(), |i| if i.id == "horizon" { "PavoHorizon".to_owned() } else { i.name.clone() });
+        let instance = self.selected_instance().map_or_else(
+            || "PavoHorizon".to_owned(),
+            |i| {
+                if i.id == "horizon" {
+                    "PavoHorizon".to_owned()
+                } else {
+                    i.name.clone()
+                }
+            },
+        );
         let head = ui::page_head(
             tr("Mods"),
             trf(

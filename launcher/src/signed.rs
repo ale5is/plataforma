@@ -134,13 +134,7 @@ mod tests {
             ))
         };
         assert_eq!(
-            digest_from_repo(
-                REPO,
-                TAG,
-                "horizon-windows-x64.zip",
-                &[key.public()],
-                fetch,
-            ),
+            digest_from_repo(REPO, TAG, "horizon-windows-x64.zip", &[key.public()], fetch,),
             Ok(sha256_hex(b"game"))
         );
     }
