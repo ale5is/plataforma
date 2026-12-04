@@ -3,7 +3,16 @@
 # packaging base by both CI validation and stable client publication.
 set -euo pipefail
 
-base_dir="${RUNNER_TEMP:?RUNNER_TEMP is required}/pavohorizon-reference-download"
+to_posix_path() {
+    if command -v cygpath >/dev/null 2>&1; then
+        cygpath -u "$1"
+    else
+        printf '%s\n' "$1"
+    fi
+}
+runner_temp="$(to_posix_path "${RUNNER_TEMP:?RUNNER_TEMP is required}")"
+base_dir="$runner_temp/pavohorizon-reference-download"
+github_env="$(to_posix_path "${GITHUB_ENV:?GITHUB_ENV is required}")"
 mkdir -p "$base_dir"
 
 gh api repos/gerdaroot/Horizon-Offline-Launcher/releases/tags/nightly > "$base_dir/release.json"
@@ -68,5 +77,5 @@ verify_signature "nightly" "$base_dir/SHA256SUMS.sig"
 verify_signature "$REFERENCE_VERSION_TAG" "$base_dir/SHA256SUMS.v2.sig"
 
 archive_windows="$(cygpath -w "$archive")"
-echo "PAVOHORIZON_BASE_ARCHIVE=$archive_windows" >> "$GITHUB_ENV"
+echo "PAVOHORIZON_BASE_ARCHIVE=$archive_windows" >> "$github_env"
 echo "::notice::Authenticated complete reference distribution ($REFERENCE_VERSION_TAG); PavoHorizon binaries will replace its client components."
