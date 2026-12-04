@@ -78,27 +78,22 @@ impl Game<'_> {
                 (Some(a), Some(b)) => a.same_item_same_components(b),
                 _ => false,
             };
-            let accepts = self.carried.as_ref().is_none_or(|carried| {
-                if self.refuses(slot, carried) {
-                    return false;
-                }
-                if (500..504).contains(&slot) {
-                    const ARMOR: [&str; 4] = ["head", "chest", "legs", "feet"];
-                    return self
-                        .res
-                        .items()
-                        .get(&carried.item)
-                        .is_some_and(|item| item.equip_slot.as_deref() == Some(ARMOR[slot - 500]));
-                }
-                let max = self
-                    .res
-                    .items()
-                    .get(&carried.item)
-                    .map_or(64, |item| item.max_stack);
-                !stack.as_ref().is_some_and(|there| {
-                    there.same_item_same_components(carried) && there.count >= max
-                })
-            });
+            let accepts =
+                self.carried.as_ref().is_none_or(|carried| {
+                    if self.refuses(slot, carried) {
+                        return false;
+                    }
+                    if (500..504).contains(&slot) {
+                        const ARMOR: [&str; 4] = ["head", "chest", "legs", "feet"];
+                        return self.res.items().get(&carried.item).is_some_and(|item| {
+                            item.equip_slot.as_deref() == Some(ARMOR[slot - 500])
+                        });
+                    }
+                    let max = self.res.items().get(&carried.item).map_or(64, |item| item.max_stack);
+                    !stack.as_ref().is_some_and(|there| {
+                        there.same_item_same_components(carried) && there.count >= max
+                    })
+                });
             Under::Slot {
                 item: stack.is_some(),
                 same,
@@ -214,8 +209,7 @@ impl Game<'_> {
             if boat.chest && (sneaking || self.riding.is_some() || !room) {
                 return Some(Verb::Open);
             }
-            let rideable =
-                !sneaking && boat.out_of_control < 60.0 && self.riding.is_none() && room;
+            let rideable = !sneaking && boat.out_of_control < 60.0 && self.riding.is_none() && room;
             return rideable.then_some(Verb::Ride);
         }
         if self
@@ -255,7 +249,10 @@ impl Game<'_> {
         let object = self
             .remote_object_hit(false)
             .filter(|hit| self.before_block(hit.distance))
-            .filter(|hit| self.mob_hit().is_none_or(|(_, distance, _)| hit.distance < distance));
+            .filter(|hit| {
+                self.mob_hit()
+                    .is_none_or(|(_, distance, _)| hit.distance < distance)
+            });
         let mob = self
             .mob_hit()
             .filter(|(_, distance, _)| object.is_none() && self.before_block(*distance));
@@ -294,14 +291,10 @@ impl Game<'_> {
                     {
                         Verb::Ride
                     }
-                    "minecraft:pig" | "minecraft:strider"
-                        if target.extra.saddled && !sneaking =>
-                    {
+                    "minecraft:pig" | "minecraft:strider" if target.extra.saddled && !sneaking => {
                         Verb::Ride
                     }
-                    "minecraft:happy_ghast"
-                        if !target.is_baby() && target.extra.body.is_some() =>
-                    {
+                    "minecraft:happy_ghast" if !target.is_baby() && target.extra.body.is_some() => {
                         Verb::Ride
                     }
                     "minecraft:wolf" | "minecraft:cat" | "minecraft:parrot"
@@ -330,7 +323,10 @@ impl Game<'_> {
                         Verb::Use
                     }
                     "minecraft:creeper"
-                        if matches!(item, "minecraft:flint_and_steel" | "minecraft:fire_charge") =>
+                        if matches!(
+                            item,
+                            "minecraft:flint_and_steel" | "minecraft:fire_charge"
+                        ) =>
                     {
                         Verb::Use
                     }
@@ -354,9 +350,10 @@ impl Game<'_> {
         let breakable = block.as_ref().is_some_and(|hit| {
             !self.spectator()
                 && !self.block_action_restricted(hit.pos)
-                && self.res
-                .items()
-                .can_destroy_block(self.held(), self.creative)
+                && self
+                    .res
+                    .items()
+                    .can_destroy_block(self.held(), self.creative)
                 && (self.creative
                     || self
                         .res
@@ -515,16 +512,8 @@ impl Game<'_> {
                         Verb::Load
                     }
                 }
-                "trident"
-                | "snowball"
-                | "egg"
-                | "blue_egg"
-                | "brown_egg"
-                | "ender_pearl"
-                | "ender_eye"
-                | "wind_charge"
-                | "splash_potion"
-                | "lingering_potion"
+                "trident" | "snowball" | "egg" | "blue_egg" | "brown_egg" | "ender_pearl"
+                | "ender_eye" | "wind_charge" | "splash_potion" | "lingering_potion"
                 | "experience_bottle" => Verb::Throw,
                 "fishing_rod" => Verb::Fish,
                 "spyglass" => Verb::Zoom,
