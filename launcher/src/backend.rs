@@ -5762,6 +5762,30 @@ mod tests {
         save_checked(bytes, 0, "asset", &right, &to, &|_: f32| {}).unwrap();
         assert_eq!(fs::read(&to).unwrap(), bytes);
         assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
+
+        assert!(save_checked(
+            bytes,
+            bytes.len() as u64 - 1,
+            "asset",
+            &right,
+            &to,
+            &|_: f32| {}
+        )
+        .is_err());
+        assert_eq!(fs::read(&to).unwrap(), bytes);
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
+
+        assert!(save_checked(
+            bytes,
+            bytes.len() as u64 + 1,
+            "asset",
+            &right,
+            &to,
+            &|_: f32| {}
+        )
+        .is_err());
+        assert_eq!(fs::read(&to).unwrap(), bytes);
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
         let _ = fs::remove_dir_all(dir);
     }
 
