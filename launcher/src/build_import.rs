@@ -24,84 +24,78 @@ const RECORD: &str = "imported.json";
 const MAX_PROGRAM: u64 = 1 << 30;
 
 const REMOTE_REPO: &str = "ale5is/plataforma";
-const REMOTE_ASSET: &str = "PavoHorizon-windows-x64.zip";
+const REMOTE_ASSET: &str = "PavoHorizon-client-windows-x64.zip";
 const MAX_PACKAGE_BYTES: u64 = 4 << 30;
 
-/// A stable PavoHorizon client release authenticated by this fork's client-only key.
+/// The single mutable PavoHorizon client channel published at the `client` release tag.
 #[derive(Clone, Debug)]
 pub struct RemoteRelease {
+    /// Version encoded in the release name (for example `client@1.0.0`).
     pub tag: String,
     pub name: String,
     pub date: String,
     pub time: String,
     pub url: String,
     pub size: u64,
+    /// GitHub asset digest, used only to detect accidental download corruption.
     pub sha256: String,
 }
 
-/// Reads all stable, versioned PavoHorizon releases with a valid signed Windows x64 package.
-/// This catalog is the only default-install source; external builds remain explicit imports.
-/// The release order comes from SemVer, never GitHub's publication-time order.
+/// Reads only the release whose Git tag is exactly `client`.
+/// Publishing a newer package replaces the asset in this one mutable channel.
 pub fn remote_releases() -> Result<Vec<RemoteRelease>, String> {
     if !cfg!(all(target_os = "windows", target_arch = "x86_64")) {
         return Err("The published PavoHorizon client is currently for Windows x64.".into());
     }
     let response = backend::get(&format!(
-        "https://api.github.com/repos/{REMOTE_REPO}/releases?per_page=100"
+        "https://api.github.com/repos/{REMOTE_REPO}/releases/tags/client"
     ))?;
     let body = response.into_string().map_err(|e| e.to_string())?;
-    let releases: serde_json::Value =
+    let release: serde_json::Value =
         serde_json::from_str(&body).map_err(|e| format!("GitHub release data: {e}"))?;
-    let mut out = Vec::new();
-    let mut signature_error = None;
-    for release in stable_client_releases(&releases) {
-        let tag = release["tag_name"]
-            .as_str()
-            .expect("stable_client_releases only returns tagged releases");
-        // Never trust the GitHub API digest by itself. The signed SHA256SUMS must authorize
-        // this exact tag and client archive using the dedicated PavoHorizon client key.
-        let digest = match crate::signed::client_digest(tag, REMOTE_ASSET, backend::fetch_small) {
-            Ok(digest) => digest.to_owned(),
-            Err(error) => {
-                signature_error = Some(format!("{tag}: {error}"));
-                continue;
-            }
-        };
-        let asset = release["assets"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .find(|asset| asset["name"].as_str() == Some(REMOTE_ASSET))
-            .ok_or_else(|| format!("{tag} has no {REMOTE_ASSET} asset."))?;
-        let url = asset["browser_download_url"]
-            .as_str()
-            .filter(|url| {
-                url.starts_with("https://github.com/ale5is/plataforma/releases/download/")
-            })
-            .ok_or_else(|| format!("{tag} has an unexpected download URL."))?;
-        let published_at = release["published_at"].as_str().unwrap_or_default();
-        out.push(RemoteRelease {
-            tag: tag.to_owned(),
-            name: release["name"].as_str().unwrap_or(tag).to_owned(),
-            date: published_at.chars().take(10).collect(),
-            time: published_at.get(11..16).unwrap_or_default().to_owned(),
-            url: url.to_owned(),
-            size: asset["size"]
-                .as_u64()
-                .ok_or_else(|| format!("{tag} has no asset size."))?,
-            sha256: digest,
-        });
+    if release["tag_name"].as_str() != Some("client")
+        || release["draft"].as_bool().unwrap_or(true)
+    {
+        return Err("The PavoHorizon client release tag is unavailable.".into());
     }
-    if out.is_empty() {
-        return Err(signature_error.unwrap_or_else(|| {
-            "No signed PavoHorizon client release was found. Unsigned builds cannot be installed as updates."
-                .into()
-        }));
-    }
-    Ok(out)
+    let name = release["name"].as_str().unwrap_or("PavoHorizon client@1.0.0");
+    let version = name
+        .split_once("client@")
+        .map(|(_, version)| version.trim())
+        .filter(|version| {
+            semver::Version::parse(version)
+                .is_ok_and(|parsed| parsed.pre.is_empty() && parsed.build.is_empty())
+        })
+        .ok_or_else(|| "The client release name must contain a stable client@MAJOR.MINOR.PATCH version.".to_string())?;
+    let tag = format!("client@{version}");
+    let asset = release["assets"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|asset| asset["name"].as_str() == Some(REMOTE_ASSET))
+        .ok_or_else(|| format!("The client release has no {REMOTE_ASSET} asset."))?;
+    let url = asset["browser_download_url"]
+        .as_str()
+        .filter(|url| url.starts_with("https://github.com/ale5is/plataforma/releases/download/client/"))
+        .ok_or_else(|| "The client release has an unexpected download URL.".to_string())?;
+    let sha256 = asset["digest"]
+        .as_str()
+        .and_then(|digest| digest.strip_prefix("sha256:"))
+        .filter(|digest| digest.len() == 64 && digest.bytes().all(|byte| byte.is_ascii_hexdigit()))
+        .ok_or_else(|| "GitHub did not provide a valid SHA-256 asset digest for the client package.".to_string())?;
+    let published_at = release["published_at"].as_str().unwrap_or_default();
+    Ok(vec![RemoteRelease {
+        tag,
+        name: name.to_owned(),
+        date: published_at.chars().take(10).collect(),
+        time: published_at.get(11..16).unwrap_or_default().to_owned(),
+        url: url.to_owned(),
+        size: asset["size"].as_u64().ok_or_else(|| "The client release has no asset size.".to_string())?,
+        sha256: sha256.to_ascii_lowercase(),
+    }])
 }
 
-/// Downloads the client archive to a unique temporary file and verifies its signed SHA-256 digest.
+/// Downloads the client archive to a unique temporary file and checks its GitHub asset digest.
 pub fn download_remote_release(
     release: &RemoteRelease,
     progress: impl Fn(f32),
@@ -320,20 +314,12 @@ pub fn import_remote(path: &Path, requested: Option<&str>) -> Result<String, Str
     import_inner(path, requested, true, None)
 }
 
-/// Installs the complete, signed PavoHorizon distribution as an independent version folder.
-/// No Horizon Nightly or other preinstalled game directory is used as a base.
+/// Installs the complete PavoHorizon distribution as an independent version folder.
+/// No signature or signing key is required; the download digest is checked before extraction.
 pub fn import_pavo_remote(path: &Path) -> Result<String, String> {
     let release_tag = remote_tag_from_path(path)
-        .ok_or("The downloaded PavoHorizon release has no valid stable version tag.")?;
-    verify_remote_archive(path, &release_tag)?;
+        .ok_or("The downloaded PavoHorizon release has no valid client version.")?;
     install_pavo_package(path, &release_tag)
-}
-
-/// Re-check the tag-bound signature and archive digest at the installation boundary. This
-/// protects callers other than the normal download button too, and closes a temp-file swap gap.
-fn verify_remote_archive(path: &Path, tag: &str) -> Result<(), String> {
-    let expected = crate::signed::client_digest(tag, REMOTE_ASSET, backend::fetch_small)?;
-    verify_archive_sha256(path, &expected)
 }
 
 fn verify_archive_sha256(path: &Path, expected: &str) -> Result<(), String> {
@@ -362,7 +348,7 @@ fn verify_archive_sha256(path: &Path, expected: &str) -> Result<(), String> {
         .map(|byte| format!("{byte:02x}"))
         .collect();
     if actual != expected {
-        return Err("The PavoHorizon package does not match its signed SHA-256 digest.".into());
+        return Err("The PavoHorizon package does not match the SHA-256 digest supplied by GitHub.".into());
     }
     Ok(())
 }
@@ -632,42 +618,6 @@ fn pavo_record(base: Option<&str>, sha256: &str, release_tag: &str) -> serde_jso
         "release_tag": release_tag,
         "display_version": display_version
     })
-}
-
-/// Stable official releases in descending semantic-version order, independent of the
-/// publication order returned by GitHub.
-fn stable_client_releases(releases: &serde_json::Value) -> Vec<&serde_json::Value> {
-    let mut candidates: Vec<_> = releases
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter(|release| {
-            !release["draft"].as_bool().unwrap_or(true)
-                && !release["prerelease"].as_bool().unwrap_or(true)
-                && release["assets"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .any(|asset| asset["name"].as_str() == Some(REMOTE_ASSET))
-                && release["tag_name"]
-                    .as_str()
-                    .is_some_and(is_stable_client_tag)
-        })
-        .collect();
-    candidates.sort_by(|a, b| {
-        let version = |release: &&serde_json::Value| {
-            semver::Version::parse(
-                release["tag_name"]
-                    .as_str()
-                    .unwrap()
-                    .strip_prefix("client@")
-                    .unwrap(),
-            )
-            .unwrap()
-        };
-        version(b).cmp(&version(a))
-    });
-    candidates
 }
 
 /// Stable official client tags use exactly `client@MAJOR.MINOR.PATCH`.
