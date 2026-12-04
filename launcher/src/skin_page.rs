@@ -343,7 +343,7 @@ impl Launcher {
         let source_field = line_edit::mouse(source_field, cx, |this| {
             &mut this.skin.as_mut().expect("skin panel").source_name
         });
-        let ely_button = button("skin-ely-by", tr("Apply skin"), Kind::Secondary, &t).on_click(
+        let ely_button = button("skin-ely-by", tr("Ely.by"), Kind::Secondary, &t).on_click(
             cx.listener(|this, _: &ClickEvent, _, cx| {
                 let source = this
                     .skin
@@ -415,8 +415,7 @@ impl Launcher {
                         .line_height(px(16.))
                         .child(tr(
                             "A 64×64 (or 64×32) skin PNG and a 64×32 cape PNG, kept by the \
-                     launcher and given to the game when this name plays. Use Apply skin \
-                     to copy the skin of any Ely.by player name onto this offline profile. \
+                     launcher and given to the game when this name plays. Enter a player name and press Ely.by to copy that skin onto this offline profile. \
                      You see it on yourself in single player and on servers that send no \
                      skin of their own; other players see it only where the server shows \
                      skins for names (SkinsRestorer: /skin).",
