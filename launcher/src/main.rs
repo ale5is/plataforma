@@ -264,6 +264,7 @@ struct Launcher {
     /// and why the last one failed.
     importing_build: bool,
     pavo_download_progress: Option<f32>,
+    pavo_installing_tag: Option<String>,
     import_error: Option<String>,
     /// Latest remote PavoHorizon client release and its install pipeline.
     pavo_release: Load<Vec<build_import::RemoteRelease>>,
@@ -589,6 +590,7 @@ impl Launcher {
             install_error: None,
             importing_build: false,
             pavo_download_progress: None,
+            pavo_installing_tag: None,
             import_error: None,
             pavo_release: Load::Loading,
             native_step: None,
@@ -1375,6 +1377,7 @@ impl Launcher {
                 Msg::DiskUse(disk) => self.disk = disk,
                 Msg::Imported(result) => {
                     self.importing_build = false;
+                    self.pavo_installing_tag = None;
                     self.installed = backend::installed();
                     match result {
                         // `build_import::import` saved the selection; this keeps the window's copy.
@@ -1788,6 +1791,7 @@ impl Launcher {
             return;
         }
         let release = release.clone();
+        self.pavo_installing_tag = Some(release.tag.clone());
         self.importing_build = true;
         self.pavo_download_progress = Some(0.0);
         self.import_error = None;
@@ -1812,6 +1816,7 @@ impl Launcher {
             Ok(path) => path,
             Err(error) => {
                 self.importing_build = false;
+                self.pavo_installing_tag = None;
                 self.import_error = Some(error);
                 return;
             }
@@ -1838,6 +1843,7 @@ impl Launcher {
             let _ = std::fs::remove_file(path);
         }
         self.importing_build = false;
+        self.pavo_installing_tag = None;
         self.import_error = Some(error);
     }
 
