@@ -247,7 +247,7 @@ pub fn base_versions(installed: &[String]) -> Option<Vec<String>> {
         .collect()
 }
 
-/// A version Horizon published and signed: a release or a Nightly.
+/// A version Horizon published: a release or a Nightly.
 fn official(version: &str) -> bool {
     backend::is_game_tag(version) || crate::nightly::date_of(version).is_some()
 }
@@ -353,7 +353,7 @@ fn verify_archive_sha256(path: &Path, expected: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Extracts the signed package without allowing absolute paths, parent traversal or oversized
+/// Extracts the package without allowing absolute paths, parent traversal or oversized
 /// entries. The package is staged in a private directory and is not visible as installed yet.
 fn extract_pavo_package(archive_path: &Path, destination: &Path) -> Result<(), String> {
     let file = fs::File::open(archive_path).map_err(|e| format!("Could not open package: {e}"))?;
@@ -460,7 +460,7 @@ fn validate_pavo_package(
             ));
         }
     }
-    // A signed package must carry the complete, source-matched exporter bytecode. The
+    // The package must carry the complete, source-matched exporter bytecode. The
     // installed launcher then needs only Mojang's normal Java runtime, never javac or Nightly.
     if !horizon_prepare::exporters::available(dir) {
         return Err(
@@ -1556,8 +1556,8 @@ mod tests {
     }
 
     #[test]
-    fn signed_client_archive_digest_is_checked_again_before_installation() {
-        let root = dir("signed-client-digest");
+    fn client_archive_digest_is_checked_again_before_installation() {
+        let root = dir("client-archive-digest");
         let archive = root.join(REMOTE_ASSET);
         fs::write(&archive, b"trusted client package").unwrap();
         let expected = Sha256::digest(b"trusted client package")
