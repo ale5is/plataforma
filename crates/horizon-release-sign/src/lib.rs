@@ -28,7 +28,6 @@ pub const SIGNATURE_V2: &str = "SHA256SUMS.v2.sig";
 
 const KEYS: &str = include_str!("../release-keys.txt");
 const PAVO_LAUNCHER_KEYS: &str = include_str!("../pavohorizon-launcher-keys.txt");
-const PAVO_CLIENT_KEYS: &str = include_str!("../pavohorizon-client-keys.txt");
 const LEGACY: &str = include_str!("../legacy-releases.txt");
 
 /// An Ed25519 public key.
@@ -44,12 +43,6 @@ pub fn trusted_keys() -> Vec<PublicKey> {
 /// game-release keys so an upstream signature can never authorize replacing the launcher.
 pub fn trusted_launcher_keys() -> Vec<PublicKey> {
     parse_keys(PAVO_LAUNCHER_KEYS).unwrap_or_default()
-}
-
-/// The keys that may sign PavoHorizon game-client updates. Kept separate from both upstream
-/// game-release keys and launcher keys: neither can authorize replacing the client executable.
-pub fn trusted_client_keys() -> Vec<PublicKey> {
-    parse_keys(PAVO_CLIENT_KEYS).unwrap_or_default()
 }
 
 /// The keys in a keys file: one base64 key per line; blank lines and `#` comments are skipped.
@@ -420,19 +413,6 @@ mod tests {
     #[test]
     fn the_built_in_keys_file_parses() {
         assert!(parse_keys(KEYS).is_ok());
-    }
-
-    #[test]
-    fn pavohorizon_client_key_is_valid_and_separate_from_other_trust_domains() {
-        let client = trusted_client_keys();
-        let launcher = trusted_launcher_keys();
-        let upstream = trusted_keys();
-        assert_eq!(client.len(), 1);
-        assert_eq!(launcher.len(), 1);
-        assert!(!client.is_empty());
-        assert!(client.iter().all(|key| !launcher.contains(key)));
-        assert!(client.iter().all(|key| !upstream.contains(key)));
-        assert!(parse_keys(PAVO_CLIENT_KEYS).is_ok());
     }
 
     #[test]
