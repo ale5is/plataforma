@@ -83,24 +83,27 @@ jobs:
           Set-Content -Path SHA256SUMS -Value $lines -Encoding ascii
           if ((Get-Content SHA256SUMS).Count -ne 2) { throw "Checksum manifest must list exactly two assets" }
 
-      - name: Validate Windows x64 executable headers
+      - name: Validate Windows executable headers
         run: |
-          $files = @("..\dist\PavoHorizon.exe", "..\dist\PavoHorizon-Setup.exe")
-          foreach ($file in $files) {
+          function Get-PeMachine([string]$file) {
             $stream = [System.IO.File]::OpenRead((Resolve-Path $file))
             try {
               $reader = [System.IO.BinaryReader]::new($stream)
               if ($reader.ReadUInt16() -ne 0x5A4D) { throw "$file is not a PE executable" }
               $stream.Position = 0x3c
               $peOffset = $reader.ReadInt32()
+              if ($peOffset -lt 64 -or $peOffset -gt ($stream.Length - 6)) { throw "$file has an invalid PE header offset" }
               $stream.Position = $peOffset
-              if ($reader.ReadUInt32() -ne 0x00004550) { throw "$file has an invalid PE header" }
-              if ($reader.ReadUInt16() -ne 0x8664) { throw "$file is not x64" }
+              if ($reader.ReadUInt32() -ne 0x00004550) { throw "$file has an invalid PE signature" }
+              return $reader.ReadUInt16()
             } finally {
               $stream.Dispose()
             }
           }
-
+          $appMachine = Get-PeMachine "..\dist\PavoHorizon.exe"
+          if ($appMachine -ne 0x8664) { throw "PavoHorizon.exe must be x64 (machine 0x8664); got 0x$($appMachine.ToString('x4'))" }
+          $installerMachine = Get-PeMachine "..\dist\PavoHorizon-Setup.exe"
+          if ($installerMachine -notin @(0x014c, 0x8664)) { throw "Installer has an unsupported PE machine type: 0x$($installerMachine.ToString('x4'))" }
       - name: Upload unsigned launcher release bundle
         uses: actions/upload-artifact@v4
         with:
