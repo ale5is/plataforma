@@ -68,8 +68,7 @@ fn parse_remote_release(release: &serde_json::Value) -> Result<RemoteRelease, St
         .as_str()
         .ok_or_else(|| "The client release has no semantic-version title.".to_string())?;
     let version = name
-        .split_once("client@")
-        .map(|(_, version)| version.trim())
+        .strip_prefix("PavoHorizon client@")
         .filter(|version| {
             semver::Version::parse(version).is_ok_and(|parsed| {
                 parsed.major < 1000 && parsed.pre.is_empty() && parsed.build.is_empty()
@@ -86,13 +85,12 @@ fn parse_remote_release(release: &serde_json::Value) -> Result<RemoteRelease, St
         .flatten()
         .find(|asset| asset["name"].as_str() == Some(REMOTE_ASSET))
         .ok_or_else(|| format!("The client release has no {REMOTE_ASSET} asset."))?;
+    let expected_url = format!(
+        "https://github.com/{REMOTE_REPO}/releases/download/client/{REMOTE_ASSET}"
+    );
     let url = asset["browser_download_url"]
         .as_str()
-        .filter(|url| {
-            url.starts_with(&format!(
-                "https://github.com/{REMOTE_REPO}/releases/download/client/"
-            ))
-        })
+        .filter(|url| *url == expected_url)
         .ok_or_else(|| "The client release has an unexpected download URL.".to_string())?;
     let sha256 = asset["digest"]
         .as_str()
@@ -121,6 +119,7 @@ fn parse_remote_release(release: &serde_json::Value) -> Result<RemoteRelease, St
         sha256: sha256.to_ascii_lowercase(),
     })
 }
+
 /// Downloads the client archive to a unique temporary file and checks its GitHub asset digest.
 pub fn download_remote_release(
     release: &RemoteRelease,
@@ -1165,7 +1164,7 @@ mod tests {
     fn client_release_fixture() -> serde_json::Value {
         serde_json::json!({
             "tag_name": "client",
-            "name": "PavoHorizon client@1.0.1",
+            "name": "PavoHorizon client@1.0.0",
             "draft": false,
             "prerelease": false,
             "published_at": "2026-12-04T00:20:16Z",
@@ -1181,8 +1180,8 @@ mod tests {
     #[test]
     fn client_channel_accepts_only_the_unsigned_stable_client_asset() {
         let release = parse_remote_release(&client_release_fixture()).unwrap();
-        assert_eq!(release.tag, "client@1.0.1");
-        assert_eq!(release.name, "PavoHorizon client@1.0.1");
+        assert_eq!(release.tag, "client@1.0.0");
+        assert_eq!(release.name, "PavoHorizon client@1.0.0");
         assert_eq!(release.size, 33_972_057);
         assert_eq!(
             release.sha256,
