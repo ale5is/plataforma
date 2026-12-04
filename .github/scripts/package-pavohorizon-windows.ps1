@@ -79,8 +79,14 @@ Remove-Item -LiteralPath (Join-Path $crates "horizon-prepare") -Recurse -Force -
 Copy-Item -LiteralPath "crates/horizon-prepare" -Destination $crates -Recurse -Force
 $testSources = Join-Path $stage "mods/horizon/src/test"
 New-Item -ItemType Directory -Force -Path $testSources | Out-Null
-Remove-Item -LiteralPath (Join-Path $testSources "java") -Recurse -Force -ErrorAction SilentlyContinue
+# Merge Pavo's matching sources into the reference tree instead of deleting the whole
+# directory: the reference distribution has additional source files that Pavo does not
+# carry, and those unrelated support files must remain in the final package.
 Copy-Item -LiteralPath "mods/horizon/src/test/java" -Destination $testSources -Recurse -Force
+$pavoTestSourceRoot = (Resolve-Path -LiteralPath "mods/horizon/src/test/java").Path
+$pavoTestSourcePaths = @(Get-ChildItem -LiteralPath $pavoTestSourceRoot -Recurse -File | ForEach-Object {
+    "mods/horizon/src/test/java/" + $_.FullName.Substring($pavoTestSourceRoot.Length).TrimStart([char[]]@('\\', '/')).Replace('\\', '/')
+})
 
 # Use the freshly compiled, hash-checked exporter bundle produced from this repository.
 # This avoids silently shipping the reference build's exporter bytecode with Pavo's preparer.
@@ -168,9 +174,10 @@ $overriddenExact = @(
     "PavoHorizon-BUILD.json",
     "tools/prepare_native_client.py"
 )
-$overriddenPrefixes = @("crates/horizon-prepare/", "mods/horizon/src/test/java/", "exporters/")
+$overriddenPrefixes = @("crates/horizon-prepare/", "exporters/")
 foreach ($entry in $baseFiles) {
     $isOverride = ($overriddenExact -contains $entry.Path) -or
+        ($pavoTestSourcePaths -contains $entry.Path) -or
         (@($overriddenPrefixes | Where-Object { $entry.Path.StartsWith($_, [System.StringComparison]::OrdinalIgnoreCase) }).Count -gt 0)
     if ($isOverride) { continue }
     $preservedPath = Join-Path $stage ($entry.Path.Replace('/', [System.IO.Path]::DirectorySeparatorChar))
@@ -225,6 +232,7 @@ if ($packagedPreparerHash -ne $expectedPreparerHash) {
 }
 foreach ($entry in $baseFiles) {
     $isOverride = ($overriddenExact -contains $entry.Path) -or
+        ($pavoTestSourcePaths -contains $entry.Path) -or
         (@($overriddenPrefixes | Where-Object { $entry.Path.StartsWith($_, [System.StringComparison]::OrdinalIgnoreCase) }).Count -gt 0)
     if ($isOverride) { continue }
     $preservedPath = Join-Path $inspection ($entry.Path.Replace('/', [System.IO.Path]::DirectorySeparatorChar))
