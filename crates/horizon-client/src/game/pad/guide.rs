@@ -371,7 +371,7 @@ impl Game<'_> {
                 .name
                 .clone();
             let opens = matches!(
-                name,
+                name.as_ref(),
                 "minecraft:chest"
                     | "minecraft:trapped_chest"
                     | "minecraft:ender_chest"
