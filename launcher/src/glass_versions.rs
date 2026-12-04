@@ -176,49 +176,51 @@ impl Launcher {
                     .child(tr("No signed PavoHorizon releases are available.")),
             ),
             Load::Ready(releases) => {
-                for (index, release) in releases.iter().enumerate() {
+                let newest = releases.first().map(|release| release.tag.as_str());
+                let available: Vec<_> = releases
+                    .iter()
+                    .filter(|release| {
+                        !self.installed.contains(&release.tag)
+                            && !self.removing.contains(&release.tag)
+                    })
+                    .collect();
+                if available.is_empty() {
+                    return section.child(
+                        ui::text(13., FontWeight::NORMAL, ink::QUIET)
+                            .child(tr("All published PavoHorizon releases are installed.")),
+                    );
+                }
+                for release in available {
                     let tag = release.tag.clone();
                     let version = tag.strip_prefix("client@").unwrap_or(&tag);
                     let title = format!("PavoHorizon {version}");
                     let mut line = published(&release.date, &release.time);
-                    let right = if self.pavo_installing_tag.as_deref() == Some(tag.as_str()) {
-                        self.glass_progress(
-                            self.pavo_download_progress,
-                            tr("Installing"),
-                        )
-                        .into_any_element()
-                    } else if self.removing.contains(&tag) {
-                        self.glass_progress(None, tr("Removing…")).into_any_element()
-                    } else if self.installed.contains(&tag) {
-                        self.glass_version_actions(&tag, cx).into_any_element()
+                    let button = ui::quiet(
+                        SharedString::from(format!("install-{tag}")),
+                        tr("Install"),
+                        36.,
+                        &t,
+                    );
+                    let right = if self.importing_build
+                        || self.installing.is_some()
+                        || self.preparing
+                        || !self.removing.is_empty()
+                    {
+                        button.opacity(0.4).cursor_default().into_any_element()
                     } else {
-                        let button = ui::quiet(
-                            SharedString::from(format!("install-{tag}")),
-                            tr("Install"),
-                            36.,
-                            &t,
-                        );
-                        if self.importing_build
-                            || self.installing.is_some()
-                            || self.preparing
-                            || !self.removing.is_empty()
-                        {
-                            button.opacity(0.4).cursor_default().into_any_element()
-                        } else {
-                            let release = release.clone();
-                            button
-                                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                                    this.install_pavo_build(&release, cx);
-                                    cx.notify();
-                                }))
-                                .into_any_element()
-                        }
+                        let release = release.clone();
+                        button
+                            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                                this.install_pavo_build(&release, cx);
+                                cx.notify();
+                            }))
+                            .into_any_element()
                     };
                     section = section.child(self.glass_version_card(
                         &tag,
                         title,
                         &mut line,
-                        index == 0,
+                        newest == Some(tag.as_str()),
                         on_disk,
                         right,
                     ));
