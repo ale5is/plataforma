@@ -112,6 +112,7 @@ jobs:
         shell: bash
         env:
           CLIENT_VERSION: ${{ inputs.version }}
+          CLIENT_COMMIT: ${{ github.sha }}
         run: |
           set -euo pipefail
           archive="dist/PavoHorizon-client-windows-x64.zip"
@@ -120,7 +121,7 @@ jobs:
           work="$(mktemp -d)"
           trap 'rm -rf "$work"' EXIT
           unzip -p "$archive" PavoHorizon-BUILD.json > "$work/build.json"
-          python3 - "$work/build.json" "$CLIENT_VERSION" <<'PY'
+          python3 - "$work/build.json" "$CLIENT_VERSION" "$CLIENT_COMMIT" <<'PY'
           import json, sys
           with open(sys.argv[1], encoding="utf-8-sig") as f:
               data = json.load(f)
@@ -128,6 +129,8 @@ jobs:
           assert data.get("version") == sys.argv[2], "package version mismatch"
           assert data.get("platform") == "windows", "wrong package platform"
           assert data.get("architecture") == "x86_64", "wrong package architecture"
+          assert data.get("minecraft_version") == "26.3", "wrong Minecraft version"
+          assert data.get("commit") == sys.argv[3], "package commit mismatch"
           PY
           if unzip -Z1 "$archive" | grep -E '\.jar$'; then
             echo "::error::Minecraft JAR files must not be bundled."
