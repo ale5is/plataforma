@@ -271,69 +271,77 @@ impl Game<'_> {
             if self.is_level_player(target.id as i32) {
                 return None;
             }
-            let item = held.map_or("", |stack| stack.item.as_str());
-            let species = target.kind.id.as_str();
-            if target.kind.food.iter().any(|food| food.as_str() == item) {
-                return Some(Verb::Feed);
-            }
-            Some(match species {
-                "minecraft:villager" | "minecraft:wandering_trader" if !target.is_baby() => {
-                    Verb::Trade
+            let action = |stack: Option<&ItemStack>| -> Option<Verb> {
+                let item = stack.map_or("", |held| held.item.as_str());
+                let species = target.kind.id.as_str();
+                if target.kind.food.iter().any(|food| food.as_str() == item) {
+                    return Some(Verb::Feed);
                 }
-                "minecraft:horse"
-                | "minecraft:donkey"
-                | "minecraft:mule"
-                | "minecraft:llama"
-                | "minecraft:trader_llama"
-                | "minecraft:camel"
-                | "minecraft:camel_husk"
-                    if !target.is_baby() =>
-                {
-                    Verb::Ride
-                }
-                "minecraft:pig" | "minecraft:strider" if target.extra.saddled && !sneaking => {
-                    Verb::Ride
-                }
-                "minecraft:happy_ghast"
-                    if !target.is_baby() && target.extra.body.is_some() =>
-                {
-                    Verb::Ride
-                }
-                "minecraft:wolf" | "minecraft:cat" | "minecraft:parrot"
-                    if target.extra.tame =>
-                {
-                    Verb::Use
-                }
-                "minecraft:cow" | "minecraft:goat"
-                    if item == "minecraft:bucket" && !target.is_baby() =>
-                {
-                    Verb::Use
-                }
-                "minecraft:mooshroom"
-                    if !target.is_baby()
-                        && matches!(
-                            item,
-                            "minecraft:bucket" | "minecraft:bowl" | "minecraft:shears"
-                        ) =>
-                {
-                    Verb::Use
-                }
-                "minecraft:sheep" if item == "minecraft:shears" => Verb::Use,
-                "minecraft:snow_golem"
-                    if item == "minecraft:shears" && !target.extra.sheared =>
-                {
-                    Verb::Use
-                }
-                "minecraft:creeper"
-                    if matches!(item, "minecraft:flint_and_steel" | "minecraft:fire_charge") =>
-                {
-                    Verb::Use
-                }
-                "minecraft:zombie_villager" if item == "minecraft:golden_apple" => Verb::Use,
-                "minecraft:allay" if held.is_some() => Verb::Use,
-                _ if held.is_some() => Verb::Use,
-                _ => return None,
-            })
+                Some(match species {
+                    "minecraft:villager" | "minecraft:wandering_trader" if !target.is_baby() => {
+                        Verb::Trade
+                    }
+                    "minecraft:horse"
+                    | "minecraft:donkey"
+                    | "minecraft:mule"
+                    | "minecraft:llama"
+                    | "minecraft:trader_llama"
+                    | "minecraft:camel"
+                    | "minecraft:camel_husk"
+                        if !target.is_baby() =>
+                    {
+                        Verb::Ride
+                    }
+                    "minecraft:pig" | "minecraft:strider"
+                        if target.extra.saddled && !sneaking =>
+                    {
+                        Verb::Ride
+                    }
+                    "minecraft:happy_ghast"
+                        if !target.is_baby() && target.extra.body.is_some() =>
+                    {
+                        Verb::Ride
+                    }
+                    "minecraft:wolf" | "minecraft:cat" | "minecraft:parrot"
+                        if target.extra.tame =>
+                    {
+                        Verb::Use
+                    }
+                    "minecraft:cow" | "minecraft:goat"
+                        if item == "minecraft:bucket" && !target.is_baby() =>
+                    {
+                        Verb::Use
+                    }
+                    "minecraft:mooshroom"
+                        if !target.is_baby()
+                            && matches!(
+                                item,
+                                "minecraft:bucket" | "minecraft:bowl" | "minecraft:shears"
+                            ) =>
+                    {
+                        Verb::Use
+                    }
+                    "minecraft:sheep" if item == "minecraft:shears" => Verb::Use,
+                    "minecraft:snow_golem"
+                        if item == "minecraft:shears" && !target.extra.sheared =>
+                    {
+                        Verb::Use
+                    }
+                    "minecraft:creeper"
+                        if matches!(item, "minecraft:flint_and_steel" | "minecraft:fire_charge") =>
+                    {
+                        Verb::Use
+                    }
+                    "minecraft:zombie_villager" if item == "minecraft:golden_apple" => Verb::Use,
+                    "minecraft:allay" if stack.is_some() => Verb::Use,
+                    _ => return None,
+                })
+            };
+            action(self.held())
+                .or_else(|| action(self.offhand.as_ref()))
+                .or_else(|| {
+                    (target.extra.tame || held.is_some()).then_some(Verb::Use)
+                })
         });
 
         let breakable = block.as_ref().is_some_and(|hit| {
@@ -444,13 +452,21 @@ impl Game<'_> {
             Target::None
         };
 
-        let item_use = held.and_then(|stack| {
+        let item_use_for = |stack: &ItemStack| {
             let info = self.res.items().get(&stack.item)?;
             let id = info.id.trim_start_matches("minecraft:");
             Some(match id {
                 "bow" => {
                     let has_ammo = self.creative
                         || self.inventory.iter().flatten().any(|item| {
+                            matches!(
+                                item.item.as_str(),
+                                "minecraft:arrow"
+                                    | "minecraft:spectral_arrow"
+                                    | "minecraft:tipped_arrow"
+                            )
+                        })
+                        || self.offhand.as_ref().is_some_and(|item| {
                             matches!(
                                 item.item.as_str(),
                                 "minecraft:arrow"
@@ -469,6 +485,15 @@ impl Game<'_> {
                     } else {
                         let has_ammo = self.creative
                             || self.inventory.iter().flatten().any(|item| {
+                                matches!(
+                                    item.item.as_str(),
+                                    "minecraft:arrow"
+                                        | "minecraft:spectral_arrow"
+                                        | "minecraft:tipped_arrow"
+                                        | "minecraft:firework_rocket"
+                                )
+                            })
+                            || self.offhand.as_ref().is_some_and(|item| {
                                 matches!(
                                     item.item.as_str(),
                                     "minecraft:arrow"
@@ -515,9 +540,14 @@ impl Game<'_> {
                     Verb::Equip
                 }
                 _ if info.block.is_some() && block.is_some() => Verb::Place,
-                _ => Verb::Use,
+                _ => return None,
             })
-        });
+        };
+        let item_use = self
+            .held()
+            .and_then(item_use_for)
+            .or_else(|| self.offhand.as_ref().and_then(item_use_for))
+            .or_else(|| held.map(|_| Verb::Use));
 
         let active = self.using.map(|(slot, _)| {
             match self
