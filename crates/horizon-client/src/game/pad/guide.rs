@@ -278,7 +278,9 @@ impl Game<'_> {
                     return Some(Verb::Feed);
                 }
                 Some(match species {
-                    "minecraft:villager" | "minecraft:wandering_trader" if !target.is_baby() => {
+                    "minecraft:villager" | "minecraft:wandering_trader"
+                        if !target.is_baby() && item != "minecraft:villager_spawn_egg" =>
+                    {
                         Verb::Trade
                     }
                     "minecraft:horse"
@@ -340,7 +342,12 @@ impl Game<'_> {
             action(self.held())
                 .or_else(|| action(self.offhand.as_ref()))
                 .or_else(|| {
-                    (target.extra.tame || held.is_some()).then_some(Verb::Use)
+                    (matches!(
+                        target.kind.id.as_str(),
+                        "minecraft:wolf" | "minecraft:cat" | "minecraft:parrot"
+                    ) && target.extra.tame
+                        || held.is_some())
+                    .then_some(Verb::Use)
                 })
         });
 
