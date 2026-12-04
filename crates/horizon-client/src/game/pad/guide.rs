@@ -102,7 +102,7 @@ impl Game<'_> {
         MenuFacts {
             under,
             carrying: self.carried.is_some(),
-            book: false,
+            book: self.pad_recipe_book_showing(),
             tabs: creative,
         }
     }
