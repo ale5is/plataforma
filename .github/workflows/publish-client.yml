@@ -34,6 +34,11 @@ jobs:
             echo "::error::Use a stable MAJOR.MINOR.PATCH version."
             exit 1
           }
+          python3 - "$CLIENT_VERSION" <<'PY'
+          import sys
+          if int(sys.argv[1].split(".")[0]) >= 1000:
+              raise SystemExit("Client major version must be below 1000.")
+          PY
 
       - name: Install Python for pinned exporter preparation
         uses: actions/setup-python@v5
