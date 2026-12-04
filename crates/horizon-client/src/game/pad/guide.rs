@@ -311,10 +311,46 @@ impl Game<'_> {
             let info = self.res.items().get(&stack.item)?;
             let id = info.id.trim_start_matches("minecraft:");
             Some(match id {
-                "bow" | "crossbow" => Verb::Shoot,
+                "bow" => {
+                    let has_ammo = self.creative
+                        || self.inventory.iter().flatten().any(|item| {
+                            matches!(
+                                item.item.as_str(),
+                                "minecraft:arrow"
+                                    | "minecraft:spectral_arrow"
+                                    | "minecraft:tipped_arrow"
+                            )
+                        });
+                    if !has_ammo {
+                        return None;
+                    }
+                    Verb::Shoot
+                }
+                "crossbow" => {
+                    if stack.data().is_some_and(|data| !data.charged.is_empty()) {
+                        Verb::Shoot
+                    } else {
+                        let has_ammo = self.creative
+                            || self.inventory.iter().flatten().any(|item| {
+                                matches!(
+                                    item.item.as_str(),
+                                    "minecraft:arrow"
+                                        | "minecraft:spectral_arrow"
+                                        | "minecraft:tipped_arrow"
+                                        | "minecraft:firework_rocket"
+                                )
+                            });
+                        if !has_ammo {
+                            return None;
+                        }
+                        Verb::Load
+                    }
+                }
                 "trident"
                 | "snowball"
                 | "egg"
+                | "blue_egg"
+                | "brown_egg"
                 | "ender_pearl"
                 | "ender_eye"
                 | "wind_charge"
