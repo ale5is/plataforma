@@ -26,6 +26,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Install Python for pinned exporter preparation
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
       - name: Validate requested client version
         shell: bash
         run: |
@@ -43,10 +48,6 @@ jobs:
               raise SystemExit("Each client version component must fit the launcher's SemVer parser.")
           PY
 
-      - name: Install Python for pinned exporter preparation
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
 
       - name: Require a newer client version before spending time on the build
         shell: bash
