@@ -16,7 +16,7 @@ github_env="$(to_posix_path "${GITHUB_ENV:?GITHUB_ENV is required}")"
 mkdir -p "$base_dir"
 
 gh api repos/gerdaroot/Horizon-Offline-Launcher/releases/tags/nightly > "$base_dir/release.json"
-python3 - "$base_dir/release.json" > "$base_dir/release.env" <<'PY'
+python - "$base_dir/release.json" > "$base_dir/release.env" <<'PY'
 import json, re, sys
 with open(sys.argv[1], encoding="utf-8") as f:
     release = json.load(f)
