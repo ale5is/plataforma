@@ -68,7 +68,10 @@ pub fn remote_releases() -> Result<Vec<RemoteRelease>, String> {
             semver::Version::parse(version)
                 .is_ok_and(|parsed| parsed.pre.is_empty() && parsed.build.is_empty())
         })
-        .ok_or_else(|| "The client release name must contain a stable client@MAJOR.MINOR.PATCH version.".to_string())?;
+        .ok_or_else(|| {
+            "The client release name must contain a stable client@MAJOR.MINOR.PATCH version."
+                .to_string()
+        })?;
     let tag = format!("client@{version}");
     let asset = release["assets"]
         .as_array()
