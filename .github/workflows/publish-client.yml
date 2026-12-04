@@ -43,6 +43,32 @@ jobs:
               raise SystemExit("Each client version component must fit the launcher's SemVer parser.")
           PY
 
+      - name: Require a newer client version before spending time on the build
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CLIENT_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          current_name="$(gh api repos/ale5is/plataforma/releases/tags/client --jq .name)"
+          [[ -n "$current_name" ]] || {
+            echo "::error::The existing client channel release has no title."
+            exit 1
+          }
+          current_version="${current_name##*client@}"
+          python3 - "$current_version" "$CLIENT_VERSION" <<'PY'
+          import re, sys
+          def version(value):
+              if not re.fullmatch(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)", value):
+                  raise SystemExit(f"Client release has an invalid SemVer: {value}")
+              parts = tuple(map(int, value.split(".")))
+              if parts[0] >= 1000:
+                  raise SystemExit("Client major version must be below 1000.")
+              return parts
+          if version(sys.argv[2]) <= version(sys.argv[1]):
+              raise SystemExit(f"New client version {sys.argv[2]} must be greater than current {sys.argv[1]}")
+          PY
+
       - name: Install Python for pinned exporter preparation
         uses: actions/setup-python@v5
         with:
