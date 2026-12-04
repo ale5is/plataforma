@@ -195,26 +195,34 @@ impl Launcher {
                     let version = tag.strip_prefix("client@").unwrap_or(&tag);
                     let title = format!("PavoHorizon {version}");
                     let mut line = published(&release.date, &release.time);
-                    let button = ui::quiet(
-                        SharedString::from(format!("install-{tag}")),
-                        tr("Install"),
-                        36.,
-                        &t,
-                    );
-                    let right = if self.importing_build
-                        || self.installing.is_some()
-                        || self.preparing
-                        || !self.removing.is_empty()
-                    {
-                        button.opacity(0.4).cursor_default().into_any_element()
+                    let right = if self.pavo_installing_tag.as_deref() == Some(tag.as_str()) {
+                        self.glass_progress(
+                            self.pavo_download_progress,
+                            tr("Installing"),
+                        )
+                        .into_any_element()
                     } else {
-                        let release = release.clone();
-                        button
-                            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                                this.install_pavo_build(&release, cx);
-                                cx.notify();
-                            }))
-                            .into_any_element()
+                        let button = ui::quiet(
+                            SharedString::from(format!("install-{tag}")),
+                            tr("Install"),
+                            36.,
+                            &t,
+                        );
+                        if self.importing_build
+                            || self.installing.is_some()
+                            || self.preparing
+                            || !self.removing.is_empty()
+                        {
+                            button.opacity(0.4).cursor_default().into_any_element()
+                        } else {
+                            let release = release.clone();
+                            button
+                                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                                    this.install_pavo_build(&release, cx);
+                                    cx.notify();
+                                }))
+                                .into_any_element()
+                        }
                     };
                     section = section.child(self.glass_version_card(
                         &tag,
