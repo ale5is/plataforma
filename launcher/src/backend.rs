@@ -1128,8 +1128,8 @@ fn launcher_signed_digest(tag: &str, asset: &str) -> Result<String, String> {
     )
 }
 
-/// Downloads `url` into `to`; the file is kept only if its SHA-256 is `sha256`, the signed (or
-/// pinned) one. A `size` of 0 takes the server's Content-Length for the progress.
+/// Downloads `url` into `to`; the file is kept only if its SHA-256 matches the expected digest.
+/// The caller determines how that digest is trusted. A `size` of 0 uses Content-Length for progress.
 pub(crate) fn download(
     url: &str,
     size: u64,
@@ -4078,7 +4078,7 @@ pub enum Msg {
     Native(Result<String, String>),
     /// An imported game build is installed (`build_import::import`): its version, or why not.
     Imported(Result<String, String>),
-    /// The authenticated PavoHorizon client release catalog.
+    /// The official PavoHorizon client release catalog.
     PavoReleases(Result<Vec<crate::build_import::RemoteRelease>, String>),
     /// Download progress for the PavoHorizon client archive (0.0 to 1.0).
     PavoProgress(f32),
