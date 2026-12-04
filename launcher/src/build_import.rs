@@ -39,6 +39,7 @@ pub struct RemoteRelease {
 }
 
 /// Reads all stable, versioned PavoHorizon releases with a valid signed Windows x64 package.
+/// This catalog is the only default-install source; external builds remain explicit imports.
 /// The release order comes from SemVer, never GitHub's publication-time order.
 pub fn remote_releases() -> Result<Vec<RemoteRelease>, String> {
     if !cfg!(all(target_os = "windows", target_arch = "x86_64")) {
