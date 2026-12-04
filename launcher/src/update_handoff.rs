@@ -426,7 +426,7 @@ mod tests {
         let whole = fs::read(&archive).unwrap();
         fs::write(&archive, &whole[..whole.len() / 2]).unwrap();
         let (result, placed) = placed_by(OLD, &staged, &work);
-        assert!(result.is_err_and(|e| e.contains("signed checksum")));
+        assert!(result.is_err_and(|e| e.contains("expected SHA-256 checksum")));
         assert_eq!(placed, None);
         let _ = fs::remove_dir_all(work);
     }
