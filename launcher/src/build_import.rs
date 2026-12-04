@@ -53,6 +53,11 @@ pub fn remote_releases() -> Result<Vec<RemoteRelease>, String> {
     let body = response.into_string().map_err(|e| e.to_string())?;
     let release: serde_json::Value =
         serde_json::from_str(&body).map_err(|e| format!("GitHub release data: {e}"))?;
+    Ok(vec![parse_remote_release(&release)?])
+}
+
+/// Validates the exact stable channel release and the only asset the launcher may install.
+fn parse_remote_release(release: &serde_json::Value) -> Result<RemoteRelease, String> {
     if release["tag_name"].as_str() != Some("client")
         || release["draft"].as_bool() != Some(false)
         || release["prerelease"].as_bool() != Some(false)
@@ -115,7 +120,6 @@ pub fn remote_releases() -> Result<Vec<RemoteRelease>, String> {
         sha256: sha256.to_ascii_lowercase(),
     }])
 }
-
 /// Downloads the client archive to a unique temporary file and checks its GitHub asset digest.
 pub fn download_remote_release(
     release: &RemoteRelease,
@@ -1154,6 +1158,68 @@ fn gone(path: &Path) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn client_release_fixture() -> serde_json::Value {
+        serde_json::json!({
+            "tag_name": "client",
+            "name": "PavoHorizon client@1.0.1",
+            "draft": false,
+            "prerelease": false,
+            "published_at": "2026-12-04T00:20:16Z",
+            "assets": [{
+                "name": "PavoHorizon-client-windows-x64.zip",
+                "browser_download_url": "https://github.com/ale5is/plataforma/releases/download/client/PavoHorizon-client-windows-x64.zip",
+                "size": 33_972_057_u64,
+                "digest": "sha256:41e3600bb2c4c5695693a0666ad238a2b48325a401a164c5dd3e97e496dd23f6"
+            }]
+        })
+    }
+
+    #[test]
+    fn client_channel_accepts_only_the_unsigned_stable_client_asset() {
+        let release = parse_remote_release(&client_release_fixture()).unwrap();
+        assert_eq!(release.tag, "client@1.0.1");
+        assert_eq!(release.name, "PavoHorizon client@1.0.1");
+        assert_eq!(release.size, 33_972_057);
+        assert_eq!(
+            release.sha256,
+            "41e3600bb2c4c5695693a0666ad238a2b48325a401a164c5dd3e97e496dd23f6"
+        );
+    }
+
+    #[test]
+    fn client_channel_rejects_wrong_tag_draft_and_prerelease() {
+        let mut release = client_release_fixture();
+        release["tag_name"] = serde_json::json!("client@1.0.1");
+        assert!(parse_remote_release(&release).is_err());
+
+        let mut release = client_release_fixture();
+        release["draft"] = serde_json::json!(true);
+        assert!(parse_remote_release(&release).is_err());
+
+        let mut release = client_release_fixture();
+        release["prerelease"] = serde_json::json!(true);
+        assert!(parse_remote_release(&release).is_err());
+    }
+
+    #[test]
+    fn client_channel_rejects_invalid_title_asset_digest_and_size() {
+        let mut release = client_release_fixture();
+        release["name"] = serde_json::json!("PavoHorizon client@nightly");
+        assert!(parse_remote_release(&release).is_err());
+
+        let mut release = client_release_fixture();
+        release["assets"][0]["name"] = serde_json::json!("PavoHorizon-windows-x64.zip");
+        assert!(parse_remote_release(&release).is_err());
+
+        let mut release = client_release_fixture();
+        release["assets"][0]["digest"] = serde_json::json!("sha256:bad");
+        assert!(parse_remote_release(&release).is_err());
+
+        let mut release = client_release_fixture();
+        release["assets"][0]["size"] = serde_json::json!(0);
+        assert!(parse_remote_release(&release).is_err());
+    }
 
     #[test]
     fn imported_versions_list_includes_external_game_releases() {
