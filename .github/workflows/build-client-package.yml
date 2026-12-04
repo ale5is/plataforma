@@ -160,8 +160,7 @@ jobs:
             echo "::error::Minecraft JAR files must not be bundled."
             exit 1
           fi
-          sha256sum "$archive" > dist/SHA256SUMS
-          (cd dist && sha256sum --check --strict SHA256SUMS)
+          (cd dist && sha256sum PavoHorizon-client-windows-x64.zip > SHA256SUMS && sha256sum --check --strict SHA256SUMS)
 
       - name: Move the mutable client tag to this build
         shell: bash
