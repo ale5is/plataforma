@@ -27,10 +27,11 @@ This is **Horizon Offline Launcher** (`gerdaroot/Horizon-Offline-Launcher`), a f
   `.github/workflows/publish-client.yml`; the workflow verifies the pinned upstream reference
   Nightly before using its complete game-file layout as a build input. The package itself is
   self-contained and contains no Minecraft JARs.
-- **Upstream Nightly signatures** remain a separate trust path for upstream Horizon archives and
-  manually imported external builds; they are not the signature mechanism for the PavoHorizon client
-  channel. Native mods take sources and commits from this fork, else from upstream
-  (`native_mods::either_repo`, `backend::UPSTREAM_REPO`).
+- **Upstream Nightly signatures** are checked when CI downloads the pinned reference archive
+  used to assemble the PavoHorizon package. Manually imported external builds remain explicitly
+  user-supplied and are not authenticated by that check. Neither path signs or authenticates the
+  PavoHorizon `client` release. Native mods take sources and commits from this fork, else from
+  upstream (`native_mods::either_repo`, `backend::UPSTREAM_REPO`).
 - The protocol reads a compressed packet like vanilla's Inflater: exactly the declared size, without
   needing the stream's end (`horizon-protocol` frame.rs, `Inflater::inflate`).
 - Horizon's GitHub mirror serves upstream's repository only (`github::mirror_url_with`).
