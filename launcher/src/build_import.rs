@@ -1649,6 +1649,16 @@ mod tests {
     }
 
     #[test]
+    fn remote_install_rejects_a_modified_download_before_opening_the_archive() {
+        let root = dir("modified-client-download");
+        let archive = root.join("pavohorizon-client@1.0.0-123-0.zip");
+        fs::write(&archive, b"modified after download").unwrap();
+        let error = import_pavo_remote(&archive, &"0".repeat(64)).unwrap_err();
+        assert!(error.contains("SHA-256"), "{error}");
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn client_archive_digest_is_checked_again_before_installation() {
         let root = dir("client-archive-digest");
         let archive = root.join(REMOTE_ASSET);
