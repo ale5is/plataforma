@@ -839,7 +839,7 @@ fn newest_launcher_tags(refs: &serde_json::Value) -> Vec<String> {
 /// The newest Horizon release that has a build for this platform.
 pub fn latest(releases: &[Release]) -> Option<&Release> {
     // Legacy external-release helper only. PavoHorizon first-run installation uses its
-    // separately signed client@X.Y.Z package, never this upstream release catalog.
+    // separately published unsigned client@X.Y.Z package, never this upstream release catalog.
     releases.iter().find(|r| r.asset.is_some() && !r.prerelease)
 }
 
