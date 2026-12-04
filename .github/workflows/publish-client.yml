@@ -210,7 +210,7 @@ jobs:
         with:
           tag_name: ${{ env.CLIENT_RELEASE_TAG }}
           target_commitish: ${{ github.sha }}
-          name: PavoHorizon ${{ github.ref_name }}
+          name: PavoHorizon 1.0.0
           body: |
             Official PavoHorizon Windows x64 package built from this repository.
 
