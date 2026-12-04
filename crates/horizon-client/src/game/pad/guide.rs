@@ -400,7 +400,7 @@ impl Game<'_> {
                 || name.ends_with("_fence_gate")
                 || name.ends_with("_button")
                 || matches!(
-                    name.as_str(),
+                    name.as_ref(),
                     "minecraft:lever"
                         | "minecraft:bell"
                         | "minecraft:note_block"
