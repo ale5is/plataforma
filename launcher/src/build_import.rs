@@ -82,13 +82,20 @@ pub fn remote_releases() -> Result<Vec<RemoteRelease>, String> {
         .ok_or_else(|| format!("The client release has no {REMOTE_ASSET} asset."))?;
     let url = asset["browser_download_url"]
         .as_str()
-        .filter(|url| url.starts_with("https://github.com/ale5is/plataforma/releases/download/client/"))
+        .filter(|url| {
+            url.starts_with("https://github.com/ale5is/plataforma/releases/download/client/")
+        })
         .ok_or_else(|| "The client release has an unexpected download URL.".to_string())?;
     let sha256 = asset["digest"]
         .as_str()
         .and_then(|digest| digest.strip_prefix("sha256:"))
-        .filter(|digest| digest.len() == 64 && digest.bytes().all(|byte| byte.is_ascii_hexdigit()))
-        .ok_or_else(|| "GitHub did not provide a valid SHA-256 asset digest for the client package.".to_string())?;
+        .filter(|digest| {
+            digest.len() == 64 && digest.bytes().all(|byte| byte.is_ascii_hexdigit())
+        })
+        .ok_or_else(|| {
+            "GitHub did not provide a valid SHA-256 asset digest for the client package."
+                .to_string()
+        })?;
     let published_at = release["published_at"].as_str().unwrap_or_default();
     let size = asset["size"]
         .as_u64()
