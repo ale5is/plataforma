@@ -6,12 +6,14 @@ on:
       - main
     paths:
       - ".github/workflows/publish-launcher.yml"
+      - "launcher/**"
+      - "packaging/windows/**"
 
 permissions:
   contents: read
 
 concurrency:
-  group: pavohorizon-launcher-manual-release
+  group: pavohorizon-launcher-channel
   cancel-in-progress: false
 
 jobs:
@@ -136,7 +138,16 @@ jobs:
           (cd dist && sha256sum --check --strict SHA256SUMS)
           ! find dist -maxdepth 1 -type f | grep -Eq '\.sig$'
 
-      - name: Publish manual-download launcher release
+      - name: Move the mutable launcher tag to this build
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -f launcher "$GITHUB_SHA"
+          git push origin refs/tags/launcher --force
+
+      - name: Publish or replace the launcher channel release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: launcher
