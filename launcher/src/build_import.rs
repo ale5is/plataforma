@@ -110,7 +110,7 @@ fn parse_remote_release(release: &serde_json::Value) -> Result<RemoteRelease, St
     if size == 0 || size > MAX_PACKAGE_BYTES {
         return Err("The PavoHorizon client package has an invalid or excessive size.".into());
     }
-    Ok(vec![RemoteRelease {
+    Ok(RemoteRelease {
         tag,
         name: name.to_owned(),
         date: published_at.chars().take(10).collect(),
@@ -118,7 +118,7 @@ fn parse_remote_release(release: &serde_json::Value) -> Result<RemoteRelease, St
         url: url.to_owned(),
         size,
         sha256: sha256.to_ascii_lowercase(),
-    }])
+    })
 }
 /// Downloads the client archive to a unique temporary file and checks its GitHub asset digest.
 pub fn download_remote_release(
