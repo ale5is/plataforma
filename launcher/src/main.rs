@@ -266,7 +266,7 @@ struct Launcher {
     pavo_download_progress: Option<f32>,
     pavo_installing_tag: Option<String>,
     import_error: Option<String>,
-    /// The authenticated PavoHorizon release catalog and its install pipeline.
+    /// The PavoHorizon client channel and its install pipeline.
     pavo_releases: Load<Vec<build_import::RemoteRelease>>,
     /// Native mods (`native_mods`, on the Mods page): the build's step while it runs, why it
     /// failed, and the warning before a build while it is open, with the mods it names.
@@ -1105,8 +1105,8 @@ impl Launcher {
                     {
                         // Recover a first-run preparation interrupted by closing the launcher:
                         // the complete PavoHorizon package may already be installed even though
-                        // its Minecraft resources are not. This uses the local signed package and
-                        // Mojang files, so a temporary GitHub API outage cannot block recovery.
+                        // its Minecraft resources are not. Recovery uses the local package and
+                        // Mojang files, so a temporary GitHub API outage cannot block it.
                         let installed_pavo = self
                             .installed
                             .iter()
@@ -1118,10 +1118,27 @@ impl Launcher {
                                 )
                             })
                             .cloned();
-                        if let Some(tag) = installed_pavo.filter(|tag| !backend::is_prepared(tag)) {
-                            // Prepare PavoHorizon even if the player has an explicitly selected
-                            // imported version. Preparing the official client must not steal that
-                            // selection; the user can switch to PavoHorizon whenever they choose.
+                        let latest = match &self.pavo_releases {
+                            Load::Ready(releases) => releases.first().cloned(),
+                            _ => None,
+                        };
+                        let installed_version = installed_pavo
+                            .as_deref()
+                            .and_then(build_import::pavo_release_tag);
+                        let update_available = latest.as_ref().is_some_and(|release| {
+                            installed_version.as_deref().is_none_or(|installed| {
+                                backend::compare_versions(&release.tag, installed).is_gt()
+                            })
+                        });
+                        if update_available {
+                            if let Some(latest) = latest {
+                                self.install_pavo_build(&latest, cx);
+                            }
+                        } else if let Some(tag) =
+                            installed_pavo.filter(|tag| !backend::is_prepared(tag))
+                        {
+                            // Prepare the newest installed PavoHorizon package without
+                            // changing an explicitly selected external installation.
                             if self.settings.selected.as_deref().is_none_or(|selected| {
                                 !self.installed.iter().any(|v| v == selected)
                             }) {
@@ -1129,11 +1146,9 @@ impl Launcher {
                                 let _ = self.save_settings();
                             }
                             self.prepare_version(tag, backend::MinecraftFrom::Mojang);
-                        } else if !self.installed.iter().any(|tag| build_import::is_pavo(tag)) {
-                            if let Load::Ready(releases) = &self.pavo_releases {
-                                if let Some(latest) = releases.first().cloned() {
-                                    self.install_pavo_build(&latest, cx);
-                                }
+                        } else if installed_pavo.is_none() {
+                            if let Some(latest) = latest {
+                                self.install_pavo_build(&latest, cx);
                             }
                         }
                     }
