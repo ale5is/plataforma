@@ -272,7 +272,7 @@ impl Game<'_> {
             }
         });
 
-        let target = if let Some((index, _, _)) = mob {
+        let target = if mob.is_some() {
             Target::Entity {
                 attackable: true,
                 takes: mob_takes,
@@ -370,7 +370,7 @@ impl Game<'_> {
             using: active,
             hands_busy: self.using.is_some(),
             riding: self.riding.is_some(),
-            vehicle_jumps: self.riding.is_some(),
+            vehicle_jumps: self.jumpable_mount(),
             on_ground,
             in_water,
             flying,
