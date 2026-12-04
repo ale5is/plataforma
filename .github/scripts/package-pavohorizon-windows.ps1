@@ -12,11 +12,11 @@ if ($Version -notmatch '^client@(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*
 if (-not (Test-Path -LiteralPath $BaseArchive -PathType Leaf)) {
     throw "The verified complete reference client archive is missing: $BaseArchive"
 }
-$displayVersion = $Version.Substring("client@".Length)
+$displayVersion = $Version
 $stage = Join-Path $env:RUNNER_TEMP "pavohorizon-package"
 $baseExtract = Join-Path $env:RUNNER_TEMP "pavohorizon-reference-client"
 $dist = Join-Path $root "dist"
-$archive = Join-Path $dist "PavoHorizon-windows-x64.zip"
+$archive = Join-Path $dist "PavoHorizon-client-windows-x64.zip"
 
 Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue
 Remove-Item -LiteralPath $baseExtract -Recurse -Force -ErrorAction SilentlyContinue
