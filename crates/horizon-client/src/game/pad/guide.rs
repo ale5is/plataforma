@@ -268,6 +268,9 @@ impl Game<'_> {
         let sneaking = self.keys.contains(&KeyCode::ShiftLeft);
         let mob_takes = mob.as_ref().and_then(|(index, _, _)| {
             let target = self.mobs.get(*index)?;
+            if self.is_level_player(target.id as i32) {
+                return None;
+            }
             let item = held.map_or("", |stack| stack.item.as_str());
             let species = target.kind.id.as_str();
             if target.kind.food.iter().any(|food| food.as_str() == item) {
