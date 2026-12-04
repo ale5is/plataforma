@@ -1698,7 +1698,7 @@ impl Launcher {
     }
 
     /// Installs a selected compatible external game release. PavoHorizon itself uses its
-    /// separately signed, self-contained package and never enters this game-release installer.
+    /// self-contained package from the client channel and never enters this game-release installer.
     fn install_with(&mut self, release: &Release) {
         if release.asset.is_none() || self.removing.contains(&release.tag) {
             return;
@@ -1908,7 +1908,7 @@ impl Launcher {
                 }
                 None => text(theme::MICRO)
                     .text_color(t.danger)
-                    .child("No signed PavoHorizon release is available."),
+                    .child("No PavoHorizon client package is available."),
             },
         };
         let action: AnyElement = if self.importing_build {
@@ -1967,7 +1967,7 @@ impl Launcher {
                         .into_any_element(),
                     Load::Ready(_) => div()
                         .text_color(t.muted)
-                        .child(tr("No signed release available"))
+                        .child(tr("No client package available"))
                         .into_any_element(),
                 },
             }
@@ -5163,7 +5163,7 @@ impl Launcher {
             }))
             .children(self.import_error.clone().map(|e| notice(e, &t)))
             // Only locally installed external builds appear under Imported; the official
-            // PavoHorizon catalog above contains our own signed client packages.
+            // PavoHorizon catalog above contains the package from our client release channel.
             .children(self.local_builds("PavoHorizon", build_import::is_pavo, None, &on_disk, cx))
             .children(self.local_builds(
                 "Imported versions",
