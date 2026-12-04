@@ -3,6 +3,7 @@ use super::super::{Game, Screen};
 use horizon_client::gamepad::{GuideDetail, Rect};
 use horizon_client::gameplay_guide::{self, Active, Facts, MenuFacts, Row, Target, Under, Verb};
 use horizon_client::hud::HudBatch;
+use horizon_client::items::ItemStack;
 use horizon_client::pad_glyph;
 use winit::keyboard::KeyCode;
 
@@ -183,6 +184,55 @@ impl Game<'_> {
         }
     }
 
+    /// Whether Pick Block would put the selected entity's item in the inventory.
+    fn pad_guide_can_pick(&self, stack: &ItemStack) -> bool {
+        self.creative
+            || self.inventory[..36]
+                .iter()
+                .flatten()
+                .any(|item| item.same_item_same_components(stack))
+    }
+
+    /// Contextual action for boats, minecarts, paintings and item frames.
+    fn pad_guide_object(&self, id: i32, distance: f64) -> Option<Verb> {
+        let sneaking = self.keys.contains(&KeyCode::ShiftLeft);
+        if let Some(cart) = self.carts.iter().find(|cart| cart.id as i32 == id) {
+            use super::super::minecarts::CartKind;
+            let ridden = self.riding == Some(cart.id)
+                || self.mobs.iter().any(|mob| mob.extra.mount == Some(cart.id));
+            let game_master = self.can_use_game_master_blocks();
+            return match cart.kind {
+                _ if cart.kind.interact_passes(sneaking, ridden, game_master) => None,
+                CartKind::Rideable => Some(Verb::Ride),
+                CartKind::Chest | CartKind::Hopper => Some(Verb::Open),
+                _ => Some(Verb::Use),
+            };
+        }
+        if let Some(index) = self.boats.iter().position(|boat| boat.id as i32 == id) {
+            let boat = &self.boats[index];
+            let room = self.boat_has_room(index);
+            if boat.chest && (sneaking || self.riding.is_some() || !room) {
+                return Some(Verb::Open);
+            }
+            let rideable =
+                !sneaking && boat.out_of_control < 60.0 && self.riding.is_none() && room;
+            return rideable.then_some(Verb::Ride);
+        }
+        if self
+            .painting_hit()
+            .is_some_and(|(_, hit_distance)| (hit_distance - distance).abs() < 1e-6)
+        {
+            return None;
+        }
+        if let Some(frame) = self.item_frames.iter().find(|frame| frame.id as i32 == id) {
+            let hands_full = self.held().is_some() || self.offhand.is_some();
+            if frame.fixed || (frame.item.is_none() && !hands_full) {
+                return None;
+            }
+        }
+        Some(Verb::Use)
+    }
+
     fn guide_keys_width(
         atlas: &horizon_client::hud::HudAtlas,
         row: &Row,
@@ -201,8 +251,16 @@ impl Game<'_> {
             .and_then(Option::as_ref)
             .is_some();
         let off = self.offhand.is_some();
-        let block = self.pick();
-        let mob = self.mob_hit();
+        let attack = self.pick_entity_hit();
+        let object = self
+            .remote_object_hit(false)
+            .filter(|hit| self.before_block(hit.distance))
+            .filter(|hit| self.mob_hit().is_none_or(|(_, distance, _)| hit.distance < distance));
+        let mob = self
+            .mob_hit()
+            .filter(|(_, distance, _)| object.is_none() && self.before_block(*distance));
+        let entity = attack.is_some() || object.is_some() || mob.is_some();
+        let block = if entity { None } else { self.pick() };
         let held = self.held().or(self.offhand.as_ref());
 
         // Don't label every creature as a generic attack target: show the action
@@ -343,10 +401,29 @@ impl Game<'_> {
             }
         });
 
-        let target = if mob.is_some() {
+        let object_takes = object
+            .as_ref()
+            .and_then(|hit| self.pad_guide_object(hit.id, hit.distance));
+        let entity_takes = if self.spectator() {
+            self.spectator_crosshair().then_some(Verb::Open)
+        } else {
+            object_takes.or(mob_takes)
+        };
+        let picked = if entity {
+            attack
+                .flatten()
+                .and_then(|id| self.entity_pick_result(id))
+                .is_some_and(|stack| self.pad_guide_can_pick(&stack))
+        } else {
+            block.as_ref().is_some_and(|hit| {
+                self.picked_stack(hit.pos, false)
+                    .is_some_and(|stack| self.pad_guide_can_pick(&stack))
+            })
+        };
+        let target = if entity {
             Target::Entity {
-                attackable: true,
-                takes: mob_takes,
+                attackable: attack.is_some(),
+                takes: entity_takes,
             }
         } else if block.is_some() {
             Target::Block {
@@ -468,12 +545,12 @@ impl Game<'_> {
         Facts {
             spectator: self.spectator(),
             target,
-            item_use: if block_takes.is_some() || mob_takes.is_some() {
+            item_use: if block_takes.is_some() || entity_takes.is_some() {
                 None
             } else {
                 item_use
             },
-            can_pick: block.is_some() || mob.is_some(),
+            can_pick: picked,
             using: active,
             hands_busy: self.using.is_some(),
             riding: self.riding.is_some(),
