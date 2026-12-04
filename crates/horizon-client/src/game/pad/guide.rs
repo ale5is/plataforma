@@ -377,7 +377,7 @@ impl Game<'_> {
                 {
                     Verb::Equip
                 }
-                _ if info.block.is_some() => Verb::Place,
+                _ if info.block.is_some() && block.is_some() => Verb::Place,
                 _ => Verb::Use,
             })
         });
