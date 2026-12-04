@@ -59,7 +59,7 @@ jobs:
           current_release="$(mktemp)"
           trap 'rm -f "$current_release"' EXIT
           gh api repos/ale5is/plataforma/releases/tags/client > "$current_release"
-          python3 - "$current_release" "$CLIENT_VERSION" <<'PY'
+          python - "$current_release" "$CLIENT_VERSION" <<'PY'
           import json, re, sys
           with open(sys.argv[1], encoding="utf-8") as f:
               release = json.load(f)
