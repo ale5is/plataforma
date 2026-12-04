@@ -1850,34 +1850,40 @@ impl Launcher {
             .filter(|tag| build_import::is_pavo(tag))
             .filter_map(|tag| build_import::pavo_release_tag(tag))
             .max_by(|a, b| backend::compare_versions(a, b));
-        let update_available = match &self.pavo_release {
-            Load::Ready(release) => {
-                installed_pavo
-                    && installed_pavo_version.as_deref().is_none_or(|installed| {
-                        backend::compare_versions(&release.tag, installed).is_gt()
-                    })
-            }
-            _ => false,
+        let latest = match &self.pavo_release {
+            Load::Ready(releases) => releases.first(),
+            _ => None,
         };
+        let update_available = latest.is_some_and(|release| {
+            installed_pavo
+                && installed_pavo_version.as_deref().is_none_or(|installed| {
+                    backend::compare_versions(&release.tag, installed).is_gt()
+                })
+        });
         let details = match &self.pavo_release {
             Load::Loading => text(theme::MICRO)
                 .text_color(t.muted)
-                .child("Checking the latest PavoHorizon release…"),
+                .child("Checking PavoHorizon releases…"),
             Load::Failed(error) => text(theme::MICRO)
                 .text_color(t.danger)
                 .child(format!("Could not check PavoHorizon: {error}")),
-            Load::Ready(release) => {
-                let version = release.tag.strip_prefix("client@").unwrap_or("1.0");
-                text(theme::MICRO)
-                    .text_color(t.muted)
-                    .child(if update_available {
-                        format!("Update available · {version} · {}", release.date)
-                    } else if installed_pavo {
-                        format!("PavoHorizon {version} installed · {}", release.tag)
-                    } else {
-                        format!("PavoHorizon {version} · {} · {}", release.tag, release.date)
-                    })
-            }
+            Load::Ready(releases) => match releases.first() {
+                Some(release) => {
+                    let version = release.tag.strip_prefix("client@").unwrap_or("1.0");
+                    text(theme::MICRO)
+                        .text_color(t.muted)
+                        .child(if update_available {
+                            format!("Update available · {version} · {}", release.date)
+                        } else if installed_pavo {
+                            format!("PavoHorizon {version} installed · {}", release.tag)
+                        } else {
+                            format!("PavoHorizon {version} · {} · {}", release.tag, release.date)
+                        })
+                }
+                None => text(theme::MICRO)
+                    .text_color(t.danger)
+                    .child("No signed PavoHorizon release is available."),
+            },
         };
         let action: AnyElement = if self.importing_build {
             div()
@@ -1897,8 +1903,8 @@ impl Launcher {
                 )
                 .into_any_element()
         } else {
-            match &self.pavo_release {
-                Load::Ready(release) => {
+            match latest {
+                Some(release) => {
                     let version = release.tag.strip_prefix("client@").unwrap_or("1.0");
                     let label = if !installed_pavo {
                         format!("Install PavoHorizon {version}")
@@ -1907,6 +1913,7 @@ impl Launcher {
                     } else {
                         format!("PavoHorizon {version} installed")
                     };
+                    let release = release.clone();
                     let button = button("install-pavohorizon", label, Kind::Secondary, &t);
                     let button = if (installed_pavo && !update_available)
                         || self.installing.is_some()
@@ -1915,22 +1922,28 @@ impl Launcher {
                     {
                         disabled(button)
                     } else {
-                        button.on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                        button.on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                             this.install_pavo_build(&release, cx);
                         }))
                     };
                     button.into_any_element()
                 }
-                Load::Failed(_) => button("retry-pavohorizon", "Retry", Kind::Secondary, &t)
-                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                        this.fetch_pavo_release();
-                        cx.notify();
-                    }))
-                    .into_any_element(),
-                Load::Loading => div()
-                    .text_color(t.muted)
-                    .child(tr("Checking release…"))
-                    .into_any_element(),
+                None => match &self.pavo_release {
+                    Load::Failed(_) => button("retry-pavohorizon", "Retry", Kind::Secondary, &t)
+                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                            this.fetch_pavo_release();
+                            cx.notify();
+                        }))
+                        .into_any_element(),
+                    Load::Loading => div()
+                        .text_color(t.muted)
+                        .child(tr("Checking releases…"))
+                        .into_any_element(),
+                    Load::Ready(_) => div()
+                        .text_color(t.muted)
+                        .child(tr("No signed release available"))
+                        .into_any_element(),
+                },
             }
         };
         plate(&t)
