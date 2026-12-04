@@ -43,6 +43,11 @@ jobs:
               raise SystemExit("Each client version component must fit the launcher's SemVer parser.")
           PY
 
+      - name: Install Python for pinned exporter preparation
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
       - name: Require a newer client version before spending time on the build
         shell: bash
         env:
@@ -69,10 +74,6 @@ jobs:
               raise SystemExit(f"New client version {sys.argv[2]} must be greater than current {sys.argv[1]}")
           PY
 
-      - name: Install Python for pinned exporter preparation
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
 
       - name: Install stable Rust
         uses: dtolnay/rust-toolchain@stable
