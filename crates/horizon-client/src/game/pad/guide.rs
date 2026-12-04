@@ -69,11 +69,32 @@ impl Game<'_> {
                 (Some(a), Some(b)) => a.same_item_same_components(b),
                 _ => false,
             };
+            let accepts = self.carried.as_ref().is_none_or(|carried| {
+                if self.refuses(slot, carried) {
+                    return false;
+                }
+                if (500..504).contains(&slot) {
+                    const ARMOR: [&str; 4] = ["head", "chest", "legs", "feet"];
+                    return self
+                        .res
+                        .items()
+                        .get(&carried.item)
+                        .is_some_and(|item| item.equip_slot.as_deref() == Some(ARMOR[slot - 500]));
+                }
+                let max = self
+                    .res
+                    .items()
+                    .get(&carried.item)
+                    .map_or(64, |item| item.max_stack);
+                !stack.as_ref().is_some_and(|there| {
+                    there.same_item_same_components(carried) && there.count >= max
+                })
+            });
             Under::Slot {
                 item: stack.is_some(),
                 same,
                 result: slot == 200,
-                accepts: true,
+                accepts,
             }
         } else {
             Under::Nothing
