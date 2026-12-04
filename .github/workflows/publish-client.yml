@@ -126,6 +126,9 @@ jobs:
       - name: Test resource preparer
         run: cargo test --locked -p horizon-prepare
 
+      - name: Test upstream release signature verifier
+        run: cargo test --locked -p horizon-release-sign
+
       - name: Build PavoHorizon game and resource preparer
         run: cargo build --release --locked -p horizon-client --bin horizon-client -p horizon-prepare --bin horizon-prepare
 
