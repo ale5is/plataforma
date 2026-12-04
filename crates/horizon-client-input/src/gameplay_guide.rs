@@ -460,7 +460,7 @@ mod tests {
                 (Button::RightStick, "key.sneak"),
                 (Button::LeftStick, "key.sprint"),
                 (Button::North, "key.inventory"),
-                (Button::DPadDown, "horizon.controller.guide.drop"),
+                (Button::East, "horizon.controller.guide.drop"),
                 (Button::West, "horizon.controller.guide.swap"),
             ]
         );
