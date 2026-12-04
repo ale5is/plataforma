@@ -1266,6 +1266,17 @@ mod tests {
         let mut release = client_release_fixture();
         release["assets"][0]["size"] = serde_json::json!(MAX_PACKAGE_BYTES + 1);
         assert!(parse_remote_release(&release).is_err());
+
+        let mut release = client_release_fixture();
+        release["assets"][0]["name"] = serde_json::json!(REMOTE_ASSET);
+        release["assets"].as_array_mut().unwrap().push(
+            client_release_fixture()["assets"][0].clone(),
+        );
+        assert!(parse_remote_release(&release).is_err());
+
+        let mut release = client_release_fixture();
+        release["name"] = serde_json::json!("PavoHorizon client@1.18446744073709551616.0");
+        assert!(parse_remote_release(&release).is_err());
     }
 
     #[test]
