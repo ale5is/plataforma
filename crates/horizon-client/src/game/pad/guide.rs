@@ -284,7 +284,8 @@ impl Game<'_> {
                 .res
                 .facts()
                 .get(self.world.block(hit.pos[0], hit.pos[1], hit.pos[2]))
-                .name;
+                .name
+                .clone();
             let opens = matches!(
                 name.as_str(),
                 "minecraft:chest"
