@@ -1129,11 +1129,11 @@ impl Launcher {
                                 let _ = self.save_settings();
                             }
                             self.prepare_version(tag, backend::MinecraftFrom::Mojang);
-                        } else if let Load::Ready(releases) = &self.pavo_release
-                            && !self.installed.iter().any(|tag| build_import::is_pavo(tag))
-                        {
-                            if let Some(latest) = releases.first().cloned() {
-                                self.install_pavo_build(&latest, cx);
+                        } else if !self.installed.iter().any(|tag| build_import::is_pavo(tag)) {
+                            if let Load::Ready(releases) = &self.pavo_release {
+                                if let Some(latest) = releases.first().cloned() {
+                                    self.install_pavo_build(&latest, cx);
+                                }
                             }
                         }
                     }
