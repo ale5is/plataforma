@@ -334,7 +334,9 @@ impl Game<'_> {
         });
 
         let breakable = block.as_ref().is_some_and(|hit| {
-            self.res
+            !self.spectator()
+                && !self.block_action_restricted(hit.pos)
+                && self.res
                 .items()
                 .can_destroy_block(self.held(), self.creative)
                 && (self.creative
@@ -392,7 +394,12 @@ impl Game<'_> {
                         | "minecraft:campfire"
                         | "minecraft:cauldron"
                 );
-            if opens {
+            let secondary = sneaking && (main || off);
+            if self.spectator() {
+                opens.then_some(Verb::Open)
+            } else if secondary {
+                None
+            } else if opens {
                 Some(Verb::Open)
             } else if interactive {
                 Some(Verb::Use)
@@ -545,12 +552,12 @@ impl Game<'_> {
         Facts {
             spectator: self.spectator(),
             target,
-            item_use: if block_takes.is_some() || entity_takes.is_some() {
+            item_use: if self.spectator() || block_takes.is_some() || entity_takes.is_some() {
                 None
             } else {
                 item_use
             },
-            can_pick: picked,
+            can_pick: picked && !self.spectator(),
             using: active,
             hands_busy: self.using.is_some(),
             riding: self.riding.is_some(),
