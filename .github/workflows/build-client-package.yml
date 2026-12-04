@@ -1,6 +1,10 @@
 name: Build PavoHorizon Windows x64 client package
 
 on:
+  pull_request:
+    branches:
+      - main
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
   push:
     branches:
@@ -9,13 +13,18 @@ on:
       - ".github/workflows/build-client-package.yml"
       - ".github/workflows/publish-client.yml"
       - ".github/scripts/package-pavohorizon-windows.ps1"
+      - "tools/ci/download-reference-client.sh"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "LICENSE"
+      - "THIRD_PARTY_NOTICES.md"
       - "launcher/**"
-      - "crates/horizon-client/**"
-      - "crates/horizon-prepare/**"
-      - "crates/horizon-release-sign/**"
-      - "mods/horizon/src/test/java/**"
+      - "crates/**"
+      - "mods/horizon/src/**"
+      - "native-hooks.json"
       - "research-lock.json"
       - "tools/ci/prepare-pavohorizon-exporters.py"
+      - "tools/ci/reference-client-release-key.txt"
       - "tools/prepare_native_client.py"
 
 permissions:
@@ -31,7 +40,7 @@ jobs:
     timeout-minutes: 180
     env:
       RUSTFLAGS: -C target-feature=+crt-static
-      CLIENT_VERSION: client@0.0.0
+      CLIENT_VERSION: 0.0.0
     steps:
       - uses: actions/checkout@v4
 
@@ -55,8 +64,11 @@ jobs:
       - name: Check launcher workspace formatting
         run: cargo fmt --manifest-path launcher/Cargo.toml --all --check
 
-      - name: Test resource preparer and release signing
+      - name: Test resource preparer
         run: cargo test --locked -p horizon-prepare -p horizon-release-sign
+
+      - name: Test launcher install and import flows
+        run: cargo test --manifest-path launcher/Cargo.toml --locked
 
       - name: Check release preparation script syntax
         run: python -m py_compile tools/ci/prepare-pavohorizon-exporters.py
@@ -67,15 +79,21 @@ jobs:
       - name: Download pinned Mojang inputs and compile verified Java exporters
         run: python tools/ci/prepare-pavohorizon-exporters.py
 
+      - name: Download and authenticate the complete reference Windows distribution
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash tools/ci/download-reference-client.sh
+
       - name: Assemble and inspect the complete Windows x64 package
         shell: pwsh
         run: |
-          & ".github/scripts/package-pavohorizon-windows.ps1" -Version $env:CLIENT_VERSION -Commit $env:GITHUB_SHA
+          & ".github/scripts/package-pavohorizon-windows.ps1" -Version $env:CLIENT_VERSION -Commit $env:GITHUB_SHA -BaseArchive $env:PAVOHORIZON_BASE_ARCHIVE
 
       - name: Upload compiled PavoHorizon package
         uses: actions/upload-artifact@v4
         with:
-          name: PavoHorizon-windows-x64-package
-          path: dist/PavoHorizon-windows-x64.zip
+          name: PavoHorizon-client-windows-x64-package
+          path: dist/PavoHorizon-client-windows-x64.zip
           if-no-files-found: error
           retention-days: 14

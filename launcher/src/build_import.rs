@@ -24,88 +24,109 @@ const RECORD: &str = "imported.json";
 const MAX_PROGRAM: u64 = 1 << 30;
 
 const REMOTE_REPO: &str = "ale5is/plataforma";
-const REMOTE_ASSET: &str = "PavoHorizon-windows-x64.zip";
+const REMOTE_ASSET: &str = "PavoHorizon-client-windows-x64.zip";
 const MAX_PACKAGE_BYTES: u64 = 4 << 30;
+const MAX_PACKAGE_ENTRIES: usize = 100_000;
 
-/// The latest PavoHorizon client release signed by this fork's client-only key.
+/// The single mutable PavoHorizon client channel published at the `client` release tag.
 #[derive(Clone, Debug)]
 pub struct RemoteRelease {
+    /// Version encoded in the release name (for example `client@1.0.0`).
     pub tag: String,
     pub name: String,
     pub date: String,
+    pub time: String,
     pub url: String,
     pub size: u64,
+    /// GitHub asset digest, used only to detect accidental download corruption.
     pub sha256: String,
 }
 
-/// Reads the newest stable, versioned PavoHorizon release and its Windows x64 package.
-pub fn latest_remote_release() -> Result<RemoteRelease, String> {
+/// Reads only the release whose Git tag is exactly `client`.
+/// Publishing a newer package replaces the asset in this one mutable channel.
+pub fn remote_releases() -> Result<Vec<RemoteRelease>, String> {
     if !cfg!(all(target_os = "windows", target_arch = "x86_64")) {
         return Err("The published PavoHorizon client is currently for Windows x64.".into());
     }
     let response = backend::get(&format!(
-        "https://api.github.com/repos/{REMOTE_REPO}/releases?per_page=100"
+        "https://api.github.com/repos/{REMOTE_REPO}/releases/tags/client"
     ))?;
     let body = response.into_string().map_err(|e| e.to_string())?;
-    let releases: serde_json::Value =
+    let release: serde_json::Value =
         serde_json::from_str(&body).map_err(|e| format!("GitHub release data: {e}"))?;
-    let mut selected = None;
-    let mut signature_error = None;
-    // GitHub returns releases by publication time, not semantic version. A backfilled or
-    // re-published older tag must never become the launcher's "latest" client by accident.
-    for release in stable_client_releases(&releases) {
-        let tag = release["tag_name"]
-            .as_str()
-            .expect("stable_client_releases only returns tagged releases");
-        // Never trust the GitHub API digest by itself. The signed SHA256SUMS must authorize
-        // this exact tag and client archive using the dedicated PavoHorizon client key.
-        let digest = match crate::signed::client_digest(tag, REMOTE_ASSET, backend::fetch_small) {
-            Ok(digest) => digest,
-            Err(error) => {
-                signature_error = Some(format!("{tag}: {error}"));
-                continue;
-            }
-        };
-        selected = Some((release, digest));
-        break;
+    Ok(vec![parse_remote_release(&release)?])
+}
+
+/// Validates the exact stable channel release and the only asset the launcher may install.
+fn parse_remote_release(release: &serde_json::Value) -> Result<RemoteRelease, String> {
+    if release["tag_name"].as_str() != Some("client")
+        || release["draft"].as_bool() != Some(false)
+        || release["prerelease"].as_bool() != Some(false)
+    {
+        return Err("The PavoHorizon stable client release tag is unavailable.".into());
     }
-    let (release, digest) = selected.ok_or_else(|| {
-        signature_error.unwrap_or_else(|| {
-            "No signed PavoHorizon client release was found. Unsigned builds cannot be installed as updates.".into()
-        })
-    })?;
-    let tag = release["tag_name"]
+    let name = release["name"]
         .as_str()
-        .ok_or("The latest PavoHorizon build has no tag.")?
-        .to_owned();
-    let asset = release["assets"]
+        .ok_or_else(|| "The client release has no semantic-version title.".to_string())?;
+    let version = name
+        .strip_prefix("PavoHorizon client@")
+        .filter(|version| {
+            semver::Version::parse(version).is_ok_and(|parsed| {
+                parsed.major < 1000 && parsed.pre.is_empty() && parsed.build.is_empty()
+            })
+        })
+        .ok_or_else(|| {
+            "The client release name must contain a stable client@MAJOR.MINOR.PATCH version."
+                .to_string()
+        })?;
+    let tag = format!("client@{version}");
+    let assets = release["assets"]
         .as_array()
-        .into_iter()
-        .flatten()
-        .find(|asset| asset["name"].as_str() == Some(REMOTE_ASSET))
-        .ok_or_else(|| format!("{tag} has no {REMOTE_ASSET} asset."))?;
+        .ok_or_else(|| "The client release has no valid asset list.".to_string())?;
+    let mut matching_assets = assets
+        .iter()
+        .filter(|asset| asset["name"].as_str() == Some(REMOTE_ASSET));
+    let asset = matching_assets
+        .next()
+        .ok_or_else(|| format!("The client release has no {REMOTE_ASSET} asset."))?;
+    if matching_assets.next().is_some() {
+        return Err(format!(
+            "The client release contains more than one {REMOTE_ASSET} asset."
+        ));
+    }
+    let expected_url =
+        format!("https://github.com/{REMOTE_REPO}/releases/download/client/{REMOTE_ASSET}");
     let url = asset["browser_download_url"]
         .as_str()
-        .filter(|url| url.starts_with("https://github.com/ale5is/plataforma/releases/download/"))
-        .ok_or("The PavoHorizon asset has an unexpected download URL.")?;
+        .filter(|url| *url == expected_url.as_str())
+        .ok_or_else(|| "The client release has an unexpected download URL.".to_string())?;
+    let sha256 = asset["digest"]
+        .as_str()
+        .and_then(|digest| digest.strip_prefix("sha256:"))
+        .filter(|digest| digest.len() == 64 && digest.bytes().all(|byte| byte.is_ascii_hexdigit()))
+        .ok_or_else(|| {
+            "GitHub did not provide a valid SHA-256 asset digest for the client package."
+                .to_string()
+        })?;
+    let published_at = release["published_at"].as_str().unwrap_or_default();
+    let size = asset["size"]
+        .as_u64()
+        .ok_or_else(|| "The client release has no valid asset size.".to_string())?;
+    if size == 0 || size > MAX_PACKAGE_BYTES {
+        return Err("The PavoHorizon client package has an invalid or excessive size.".into());
+    }
     Ok(RemoteRelease {
         tag,
-        name: release["name"].as_str().unwrap_or("PavoHorizon").to_owned(),
-        date: release["published_at"]
-            .as_str()
-            .unwrap_or_default()
-            .chars()
-            .take(10)
-            .collect(),
+        name: name.to_owned(),
+        date: published_at.chars().take(10).collect(),
+        time: published_at.get(11..16).unwrap_or_default().to_owned(),
         url: url.to_owned(),
-        size: asset["size"]
-            .as_u64()
-            .ok_or("The PavoHorizon asset has no size.")?,
-        sha256: digest.to_owned(),
+        size,
+        sha256: sha256.to_ascii_lowercase(),
     })
 }
 
-/// Downloads the client archive to a unique temporary file and verifies its signed SHA-256 digest.
+/// Downloads the client archive to a unique temporary file and checks its GitHub asset digest.
 pub fn download_remote_release(
     release: &RemoteRelease,
     progress: impl Fn(f32),
@@ -257,7 +278,7 @@ pub fn base_versions(installed: &[String]) -> Option<Vec<String>> {
         .collect()
 }
 
-/// A version Horizon published and signed: a release or a Nightly.
+/// A version Horizon published: a release or a Nightly.
 fn official(version: &str) -> bool {
     backend::is_game_tag(version) || crate::nightly::date_of(version).is_some()
 }
@@ -324,20 +345,15 @@ pub fn import_remote(path: &Path, requested: Option<&str>) -> Result<String, Str
     import_inner(path, requested, true, None)
 }
 
-/// Installs the complete, signed PavoHorizon distribution as an independent version folder.
-/// No Horizon Nightly or other preinstalled game directory is used as a base.
-pub fn import_pavo_remote(path: &Path) -> Result<String, String> {
+/// Installs the complete PavoHorizon distribution as an independent version folder.
+/// No signature or signing key is required; the download digest is checked before extraction.
+pub fn import_pavo_remote(path: &Path, expected_sha256: &str) -> Result<String, String> {
+    // Recheck the GitHub asset digest at the installation boundary. The temporary download
+    // may have been replaced or modified after download_remote_release returned.
+    verify_archive_sha256(path, expected_sha256)?;
     let release_tag = remote_tag_from_path(path)
-        .ok_or("The downloaded PavoHorizon release has no valid stable version tag.")?;
-    verify_remote_archive(path, &release_tag)?;
-    install_pavo_package(path, &release_tag)
-}
-
-/// Re-check the tag-bound signature and archive digest at the installation boundary. This
-/// protects callers other than the normal download button too, and closes a temp-file swap gap.
-fn verify_remote_archive(path: &Path, tag: &str) -> Result<(), String> {
-    let expected = crate::signed::client_digest(tag, REMOTE_ASSET, backend::fetch_small)?;
-    verify_archive_sha256(path, &expected)
+        .ok_or("The downloaded PavoHorizon release has no valid client version.")?;
+    install_pavo_package(path, &release_tag, expected_sha256)
 }
 
 fn verify_archive_sha256(path: &Path, expected: &str) -> Result<(), String> {
@@ -366,17 +382,25 @@ fn verify_archive_sha256(path: &Path, expected: &str) -> Result<(), String> {
         .map(|byte| format!("{byte:02x}"))
         .collect();
     if actual != expected {
-        return Err("The PavoHorizon package does not match its signed SHA-256 digest.".into());
+        return Err(
+            "The PavoHorizon package does not match the SHA-256 digest supplied by GitHub.".into(),
+        );
     }
     Ok(())
 }
 
-/// Extracts the signed package without allowing absolute paths, parent traversal or oversized
+/// Extracts the package without allowing absolute paths, parent traversal or oversized
 /// entries. The package is staged in a private directory and is not visible as installed yet.
 fn extract_pavo_package(archive_path: &Path, destination: &Path) -> Result<(), String> {
     let file = fs::File::open(archive_path).map_err(|e| format!("Could not open package: {e}"))?;
     let mut archive =
         zip::ZipArchive::new(file).map_err(|e| format!("Invalid PavoHorizon ZIP: {e}"))?;
+    if archive.len() > MAX_PACKAGE_ENTRIES {
+        return Err(format!(
+            "PavoHorizon package contains too many entries ({}; limit {MAX_PACKAGE_ENTRIES}).",
+            archive.len()
+        ));
+    }
     let mut total = 0u64;
     for index in 0..archive.len() {
         let mut entry = archive
@@ -389,7 +413,13 @@ fn extract_pavo_package(archive_path: &Path, destination: &Path) -> Result<(), S
         let relative = entry
             .enclosed_name()
             .ok_or_else(|| format!("Unsafe path in PavoHorizon package: {entry_name}"))?;
+        let reserved_staging_name = relative.components().count() == 1
+            && relative.file_name().is_some_and(|name| {
+                name.to_string_lossy()
+                    .eq_ignore_ascii_case(".pavohorizon-package.zip")
+            });
         if relative.as_os_str().is_empty()
+            || reserved_staging_name
             || relative
                 .components()
                 .any(|part| !matches!(part, std::path::Component::Normal(_)))
@@ -478,7 +508,7 @@ fn validate_pavo_package(
             ));
         }
     }
-    // A signed package must carry the complete, source-matched exporter bytecode. The
+    // The package must carry the complete, source-matched exporter bytecode. The
     // installed launcher then needs only Mojang's normal Java runtime, never javac or Nightly.
     if !horizon_prepare::exporters::available(dir) {
         return Err(
@@ -549,7 +579,11 @@ fn is_windows_x64_pe(bytes: &[u8]) -> bool {
 }
 
 /// Publishes the complete package into its immutable, versioned folder only after all checks pass.
-fn install_pavo_package(path: &Path, release_tag: &str) -> Result<String, String> {
+fn install_pavo_package(
+    path: &Path,
+    release_tag: &str,
+    expected_sha256: &str,
+) -> Result<String, String> {
     let versions = backend::version_dir("");
     let tag = release_tag.to_owned();
     let destination = versions.join(&tag);
@@ -577,6 +611,12 @@ fn install_pavo_package(path: &Path, release_tag: &str) -> Result<String, String
         .iter()
         .map(|byte| format!("{byte:02x}"))
         .collect::<String>();
+    if archive_hash != expected_sha256 {
+        return Err(
+            "The PavoHorizon package changed before installation; its SHA-256 no longer matches GitHub."
+                .into(),
+        );
+    }
     if destination.join(".installed").is_file() {
         let existing = fs::read_to_string(destination.join(PAVO_RECORD))
             .ok()
@@ -598,15 +638,35 @@ fn install_pavo_package(path: &Path, release_tag: &str) -> Result<String, String
         ));
     }
     static INSTALLS: AtomicUsize = AtomicUsize::new(0);
-    let suffix = INSTALLS.fetch_add(1, Ordering::Relaxed);
-    let partial =
-        versions
-            .join(".importing")
-            .join(format!("{}-{}-{suffix}", tag, std::process::id()));
-    fs::create_dir_all(&partial)
-        .map_err(|e| format!("Could not stage PavoHorizon package: {e}"))?;
+    let staging_root = versions.join(".importing");
+    fs::create_dir_all(&staging_root)
+        .map_err(|e| format!("Could not create PavoHorizon staging directory: {e}"))?;
+    // Never reuse a leftover staging folder from an interrupted installation. If a process ID
+    // and counter happen to collide with an old folder, simply choose another suffix.
+    let partial = loop {
+        let suffix = INSTALLS.fetch_add(1, Ordering::Relaxed);
+        let candidate = staging_root.join(format!("{}-{}-{suffix}", tag, std::process::id()));
+        match fs::create_dir(&candidate) {
+            Ok(()) => break candidate,
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(error) => {
+                return Err(format!(
+                    "Could not create a fresh PavoHorizon staging directory: {error}"
+                ));
+            }
+        }
+    };
     let result = (|| -> Result<(), String> {
-        extract_pavo_package(path, &partial)?;
+        // Extract only a private staged copy that independently matches the GitHub digest.
+        // This prevents a replacement of the shared temporary download between hashing and ZIP
+        // extraction from changing the bytes that are actually installed.
+        let staged_archive = partial.join(".pavohorizon-package.zip");
+        fs::copy(path, &staged_archive)
+            .map_err(|e| format!("Could not stage verified PavoHorizon archive: {e}"))?;
+        verify_archive_sha256(&staged_archive, expected_sha256)?;
+        extract_pavo_package(&staged_archive, &partial)?;
+        fs::remove_file(&staged_archive)
+            .map_err(|e| format!("Could not remove staged PavoHorizon archive: {e}"))?;
         let metadata = validate_pavo_package(&partial, release_tag, false)?;
         let mut record = pavo_record(None, &archive_hash, release_tag);
         record["commit"] = metadata["commit"].clone();
@@ -638,47 +698,13 @@ fn pavo_record(base: Option<&str>, sha256: &str, release_tag: &str) -> serde_jso
     })
 }
 
-/// Stable official releases in descending semantic-version order, independent of the
-/// publication order returned by GitHub.
-fn stable_client_releases(releases: &serde_json::Value) -> Vec<&serde_json::Value> {
-    let mut candidates: Vec<_> = releases
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter(|release| {
-            !release["draft"].as_bool().unwrap_or(true)
-                && !release["prerelease"].as_bool().unwrap_or(true)
-                && release["assets"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .any(|asset| asset["name"].as_str() == Some(REMOTE_ASSET))
-                && release["tag_name"]
-                    .as_str()
-                    .is_some_and(is_stable_client_tag)
-        })
-        .collect();
-    candidates.sort_by(|a, b| {
-        let version = |release: &&serde_json::Value| {
-            semver::Version::parse(
-                release["tag_name"]
-                    .as_str()
-                    .unwrap()
-                    .strip_prefix("client@")
-                    .unwrap(),
-            )
-            .unwrap()
-        };
-        version(b).cmp(&version(a))
-    });
-    candidates
-}
-
 /// Stable official client tags use exactly `client@MAJOR.MINOR.PATCH`.
 fn is_stable_client_tag(tag: &str) -> bool {
     tag.strip_prefix("client@")
         .and_then(|version| semver::Version::parse(version).ok())
-        .is_some_and(|version| version.pre.is_empty() && version.build.is_empty())
+        .is_some_and(|version| {
+            version.major < 1000 && version.pre.is_empty() && version.build.is_empty()
+        })
 }
 
 /// Replaces the marker through a same-directory staging file, preserving the old complete
@@ -1185,6 +1211,97 @@ fn gone(path: &Path) -> std::io::Result<()> {
 mod tests {
     use super::*;
 
+    fn client_release_fixture() -> serde_json::Value {
+        serde_json::json!({
+            "tag_name": "client",
+            "name": "PavoHorizon client@1.0.0",
+            "draft": false,
+            "prerelease": false,
+            "published_at": "2026-12-04T00:20:16Z",
+            "assets": [{
+                "name": "PavoHorizon-client-windows-x64.zip",
+                "browser_download_url": "https://github.com/ale5is/plataforma/releases/download/client/PavoHorizon-client-windows-x64.zip",
+                "size": 33_972_057_u64,
+                "digest": "sha256:41e3600bb2c4c5695693a0666ad238a2b48325a401a164c5dd3e97e496dd23f6"
+            }]
+        })
+    }
+
+    #[test]
+    fn client_channel_parses_stable_release_metadata() {
+        let release = parse_remote_release(&client_release_fixture()).unwrap();
+        assert_eq!(release.tag, "client@1.0.0");
+        assert_eq!(release.name, "PavoHorizon client@1.0.0");
+        assert_eq!(release.size, 33_972_057);
+        assert_eq!(
+            release.sha256,
+            "41e3600bb2c4c5695693a0666ad238a2b48325a401a164c5dd3e97e496dd23f6"
+        );
+    }
+
+    #[test]
+    fn client_channel_rejects_wrong_tag_draft_and_prerelease() {
+        let mut release = client_release_fixture();
+        release["tag_name"] = serde_json::json!("client@1.0.1");
+        assert!(parse_remote_release(&release).is_err());
+
+        let mut release = client_release_fixture();
+        release["draft"] = serde_json::json!(true);
+        assert!(parse_remote_release(&release).is_err());
+
+        let mut release = client_release_fixture();
+        release["prerelease"] = serde_json::json!(true);
+        assert!(parse_remote_release(&release).is_err());
+    }
+
+    #[test]
+    fn client_channel_rejects_invalid_title_asset_digest_and_size() {
+        let mut release = client_release_fixture();
+        release["name"] = serde_json::json!("PavoHorizon client@nightly");
+        assert!(parse_remote_release(&release).is_err());
+
+        let mut release = client_release_fixture();
+        release["name"] = serde_json::json!("Other client@1.0.0");
+        assert!(parse_remote_release(&release).is_err());
+
+        let mut release = client_release_fixture();
+        release["name"] = serde_json::json!("PavoHorizon client@1000.0.0");
+        assert!(parse_remote_release(&release).is_err());
+
+        let mut release = client_release_fixture();
+        release["assets"][0]["name"] = serde_json::json!("PavoHorizon-windows-x64.zip");
+        assert!(parse_remote_release(&release).is_err());
+
+        let mut release = client_release_fixture();
+        release["assets"][0]["browser_download_url"] =
+            serde_json::json!("https://example.test/PavoHorizon-client-windows-x64.zip");
+        assert!(parse_remote_release(&release).is_err());
+
+        let mut release = client_release_fixture();
+        release["assets"][0]["digest"] = serde_json::json!("sha256:bad");
+        assert!(parse_remote_release(&release).is_err());
+
+        let mut release = client_release_fixture();
+        release["assets"][0]["size"] = serde_json::json!(0);
+        assert!(parse_remote_release(&release).is_err());
+
+        let mut release = client_release_fixture();
+        release["assets"][0]["size"] = serde_json::json!(MAX_PACKAGE_BYTES + 1);
+        assert!(parse_remote_release(&release).is_err());
+
+        let mut release = client_release_fixture();
+        release["assets"][0]["name"] = serde_json::json!(REMOTE_ASSET);
+        release["assets"]
+            .as_array_mut()
+            .unwrap()
+            .push(client_release_fixture()["assets"][0].clone());
+        assert!(parse_remote_release(&release).is_err());
+
+        let mut release = client_release_fixture();
+        release["name"] = serde_json::json!("PavoHorizon client@1.18446744073709551616.0");
+        assert!(parse_remote_release(&release).is_err());
+    }
+
     #[test]
     fn imported_versions_list_includes_external_game_releases() {
         assert!(is_visible_imported_version("imported-20261202-abcdef0"));
@@ -1570,48 +1687,29 @@ mod tests {
     }
 
     #[test]
-    fn official_release_selection_uses_semver_not_github_publication_order() {
-        let releases = serde_json::json!([
-            {
-                "tag_name": "client@1.9.0",
-                "draft": false,
-                "prerelease": false,
-                "assets": [{"name": REMOTE_ASSET}]
-            },
-            {
-                "tag_name": "client@1.10.0",
-                "draft": false,
-                "prerelease": false,
-                "assets": [{"name": REMOTE_ASSET}]
-            },
-            {
-                "tag_name": "client@9.0.0-rc.1",
-                "draft": false,
-                "prerelease": true,
-                "assets": [{"name": REMOTE_ASSET}]
-            },
-            {
-                "tag_name": "client@2.0.0",
-                "draft": true,
-                "prerelease": false,
-                "assets": [{"name": REMOTE_ASSET}]
-            },
-            {
-                "tag_name": "client@99.0.0",
-                "draft": false,
-                "prerelease": false,
-                "assets": [{"name": "other.zip"}]
-            }
-        ]);
-        let ordered = stable_client_releases(&releases);
-        assert_eq!(ordered.len(), 2);
-        assert_eq!(ordered[0]["tag_name"], "client@1.10.0");
-        assert_eq!(ordered[1]["tag_name"], "client@1.9.0");
+    fn official_client_channel_is_a_single_mutable_release_not_a_tag_catalog() {
+        let release = client_release_fixture();
+        let parsed = parse_remote_release(&release).unwrap();
+        assert_eq!(parsed.tag, "client@1.0.0");
+
+        let mut versioned_tag = release;
+        versioned_tag["tag_name"] = serde_json::json!("client@1.0.1");
+        assert!(parse_remote_release(&versioned_tag).is_err());
     }
 
     #[test]
-    fn signed_client_archive_digest_is_checked_again_before_installation() {
-        let root = dir("signed-client-digest");
+    fn remote_install_rejects_a_modified_download_before_opening_the_archive() {
+        let root = dir("modified-client-download");
+        let archive = root.join("pavohorizon-client@1.0.0-123-0.zip");
+        fs::write(&archive, b"modified after download").unwrap();
+        let error = import_pavo_remote(&archive, &"0".repeat(64)).unwrap_err();
+        assert!(error.contains("SHA-256"), "{error}");
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn client_archive_digest_is_checked_again_before_installation() {
+        let root = dir("client-archive-digest");
         let archive = root.join(REMOTE_ASSET);
         fs::write(&archive, b"trusted client package").unwrap();
         let expected = Sha256::digest(b"trusted client package")

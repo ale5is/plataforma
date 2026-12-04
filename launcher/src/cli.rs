@@ -1269,33 +1269,40 @@ fn execute(command: Cmd, as_json: bool) -> Result<(), String> {
             // The private signed Horizon game base is a dependency of PavoHorizon, not a
             // player-facing version choice. The default CLI catalog mirrors the GUI's Pavo-only
             // client panel. Nightlies and other game distributions require --imported.
-            let release = build_import::latest_remote_release()?;
+            let releases = build_import::remote_releases()?;
             let installed = backend::installed();
-            let is_installed = installed.iter().any(|version| {
-                build_import::is_pavo(version)
-                    && build_import::pavo_release_tag(version).as_deref()
-                        == Some(release.tag.as_str())
-            });
-            let item = serde_json::json!({
-                "tag": release.tag,
-                "name": release.name,
-                "date": release.date,
-                "available_here": true,
-                "installed": is_installed,
-            });
+            let items = releases
+                .iter()
+                .map(|release| {
+                    let is_installed = installed.iter().any(|version| {
+                        build_import::is_pavo(version)
+                            && build_import::pavo_release_tag(version).as_deref()
+                                == Some(release.tag.as_str())
+                    });
+                    serde_json::json!({
+                        "tag": release.tag,
+                        "name": release.name,
+                        "date": release.date,
+                        "available_here": true,
+                        "installed": is_installed,
+                    })
+                })
+                .collect::<Vec<_>>();
             if as_json {
-                json(serde_json::Value::Array(vec![item]));
+                json(serde_json::Value::Array(items));
             } else {
-                println!(
-                    "{:<24} {}  {}",
-                    release.tag,
-                    release.date,
-                    if is_installed {
-                        "installed"
-                    } else {
-                        "PavoHorizon 1.0"
-                    }
-                );
+                for (release, item) in releases.iter().zip(items.iter()) {
+                    println!(
+                        "{:<24} {}  {}",
+                        release.tag,
+                        release.date,
+                        if item["installed"] == true {
+                            "installed"
+                        } else {
+                            "PavoHorizon"
+                        }
+                    );
+                }
             }
         }
         Cmd::Install {
@@ -1318,18 +1325,26 @@ fn execute(command: Cmd, as_json: bool) -> Result<(), String> {
             tag,
             imported: false,
         } => {
-            let release = build_import::latest_remote_release()?;
-            if tag != "latest" && tag != release.tag {
-                return Err(format!(
-                    "{tag} is not a PavoHorizon client release. The default install command accepts only latest ({}) ; use versions --imported and install --imported for a Horizon game base.",
-                    release.tag
-                ));
+            let releases = build_import::remote_releases()?;
+            let release = if tag == "latest" {
+                releases.first().cloned()
+            } else {
+                releases.iter().find(|release| release.tag == tag).cloned()
             }
+            .ok_or_else(|| {
+                format!(
+                    "{tag} is not the current PavoHorizon client channel version. Use versions to see the available client; use versions --imported and install --imported for external game distributions."
+                )
+            })?;
+            let display_version = release.tag.strip_prefix("client@").unwrap_or(&release.tag);
             let path = build_import::download_remote_release(
                 &release,
-                progress(format!("Downloading PavoHorizon 1.0 · {}", release.tag)),
+                progress(format!(
+                    "Downloading PavoHorizon {display_version} · {}",
+                    release.tag
+                )),
             )?;
-            let imported = build_import::import_pavo_remote(&path);
+            let imported = build_import::import_pavo_remote(&path, &release.sha256);
             let _ = std::fs::remove_file(&path);
             let installed = imported?;
             // The CLI command explicitly requested the official PavoHorizon client.
@@ -1346,7 +1361,7 @@ fn execute(command: Cmd, as_json: bool) -> Result<(), String> {
                 }));
             } else {
                 println!(
-                    "Installed PavoHorizon 1.0 ({}) as {installed}.",
+                    "Installed PavoHorizon {display_version} ({}) as {installed}.",
                     release.tag
                 );
             }

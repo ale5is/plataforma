@@ -1204,5 +1204,12 @@
   "Install or import a compatible game build first: an imported client needs its game files.": "Сначала установите или импортируйте совместимую сборку игры: импортированному клиенту нужны файлы игры.",
   "Installing the official PavoHorizon client…": "Установка официального клиента PavoHorizon…",
   "Manually imported builds and external game versions appear here. Select one to use it, or remove it here.": "Здесь отображаются сборки, импортированные вручную, и внешние версии игры. Выберите версию для запуска или удалите её.",
-  "Preparing Minecraft resources…": "Подготовка ресурсов Minecraft…"
+  "Preparing Minecraft resources…": "Подготовка ресурсов Minecraft…",
+  "All published PavoHorizon releases are installed.": "Все опубликованные версии PavoHorizon установлены.",
+  "Checking releases…": "Проверка версий…",
+  "Couldn't load PavoHorizon releases. {error}": "Не удалось загрузить версии PavoHorizon. {error}",
+  "Loading PavoHorizon client…": "Загрузка клиента PavoHorizon…",
+  "No PavoHorizon client package is available.": "Пакет клиента PavoHorizon недоступен.",
+  "No client package available": "Пакет клиента недоступен",
+  "PavoHorizon releases": "Версии PavoHorizon"
 }

@@ -1,4 +1,4 @@
 # Upstream public key used to verify signed game and server archives mirrored into PavoHorizon.
-# It does not authorize PavoHorizon launcher updates; those remain disabled until a separate
-# PavoHorizon signing key is configured.
+# It does not authorize PavoHorizon launcher updates; those require the separate key in
+# pavohorizon-launcher-keys.txt. The official PavoHorizon client channel is unsigned.
 uzGcg2Sc1fAl26IpR2jEnhbmRhXTaiTyO9eWc2cpK1E=

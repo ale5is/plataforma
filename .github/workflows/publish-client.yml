@@ -1,27 +1,83 @@
-name: Publish signed PavoHorizon Windows x64 package
+name: Publish unsigned PavoHorizon Windows x64 client channel
 
 on:
-  push:
-    tags:
-      - "client@*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Stable client version to publish (MAJOR.MINOR.PATCH)
+        required: true
+        type: string
 
 permissions:
   contents: read
 
 concurrency:
-  group: pavohorizon-client-release-${{ github.ref }}
+  group: pavohorizon-client-channel
   cancel-in-progress: false
 
 jobs:
   build:
+    if: github.ref == 'refs/heads/main'
     runs-on: windows-latest
     timeout-minutes: 180
     env:
       RUSTFLAGS: -C target-feature=+crt-static
-      CLIENT_RELEASE_TAG: ${{ github.ref_name }}
-      CLIENT_VERSION: ${{ github.ref_name }}
+      CLIENT_VERSION: ${{ inputs.version }}
     steps:
       - uses: actions/checkout@v4
+
+      - name: Install Python for pinned exporter preparation
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Validate requested client version
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$CLIENT_VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || {
+            echo "::error::Use a stable MAJOR.MINOR.PATCH version."
+            exit 1
+          }
+          python - "$CLIENT_VERSION" <<'PY'
+          import sys
+          parts = tuple(map(int, sys.argv[1].split(".")))
+          if parts[0] >= 1000:
+              raise SystemExit("Client major version must be below 1000.")
+          if any(part > 2**64 - 1 for part in parts):
+              raise SystemExit("Each client version component must fit the launcher's SemVer parser.")
+          PY
+
+
+      - name: Require a newer client version before spending time on the build
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CLIENT_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          current_release="$(mktemp)"
+          trap 'rm -f "$current_release"' EXIT
+          gh api repos/ale5is/plataforma/releases/tags/client > "$current_release"
+          python - "$current_release" "$CLIENT_VERSION" <<'PY'
+          import json, re, sys
+          with open(sys.argv[1], encoding="utf-8") as f:
+              release = json.load(f)
+          if release.get("tag_name") != "client" or release.get("draft") or release.get("prerelease"):
+              raise SystemExit("The current client channel must be the published stable release at the exact client tag.")
+          def version(title):
+              match = re.fullmatch(r"PavoHorizon client@((0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))", title or "")
+              if not match:
+                  raise SystemExit(f"Existing client release title is invalid: {title!r}")
+              parts = tuple(map(int, match.group(1).split(".")))
+              if parts[0] >= 1000 or any(part > 2**64 - 1 for part in parts):
+                  raise SystemExit("Client version components are outside the launcher's supported SemVer range.")
+              return parts
+          current = version(release.get("name"))
+          requested = version("PavoHorizon client@" + sys.argv[2])
+          if requested <= current:
+              raise SystemExit(f"New client version {sys.argv[2]} must be greater than current {release['name']}")
+          PY
 
       - name: Install stable Rust
         uses: dtolnay/rust-toolchain@stable
@@ -38,23 +94,14 @@ jobs:
       - name: Check launcher workspace formatting
         run: cargo fmt --manifest-path launcher/Cargo.toml --all --check
 
-      - name: Test launcher install, import and signature flows
+      - name: Test launcher install and import flows
         run: cargo test --manifest-path launcher/Cargo.toml --locked
 
       - name: Test resource preparer
         run: cargo test --locked -p horizon-prepare
 
-      - name: Test release-signing crate
+      - name: Test upstream release signature verifier
         run: cargo test --locked -p horizon-release-sign
-
-      - name: Validate stable release tag
-        shell: bash
-        run: |
-          set -euo pipefail
-          if [[ ! "$CLIENT_RELEASE_TAG" =~ ^client@(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
-            echo "::error::Only stable client@MAJOR.MINOR.PATCH tags can publish the official package."
-            exit 1
-          fi
 
       - name: Build PavoHorizon game and resource preparer
         run: cargo build --release --locked -p horizon-client --bin horizon-client -p horizon-prepare --bin horizon-prepare
@@ -62,145 +109,127 @@ jobs:
       - name: Download pinned Mojang inputs and compile verified Java exporters
         run: python tools/ci/prepare-pavohorizon-exporters.py
 
-      - name: Assemble and inspect the complete Windows x64 package
-        shell: pwsh
-        run: |
-          & ".github/scripts/package-pavohorizon-windows.ps1" -Version $env:CLIENT_VERSION -Commit $env:GITHUB_SHA
-
-      - name: Sign the complete package with the PavoHorizon client key
+      - name: Download and authenticate the complete reference Windows distribution
         shell: bash
         env:
-          PAVOHORIZON_CLIENT_SIGNING_KEY: ${{ secrets.PAVOHORIZON_CLIENT_SIGNING_KEY }}
+          GH_TOKEN: ${{ github.token }}
+        run: bash tools/ci/download-reference-client.sh
+
+      - name: Assemble and inspect the complete unsigned Windows x64 package
+        shell: pwsh
         run: |
-          set -euo pipefail
-          if [[ -z "$PAVOHORIZON_CLIENT_SIGNING_KEY" ]]; then
-            echo "::error::PAVOHORIZON_CLIENT_SIGNING_KEY is not configured."
-            exit 1
-          fi
+          & ".github/scripts/package-pavohorizon-windows.ps1" -Version $env:CLIENT_VERSION -Commit $env:GITHUB_SHA -BaseArchive $env:PAVOHORIZON_BASE_ARCHIVE
 
-          public_key_file="crates/horizon-release-sign/pavohorizon-client-keys.txt"
-          trusted_public_key="$(grep -E '^[A-Za-z0-9+/=]{40,}$' "$public_key_file" | head -n1 | tr -d '\r\n')"
-          key_der="$(mktemp)"
-          derived_der="$(mktemp)"
-          pinned_der="$(mktemp)"
-          pinned_pem="$(mktemp)"
-          message="$(mktemp)"
-          signature="$(mktemp)"
-          trap 'rm -f "$key_der" "$derived_der" "$pinned_der" "$pinned_pem" "$message" "$signature"' EXIT
-
-          printf '%s' "$PAVOHORIZON_CLIENT_SIGNING_KEY" | base64 --decode > "$key_der"
-          openssl pkey -inform DER -in "$key_der" -pubout -outform DER > "$derived_der"
-          derived_public_key="$(tail -c 32 "$derived_der" | base64 | tr -d '\r\n')"
-          if [[ "$derived_public_key" != "$trusted_public_key" ]]; then
-            echo "::error::The configured signing key does not match the committed PavoHorizon client public key."
-            exit 1
-          fi
-
-          RELEASE_SIGNING_KEY="$PAVOHORIZON_CLIENT_SIGNING_KEY" bash tools/ci/sign_release.sh "$CLIENT_RELEASE_TAG" dist/PavoHorizon-windows-x64.zip
-          (cd dist && sha256sum --check --strict SHA256SUMS)
-          printf '\x30\x2a\x30\x05\x06\x03\x2b\x65\x70\x03\x21\x00' > "$pinned_der"
-          printf '%s' "$trusted_public_key" | base64 --decode >> "$pinned_der"
-          openssl pkey -inform DER -pubin -in "$pinned_der" -out "$pinned_pem"
-          printf 'horizon release %s\n' "$CLIENT_RELEASE_TAG" > "$message"
-          cat dist/SHA256SUMS >> "$message"
-          sed -n '1p' dist/SHA256SUMS.sig | base64 --decode > "$signature"
-          openssl pkeyutl -verify -rawin -pubin -inkey "$pinned_pem" -in "$message" -sigfile "$signature"
-
-      - name: Upload signed full-package artifact
+      - name: Upload unsigned client package artifact
         uses: actions/upload-artifact@v4
         with:
-          name: PavoHorizon-windows-x64-release
-          path: |
-            dist/PavoHorizon-windows-x64.zip
-            dist/SHA256SUMS
-            dist/SHA256SUMS.sig
+          name: PavoHorizon-client-windows-x64
+          path: dist/PavoHorizon-client-windows-x64.zip
           if-no-files-found: error
           retention-days: 7
 
   publish:
     needs: build
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: write
-    env:
-      CLIENT_RELEASE_TAG: ${{ github.ref_name }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
 
-      - name: Download signed package artifact
+      - name: Download unsigned client package
         uses: actions/download-artifact@v4
         with:
-          name: PavoHorizon-windows-x64-release
+          name: PavoHorizon-client-windows-x64
           path: dist
 
-      - name: Verify the downloaded package, metadata, checksum and signature
+      - name: Validate package, metadata, and ZIP integrity
         shell: bash
+        env:
+          CLIENT_VERSION: ${{ inputs.version }}
+          CLIENT_COMMIT: ${{ github.sha }}
         run: |
           set -euo pipefail
-          archive="PavoHorizon-windows-x64.zip"
-          public_key_file="crates/horizon-release-sign/pavohorizon-client-keys.txt"
-
-          for file in "dist/$archive" dist/SHA256SUMS dist/SHA256SUMS.sig; do
-            if [[ ! -s "$file" ]]; then
-              echo "::error::Required signed package file is missing or empty: $file"
-              exit 1
-            fi
-          done
-
-          if [[ "$(wc -l < dist/SHA256SUMS | tr -d ' ')" != "1" ]] ||
-             ! grep -Eq '^[0-9a-f]{64} [ *]PavoHorizon-windows-x64[.]zip$' dist/SHA256SUMS; then
-            echo "::error::SHA256SUMS must contain exactly the complete Windows x64 package."
-            exit 1
-          fi
-          (cd dist && sha256sum --check --strict SHA256SUMS)
-
-          trusted_public_key="$(grep -E '^[A-Za-z0-9+/=]{40,}$' "$public_key_file" | head -n1 | tr -d '\r\n')"
-          if [[ -z "$trusted_public_key" ]]; then
-            echo "::error::No valid pinned PavoHorizon client public key was found."
-            exit 1
-          fi
-
+          archive="dist/PavoHorizon-client-windows-x64.zip"
+          test -s "$archive"
+          unzip -tq "$archive"
           work="$(mktemp -d)"
           trap 'rm -rf "$work"' EXIT
-          printf '\x30\x2a\x30\x05\x06\x03\x2b\x65\x70\x03\x21\x00' > "$work/client-public.der"
-          printf '%s' "$trusted_public_key" | base64 --decode >> "$work/client-public.der"
-          openssl pkey -inform DER -pubin -in "$work/client-public.der" -out "$work/client-public.pem"
-          printf 'horizon release %s\n' "$CLIENT_RELEASE_TAG" > "$work/message"
-          cat dist/SHA256SUMS >> "$work/message"
-          sed -n '1p' dist/SHA256SUMS.sig | base64 --decode > "$work/signature"
-          test -s "$work/signature"
-          openssl pkeyutl -verify -rawin -pubin -inkey "$work/client-public.pem" -in "$work/message" -sigfile "$work/signature"
-
-          unzip -tq "dist/$archive"
-          unzip -p "dist/$archive" PavoHorizon-BUILD.json > "$work/build.json"
-          python3 - "$work/build.json" "$CLIENT_RELEASE_TAG" <<'PY'
+          unzip -p "$archive" PavoHorizon-BUILD.json > "$work/build.json"
+          python3 - "$work/build.json" "$CLIENT_VERSION" "$CLIENT_COMMIT" <<'PY'
           import json, sys
           with open(sys.argv[1], encoding="utf-8-sig") as f:
               data = json.load(f)
-          expected = sys.argv[2].removeprefix("client@")
           assert data.get("product") == "PavoHorizon", "wrong package product"
-          assert data.get("version") == expected, "package version does not match release tag"
+          assert data.get("version") == sys.argv[2], "package version mismatch"
           assert data.get("platform") == "windows", "wrong package platform"
           assert data.get("architecture") == "x86_64", "wrong package architecture"
+          assert data.get("minecraft_version") == "26.3", "wrong Minecraft version"
+          assert data.get("commit") == sys.argv[3], "package commit mismatch"
           PY
-          echo "::notice::Complete PavoHorizon package, metadata, checksum and client signature verified."
+          if unzip -Z1 "$archive" | grep -E '\.jar$'; then
+            echo "::error::Minecraft JAR files must not be bundled."
+            exit 1
+          fi
+          sha256sum "$archive"
 
-      - name: Publish stable official PavoHorizon release
+      - name: Require a strictly newer client version
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CLIENT_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          current_release="$(mktemp)"
+          trap 'rm -f "$current_release"' EXIT
+          gh api repos/ale5is/plataforma/releases/tags/client > "$current_release"
+          python3 - "$current_release" "$CLIENT_VERSION" <<'PY'
+          import json, re, sys
+          with open(sys.argv[1], encoding="utf-8") as f:
+              release = json.load(f)
+          if release.get("tag_name") != "client" or release.get("draft") or release.get("prerelease"):
+              raise SystemExit("The current client channel must be the published stable release at the exact client tag.")
+          def version(title):
+              match = re.fullmatch(r"PavoHorizon client@((0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))", title or "")
+              if not match:
+                  raise SystemExit(f"Existing client release title is invalid: {title!r}")
+              parts = tuple(map(int, match.group(1).split(".")))
+              if parts[0] >= 1000:
+                  raise SystemExit("Client major version must be below 1000.")
+              if any(part > 2**64 - 1 for part in parts):
+                  raise SystemExit("Each client version component must fit the launcher's SemVer parser.")
+              return parts
+          current = version(release.get("name"))
+          requested = version("PavoHorizon client@" + sys.argv[2])
+          if requested <= current:
+              raise SystemExit(f"New client version {sys.argv[2]} must be greater than current {release['name']}")
+          PY
+
+      - name: Move the mutable client tag to this build
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -f client "$GITHUB_SHA"
+          git push origin refs/tags/client --force
+
+      - name: Publish or replace the single client-channel release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.ref_name }}
+          tag_name: client
           target_commitish: ${{ github.sha }}
-          name: PavoHorizon ${{ github.ref_name }}
+          name: PavoHorizon client@${{ inputs.version }}
           body: |
-            Official PavoHorizon Windows x64 package built from this repository.
+            Official PavoHorizon Windows x64 client channel.
 
-            Includes the game client, resource preparer, pinned preparation metadata, verified Java exporter classes and required preparer sources.
-            Minecraft JARs and proprietary Minecraft assets are not included; the launcher prepares them from the player's own Minecraft installation or Mojang download.
-            The complete ZIP is authenticated with the dedicated PavoHorizon client Ed25519 key.
-          files: |
-            dist/PavoHorizon-windows-x64.zip
-            dist/SHA256SUMS
-            dist/SHA256SUMS.sig
+            This mutable channel contains the latest complete client package.
+            The ZIP is unsigned. GitHub's asset SHA-256 digest is used only to detect accidental corruption.
+            Minecraft JAR files are not bundled; required game files are prepared from the player's own Minecraft installation.
+          files: dist/PavoHorizon-client-windows-x64.zip
+          overwrite_files: true
           fail_on_unmatched_files: true
           draft: false
           prerelease: false

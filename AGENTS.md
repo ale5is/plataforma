@@ -14,20 +14,24 @@ This is **Horizon Offline Launcher** (`gerdaroot/Horizon-Offline-Launcher`), a f
   Prism's folder; a lone jar (copied to Downloads) takes the libraries and assets of a launcher folder
   that has 26.3 (`backend::minecraft_folders`). AstralRinth (`AstralRinthApp`) is searched like the
   Modrinth App.
-- Updates come only from this fork (`backend::REPO`, also `horizon-server`'s update.rs), signed with
-  its own key (`crates/horizon-release-sign/release-keys.txt`; the private key is the repository's
-  `RELEASE_SIGNING_KEY` secret). The launcher updates itself unless `HORIZON_LAUNCHER_NO_SELF_UPDATE=1`.
-- Releases: a `launcher@X.Y.Z` tag runs `.github/workflows/launcher.yml` (the launcher, GitHub's
-  "latest" release, with the Windows installer `Horizon-Offline-Launcher-Setup.exe` from
-  `packaging/windows/setup.iss`, install.ps1 and install.sh). The game ships as Nightlies, as
-  upstream's does: running `.github/workflows/game.yml` (input `upstream`, default `nightly`) builds
-  this fork's horizon-client (Linux, Windows x64 and ARM64, macOS), puts it into that upstream
-  release's files (exporters and the rest come from there), signs them for the nightly channel
-  (SHA256SUMS.sig) and for the build's own version (SHA256SUMS.v2.sig, `ALSO_FOR`, which current
-  launchers require) and publishes the `nightly` pre-release, "Nightly <date> · <fork commit>"
-  (`nightly::version_of`). The Windows ARM64 builds (game and launcher) are optional. Old fork releases `vX.Y.Z[.R]` stay: the fourth
-  number is a fork revision (`backend::release_order`). Native mods take sources and commits from
-  this fork, else from upstream (`native_mods::either_repo`, `backend::UPSTREAM_REPO`).
+- **Launcher self-updates** come only from this fork (`backend::REPO`) and remain signed with
+  the dedicated launcher key (`crates/horizon-release-sign/pavohorizon-launcher-keys.txt` and
+  `PAVOHORIZON_LAUNCHER_SIGNING_KEY`). The launcher updates itself unless
+  `HORIZON_LAUNCHER_NO_SELF_UPDATE=1`.
+- **Official PavoHorizon game client** is a separate unsigned Windows x64 package published at the
+  single mutable GitHub Release tag `client`. Its title carries the SemVer (`PavoHorizon client@X.Y.Z`)
+  and its only install asset is `PavoHorizon-client-windows-x64.zip`. The launcher reads only
+  `/releases/tags/client`, checks GitHub's SHA-256 asset digest at download and again before install,
+  and does not require a client signing key or `SHA256SUMS.sig`. The digest detects corruption; it is
+  not cryptographic authentication. Publish manually from protected `main` with
+  `.github/workflows/publish-client.yml`; the workflow verifies the pinned upstream reference
+  Nightly before using its complete game-file layout as a build input. The package itself is
+  self-contained and contains no Minecraft JARs.
+- **Upstream Nightly signatures** are checked when CI downloads the pinned reference archive
+  used to assemble the PavoHorizon package. Manually imported external builds remain explicitly
+  user-supplied and are not authenticated by that check. Neither path signs or authenticates the
+  PavoHorizon `client` release. Native mods take sources and commits from this fork, else from
+  upstream (`native_mods::either_repo`, `backend::UPSTREAM_REPO`).
 - The protocol reads a compressed packet like vanilla's Inflater: exactly the declared size, without
   needing the stream's end (`horizon-protocol` frame.rs, `Inflater::inflate`).
 - Horizon's GitHub mirror serves upstream's repository only (`github::mirror_url_with`).

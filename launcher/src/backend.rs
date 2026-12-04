@@ -9,8 +9,9 @@ use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 
-/// Game and launcher releases come from this fork (signed with its own key, release-keys.txt),
-/// never from upstream's `horizon-rust/horizon`: those would bring the account gate back.
+/// This fork's repository for launcher updates and the official PavoHorizon client channel.
+/// Launcher updates and upstream game archives use their separate signature checks; the PavoHorizon
+/// client ZIP at tag `client` is intentionally unsigned and uses GitHub's asset digest for integrity.
 pub const REPO: &str = "ale5is/plataforma";
 /// Repository holding this fork's stable external game releases; never a PavoHorizon client base.
 pub const PAVO_GAME_REPO: &str = "ale5is/plataforma";
@@ -839,7 +840,7 @@ fn newest_launcher_tags(refs: &serde_json::Value) -> Vec<String> {
 /// The newest Horizon release that has a build for this platform.
 pub fn latest(releases: &[Release]) -> Option<&Release> {
     // Legacy external-release helper only. PavoHorizon first-run installation uses its
-    // separately signed client@X.Y.Z package, never this upstream release catalog.
+    // separately published unsigned client@X.Y.Z package, never this upstream release catalog.
     releases.iter().find(|r| r.asset.is_some() && !r.prerelease)
 }
 
@@ -1128,8 +1129,8 @@ fn launcher_signed_digest(tag: &str, asset: &str) -> Result<String, String> {
     )
 }
 
-/// Downloads `url` into `to`; the file is kept only if its SHA-256 is `sha256`, the signed (or
-/// pinned) one. A `size` of 0 takes the server's Content-Length for the progress.
+/// Downloads `url` into `to`; the file is kept only if its SHA-256 matches the expected digest.
+/// The caller determines how that digest is trusted. A `size` of 0 uses Content-Length for progress.
 pub(crate) fn download(
     url: &str,
     size: u64,
@@ -1188,12 +1189,27 @@ fn write_checked(
         if n == 0 {
             break;
         }
+        let next = done
+            .checked_add(n as u64)
+            .ok_or_else(|| format!("Download size overflow for {name}"))?;
+        if size != 0 && next > size {
+            return Err(format!(
+                "Download of {name} exceeded its declared size ({size} bytes)."
+            ));
+        }
         hash.update(&buf[..n]);
         file.write_all(&buf[..n]).map_err(|e| e.to_string())?;
-        done += n as u64;
+        done = next;
         progress((done as f32 / size.max(1) as f32).min(1.0) * 0.9);
     }
-    horizon_release_sign::check(name, sha256, &hash.hex())
+    if size != 0 && done != size {
+        return Err(format!(
+            "Download of {name} was incomplete: expected {size} bytes, received {done}."
+        ));
+    }
+    horizon_release_sign::check(name, sha256, &hash.hex())?;
+    progress(1.0);
+    Ok(())
 }
 
 fn unpack(archive: &Path, url: &str, to: &Path) -> Result<(), String> {
@@ -3249,7 +3265,7 @@ fn signed_launcher_update(releases: &[Release]) -> Option<Release> {
 }
 
 /// Load only PavoHorizon launcher updates. The game itself is distributed as a complete,
-/// independently signed PavoHorizon package; no mirrored Horizon release or Nightly is fetched
+/// independently published unsigned PavoHorizon client package; no mirrored Horizon release or Nightly is fetched
 /// during startup or used as an installation prerequisite.
 pub fn releases_and_updates(
     on_releases: impl FnOnce(Result<Vec<Release>, String>),
@@ -4078,12 +4094,12 @@ pub enum Msg {
     Native(Result<String, String>),
     /// An imported game build is installed (`build_import::import`): its version, or why not.
     Imported(Result<String, String>),
-    /// Latest PavoHorizon client release metadata.
-    PavoRelease(Result<crate::build_import::RemoteRelease, String>),
+    /// The official PavoHorizon client release catalog.
+    PavoReleases(Result<Vec<crate::build_import::RemoteRelease>, String>),
     /// Download progress for the PavoHorizon client archive (0.0 to 1.0).
     PavoProgress(f32),
     /// The downloaded PavoHorizon client archive is ready to install on prepared game files.
-    PavoDownloaded(Result<PathBuf, String>),
+    PavoDownloaded(Result<(PathBuf, String), String>),
     /// Skin image fetched from Ely.by for an offline player name.
     ElySkinDownloaded(String, Result<Vec<u8>, String>),
     /// A Java instance's game is ready to start (`java_game`, wrapped): the instance's id and
@@ -5123,7 +5139,7 @@ mod tests {
         let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
         let read = |path: &str| fs::read_to_string(repo.join(path)).unwrap();
         let launcher = read(".github/workflows/build-windows.yml");
-        let client = read(".github/workflows/check-resource-pack-textures.yml");
+        let client = read(".github/workflows/publish-client.yml");
         assert!(launcher.contains("PavoHorizon-Setup.exe"));
         assert!(launcher.contains("PavoHorizon.exe"));
         assert!(client.contains("PavoHorizon-client-windows-x64.zip"));
@@ -5746,6 +5762,30 @@ mod tests {
         assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
 
         save_checked(bytes, 0, "asset", &right, &to, &|_: f32| {}).unwrap();
+        assert_eq!(fs::read(&to).unwrap(), bytes);
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
+
+        assert!(save_checked(
+            bytes,
+            bytes.len() as u64 - 1,
+            "asset",
+            &right,
+            &to,
+            &|_: f32| {}
+        )
+        .is_err());
+        assert_eq!(fs::read(&to).unwrap(), bytes);
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
+
+        assert!(save_checked(
+            bytes,
+            bytes.len() as u64 + 1,
+            "asset",
+            &right,
+            &to,
+            &|_: f32| {}
+        )
+        .is_err());
         assert_eq!(fs::read(&to).unwrap(), bytes);
         assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
         let _ = fs::remove_dir_all(dir);
