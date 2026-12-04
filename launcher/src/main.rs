@@ -1122,6 +1122,7 @@ impl Launcher {
                             Load::Ready(releases) => releases.first().cloned(),
                             _ => None,
                         };
+                        let has_installed_pavo = installed_pavo.is_some();
                         let installed_version = installed_pavo
                             .as_deref()
                             .and_then(build_import::pavo_release_tag);
@@ -1146,7 +1147,7 @@ impl Launcher {
                                 let _ = self.save_settings();
                             }
                             self.prepare_version(tag, backend::MinecraftFrom::Mojang);
-                        } else if installed_pavo.is_none() {
+                        } else if !has_installed_pavo {
                             if let Some(latest) = latest {
                                 self.install_pavo_build(&latest, cx);
                             }
