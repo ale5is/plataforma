@@ -93,7 +93,7 @@ fn a_signature_made_like_openssls_checks_and_tampering_fails() {
     std::fs::write(dir.join("horizon-windows-x64.zip"), b"tampered").unwrap();
     let out = verify(&dir, &["--key", &key.public_base64()]);
     assert!(!out.status.success());
-    assert!(String::from_utf8_lossy(&out.stderr).contains("doesn't match its signed checksum"));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("does not match the expected SHA-256 checksum"));
     std::fs::remove_dir_all(dir).unwrap();
 }
 
