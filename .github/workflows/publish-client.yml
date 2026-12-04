@@ -148,7 +148,10 @@ jobs:
           def version(value):
               if not re.fullmatch(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)", value):
                   raise SystemExit(f"Existing release has an invalid client version: {value}")
-              return tuple(map(int, value.split(".")))
+              parts = tuple(map(int, value.split(".")))
+              if parts[0] >= 1000:
+                  raise SystemExit("Client major version must be below 1000.")
+              return parts
           if version(sys.argv[2]) <= version(sys.argv[1]):
               raise SystemExit(f"New client version {sys.argv[2]} must be greater than current {sys.argv[1]}")
           PY
