@@ -83,7 +83,7 @@ pub fn remote_releases() -> Result<Vec<RemoteRelease>, String> {
             name: release["name"].as_str().unwrap_or("PavoHorizon").to_owned(),
             date: published_at.chars().take(10).collect(),
             time: published_at.get(11..16).unwrap_or_default().to_owned(),
-            body: release["body"].as_str().unwrap_or_default().replace("\\r\\n", "\\n"),
+            body: release["body"].as_str().unwrap_or_default().replace("\r\n", "\n"),
             url: url.to_owned(),
             size: asset["size"].as_u64().ok_or_else(|| format!("{tag} has no asset size."))?,
             sha256: digest,
