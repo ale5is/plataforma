@@ -47,29 +47,29 @@ jobs:
 
       - name: Build Windows installer
         run: |
-          $iscc = "${env:ProgramFiles(x86)}\\Inno Setup 6\\ISCC.exe"
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
           if (-not (Test-Path $iscc)) {
             choco install innosetup -y --no-progress
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
           }
           if (-not (Test-Path $iscc)) { throw "Inno Setup compiler was not installed" }
-          $versionMatch = Select-String -Path Cargo.toml -Pattern '^version\\s*=\\s*"([^"]+)"' | Select-Object -First 1
+          $versionMatch = Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"' | Select-Object -First 1
           $version = $versionMatch.Matches[0].Groups[1].Value
           if (-not $version) { throw "Could not read launcher version from Cargo.toml" }
-          New-Item -ItemType Directory -Force ..\\dist | Out-Null
-          & $iscc /Q "/DAppVersion=$version" "/DSource=$PWD\\target\\release\\horizon-launcher.exe" "/O$PWD\\..\\dist" ..\\packaging\\windows\\setup.iss
+          New-Item -ItemType Directory -Force ..\dist | Out-Null
+          & $iscc /Q "/DAppVersion=$version" "/DSource=$PWD\target\release\horizon-launcher.exe" "/O$PWD\..\dist" ..\packaging\windows\setup.iss
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          if (-not (Test-Path ..\\dist\\PavoHorizon-Setup.exe)) { throw "PavoHorizon installer was not produced" }
+          if (-not (Test-Path ..\dist\PavoHorizon-Setup.exe)) { throw "PavoHorizon installer was not produced" }
 
       - name: Prepare branded standalone executable
         run: |
-          New-Item -ItemType Directory -Force ..\\dist | Out-Null
-          Copy-Item target\\release\\horizon-launcher.exe ..\\dist\\PavoHorizon.exe
-          if (-not (Test-Path ..\\dist\\PavoHorizon.exe)) { throw "PavoHorizon.exe was not produced" }
+          New-Item -ItemType Directory -Force ..\dist | Out-Null
+          Copy-Item target\release\horizon-launcher.exe ..\dist\PavoHorizon.exe
+          if (-not (Test-Path ..\dist\PavoHorizon.exe)) { throw "PavoHorizon.exe was not produced" }
 
       - name: Generate unsigned SHA-256 checksums
         run: |
-          Set-Location ..\\dist
+          Set-Location ..\dist
           $files = @("PavoHorizon-Setup.exe", "PavoHorizon.exe")
           foreach ($file in $files) {
             if (-not (Test-Path $file)) { throw "Missing release asset: $file" }
@@ -83,7 +83,7 @@ jobs:
 
       - name: Validate Windows x64 executable headers
         run: |
-          $files = @("..\\dist\\PavoHorizon.exe", "..\\dist\\PavoHorizon-Setup.exe")
+          $files = @("..\dist\PavoHorizon.exe", "..\dist\PavoHorizon-Setup.exe")
           foreach ($file in $files) {
             $stream = [System.IO.File]::OpenRead((Resolve-Path $file))
             try {
@@ -134,7 +134,7 @@ jobs:
           done
           [[ "$(wc -l < dist/SHA256SUMS | tr -d ' ')" == "2" ]]
           (cd dist && sha256sum --check --strict SHA256SUMS)
-          ! find dist -maxdepth 1 -type f | grep -Eq '\\.sig$'
+          ! find dist -maxdepth 1 -type f | grep -Eq '\.sig$'
 
       - name: Publish manual-download launcher release
         uses: softprops/action-gh-release@v2
