@@ -36,8 +36,11 @@ jobs:
           }
           python3 - "$CLIENT_VERSION" <<'PY'
           import sys
-          if int(sys.argv[1].split(".")[0]) >= 1000:
+          parts = tuple(map(int, sys.argv[1].split(".")))
+          if parts[0] >= 1000:
               raise SystemExit("Client major version must be below 1000.")
+          if any(part > 2**64 - 1 for part in parts):
+              raise SystemExit("Each client version component must fit the launcher's SemVer parser.")
           PY
 
       - name: Install Python for pinned exporter preparation
@@ -159,6 +162,8 @@ jobs:
               parts = tuple(map(int, value.split(".")))
               if parts[0] >= 1000:
                   raise SystemExit("Client major version must be below 1000.")
+              if any(part > 2**64 - 1 for part in parts):
+                  raise SystemExit("Each client version component must fit the launcher's SemVer parser.")
               return parts
           if version(sys.argv[2]) <= version(sys.argv[1]):
               raise SystemExit(f"New client version {sys.argv[2]} must be greater than current {sys.argv[1]}")
