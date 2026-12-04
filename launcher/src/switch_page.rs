@@ -202,7 +202,7 @@ impl Launcher {
             actions = actions.child(
                 button(format!("offline-skin-{i}"), "Skin…", Kind::Ghost, &t).on_click(
                     cx.listener(move |this, _: &ClickEvent, _, cx| {
-                        this.open_skin(dressed.clone());
+                        this.open_skin(dressed.clone(), cx);
                         cx.notify();
                     }),
                 ),
