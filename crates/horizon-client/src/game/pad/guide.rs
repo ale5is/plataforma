@@ -537,6 +537,7 @@ impl Game<'_> {
                 let water = p.fluids.was_touching_water;
                 let glide = self.glider_worn();
                 let crouching = p.pose == horizon_client::pose::Pose::Crouching;
+                let blind = self.potions.effects.get("blindness").is_some();
                 (
                     ground,
                     water,
@@ -548,7 +549,9 @@ impl Game<'_> {
                         && self.riding.is_none()
                         && !p.fall_flying
                         && !crouching
-                        && self.using.is_none(),
+                        && !blind
+                        && self.using.is_none()
+                        && (p.may_fly || p.health.food.has_enough_food()),
                 )
             });
         let sneaking = self.keys.contains(&KeyCode::ShiftLeft);
@@ -562,7 +565,7 @@ impl Game<'_> {
             },
             can_pick: picked && !self.spectator(),
             using: active,
-            hands_busy: self.using.is_some(),
+            hands_busy: self.hands_busy(),
             riding: self.riding.is_some(),
             vehicle_jumps: self.jumpable_mount(),
             on_ground,
