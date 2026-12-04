@@ -157,7 +157,7 @@ impl Launcher {
         match &self.pavo_releases {
             Load::Loading => section.child(
                 ui::text(13., FontWeight::NORMAL, ink::QUIET)
-                    .child(tr("Loading signed PavoHorizon releases…")),
+                    .child(tr("Loading PavoHorizon client…")),
             ),
             Load::Failed(error) => section
                 .child(notice(
@@ -177,7 +177,7 @@ impl Launcher {
                 ),
             Load::Ready(releases) if releases.is_empty() => section.child(
                 ui::text(13., FontWeight::NORMAL, ink::QUIET)
-                    .child(tr("No signed PavoHorizon releases are available.")),
+                    .child(tr("No PavoHorizon client package is available.")),
             ),
             Load::Ready(releases) => {
                 let newest = releases.first().map(|release| release.tag.as_str());
