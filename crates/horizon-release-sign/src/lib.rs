@@ -298,7 +298,7 @@ pub fn check(asset: &str, expected: &str, got: &str) -> Result<(), String> {
         Ok(())
     } else {
         Err(format!(
-            "{asset} doesn't match its signed checksum (corrupted or tampered with), so it was \
+            "{asset} does not match the expected SHA-256 checksum (the download may be corrupted or altered), so it was \
              not installed. Try again."
         ))
     }
