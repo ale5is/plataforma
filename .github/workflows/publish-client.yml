@@ -131,7 +131,8 @@ jobs:
           verify_signature "nightly" "$base_dir/SHA256SUMS.sig"
           verify_signature "$REFERENCE_VERSION_TAG" "$base_dir/SHA256SUMS.v2.sig"
 
-          echo "PAVOHORIZON_BASE_ARCHIVE=$archive" >> "$GITHUB_ENV"
+          archive_windows="$(cygpath -w "$archive")"
+          echo "PAVOHORIZON_BASE_ARCHIVE=$archive_windows" >> "$GITHUB_ENV"
           echo "::notice::Authenticated complete reference distribution ($REFERENCE_VERSION_TAG); PavoHorizon binaries will replace its client components."
 
       - name: Assemble and inspect the complete Windows x64 package
