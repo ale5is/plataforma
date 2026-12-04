@@ -5139,7 +5139,7 @@ mod tests {
         let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
         let read = |path: &str| fs::read_to_string(repo.join(path)).unwrap();
         let launcher = read(".github/workflows/build-windows.yml");
-        let client = read(".github/workflows/check-resource-pack-textures.yml");
+        let client = read(".github/workflows/publish-client.yml");
         assert!(launcher.contains("PavoHorizon-Setup.exe"));
         assert!(launcher.contains("PavoHorizon.exe"));
         assert!(client.contains("PavoHorizon-client-windows-x64.zip"));
