@@ -1818,9 +1818,11 @@ impl Launcher {
         let tx = self.tx.clone();
         std::thread::spawn(move || {
             let progress_tx = tx.clone();
+            let expected_sha256 = release.sha256.clone();
             let result = build_import::download_remote_release(&release, move |progress| {
                 let _ = progress_tx.send(Msg::PavoProgress(progress.clamp(0.0, 1.0)));
-            });
+            })
+            .map(|path| (path, expected_sha256));
             let _ = tx.send(Msg::PavoDownloaded(result));
         });
         cx.notify();
@@ -1828,12 +1830,12 @@ impl Launcher {
 
     fn pavo_downloaded(
         &mut self,
-        result: Result<std::path::PathBuf, String>,
+        result: Result<(std::path::PathBuf, String), String>,
         cx: &mut Context<Self>,
     ) {
         self.pavo_download_progress = None;
-        let path = match result {
-            Ok(path) => path,
+        let (path, expected_sha256) = match result {
+            Ok(download) => download,
             Err(error) => {
                 self.importing_build = false;
                 self.pavo_installing_tag = None;
@@ -1851,7 +1853,7 @@ impl Launcher {
         }
         let tx = self.tx.clone();
         std::thread::spawn(move || {
-            let result = build_import::import_pavo_remote(&path);
+            let result = build_import::import_pavo_remote(&path, &expected_sha256);
             let _ = std::fs::remove_file(&path);
             let _ = tx.send(Msg::Imported(result));
         });
