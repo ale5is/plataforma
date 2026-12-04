@@ -36,7 +36,7 @@ jobs:
     timeout-minutes: 180
     env:
       RUSTFLAGS: -C target-feature=+crt-static
-      CLIENT_VERSION: client@0.0.0
+      CLIENT_VERSION: 0.0.0
     steps:
       - uses: actions/checkout@v4
 
@@ -60,10 +60,10 @@ jobs:
       - name: Check launcher workspace formatting
         run: cargo fmt --manifest-path launcher/Cargo.toml --all --check
 
-      - name: Test resource preparer and release signing
+      - name: Test resource preparer
         run: cargo test --locked -p horizon-prepare -p horizon-release-sign
 
-      - name: Test launcher install, import and signature flows
+      - name: Test launcher install and import flows
         run: cargo test --manifest-path launcher/Cargo.toml --locked
 
       - name: Check release preparation script syntax
@@ -90,6 +90,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: PavoHorizon-windows-x64-package
-          path: dist/PavoHorizon-windows-x64.zip
+          path: dist/PavoHorizon-client-windows-x64.zip
           if-no-files-found: error
           retention-days: 14
