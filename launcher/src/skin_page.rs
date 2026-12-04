@@ -24,6 +24,14 @@ pub(super) struct SkinPanel {
 /// Points per skin texel in the preview.
 const TEXEL: f32 = 6.;
 
+fn valid_ely_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 16
+        && name
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+}
+
 impl Launcher {
     pub(super) fn open_skin(&mut self, name: String, cx: &mut Context<Self>) {
         self.skin = match self.skin.take() {
@@ -89,12 +97,7 @@ impl Launcher {
             return;
         };
         let source = source.trim().to_owned();
-        if source.is_empty()
-            || source.len() > 16
-            || !source
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b == b'_')
-        {
+        if !valid_ely_name(&source) {
             if let Some(panel) = &mut self.skin {
                 panel.note = Some(Err(
                     "Enter a valid Ely.by player name (1–16 letters, numbers or underscores)."
@@ -428,5 +431,24 @@ impl Launcher {
                         )),
                 ),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::valid_ely_name;
+
+    #[test]
+    fn accepts_minecraft_player_names() {
+        assert!(valid_ely_name("Alex"));
+        assert!(valid_ely_name("Pavo_123"));
+        assert!(valid_ely_name("abcdefghijklmnop"));
+    }
+
+    #[test]
+    fn rejects_invalid_minecraft_player_names() {
+        for name in ["", "seventeen_chars!!", "has space", "hyphen-name", "álex"] {
+            assert!(!valid_ely_name(name), "accepted invalid name: {name}");
+        }
     }
 }
