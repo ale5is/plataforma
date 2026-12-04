@@ -1339,7 +1339,10 @@ fn execute(command: Cmd, as_json: bool) -> Result<(), String> {
             let display_version = release.tag.strip_prefix("client@").unwrap_or(&release.tag);
             let path = build_import::download_remote_release(
                 &release,
-                progress(format!("Downloading PavoHorizon {display_version} · {}", release.tag)),
+                progress(format!(
+                    "Downloading PavoHorizon {display_version} · {}",
+                    release.tag
+                )),
             )?;
             let imported = build_import::import_pavo_remote(&path);
             let _ = std::fs::remove_file(&path);
