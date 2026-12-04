@@ -96,8 +96,9 @@ either.
 When a controller is driving the player, PavoHorizon shows a contextual guide in the
 upper corners of the gameplay HUD. It uses the connected controller's glyph family and
 the current action bindings. The right column changes with the current target and held
-item, including distinct prompts for common block/container interactions, creature
-interactions, food and drink, bows and crossbows, throwable items, shields and equipment;
+item, including distinct prompts for common block/container interactions, creatures,
+boats, minecarts, item frames, food and drink, bows and crossbows, throwable items,
+shields and equipment;
 the left column covers movement and player actions. Inventory and creative inventory
 screens show item handling hints along their lower corners, including recipe-book page
 and category navigation. Rows follow the configured button bindings and controller glyph
