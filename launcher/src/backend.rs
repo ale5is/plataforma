@@ -1207,7 +1207,9 @@ fn write_checked(
             "Download of {name} was incomplete: expected {size} bytes, received {done}."
         ));
     }
-    horizon_release_sign::check(name, sha256, &hash.hex())
+    horizon_release_sign::check(name, sha256, &hash.hex())?;
+    progress(1.0);
+    Ok(())
 }
 
 fn unpack(archive: &Path, url: &str, to: &Path) -> Result<(), String> {
