@@ -1178,7 +1178,7 @@ mod tests {
     }
 
     #[test]
-    fn client_channel_accepts_only_the_unsigned_stable_client_asset() {
+    fn client_channel_parses_stable_release_metadata() {
         let release = parse_remote_release(&client_release_fixture()).unwrap();
         assert_eq!(release.tag, "client@1.0.0");
         assert_eq!(release.name, "PavoHorizon client@1.0.0");
