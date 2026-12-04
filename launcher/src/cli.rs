@@ -1269,33 +1269,40 @@ fn execute(command: Cmd, as_json: bool) -> Result<(), String> {
             // The private signed Horizon game base is a dependency of PavoHorizon, not a
             // player-facing version choice. The default CLI catalog mirrors the GUI's Pavo-only
             // client panel. Nightlies and other game distributions require --imported.
-            let release = build_import::latest_remote_release()?;
+            let releases = build_import::remote_releases()?;
             let installed = backend::installed();
-            let is_installed = installed.iter().any(|version| {
-                build_import::is_pavo(version)
-                    && build_import::pavo_release_tag(version).as_deref()
-                        == Some(release.tag.as_str())
-            });
-            let item = serde_json::json!({
-                "tag": release.tag,
-                "name": release.name,
-                "date": release.date,
-                "available_here": true,
-                "installed": is_installed,
-            });
+            let items = releases
+                .iter()
+                .map(|release| {
+                    let is_installed = installed.iter().any(|version| {
+                        build_import::is_pavo(version)
+                            && build_import::pavo_release_tag(version).as_deref()
+                                == Some(release.tag.as_str())
+                    });
+                    serde_json::json!({
+                        "tag": release.tag,
+                        "name": release.name,
+                        "date": release.date,
+                        "available_here": true,
+                        "installed": is_installed,
+                    })
+                })
+                .collect::<Vec<_>>();
             if as_json {
-                json(serde_json::Value::Array(vec![item]));
+                json(serde_json::Value::Array(items));
             } else {
-                println!(
-                    "{:<24} {}  {}",
-                    release.tag,
-                    release.date,
-                    if is_installed {
-                        "installed"
-                    } else {
-                        "PavoHorizon 1.0"
-                    }
-                );
+                for (release, item) in releases.iter().zip(items.iter()) {
+                    println!(
+                        "{:<24} {}  {}",
+                        release.tag,
+                        release.date,
+                        if item["installed"] == true {
+                            "installed"
+                        } else {
+                            "PavoHorizon"
+                        }
+                    );
+                }
             }
         }
         Cmd::Install {
