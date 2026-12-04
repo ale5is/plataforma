@@ -36,8 +36,8 @@ and some are waiting for Ludovic:
 | `verify` always runs | **Live** (#1010). |
 | Fork pull requests need approval | **Live**: every outside contributor's workflows wait for a maintainer's approval. |
 | Private vulnerability reporting | **Live** (see the end of this page). |
-| Signed checksums on releases | **Live** for new releases (#1011): the `release` environment holds the key, and its public half is in `release-keys.txt` (#1023). Releases from before then are unsigned. |
-| Launchers and servers checking signatures | **Not yet**: #1014 waits as a draft until a signed stable game release and a signed launcher release exist. Until then they trust GitHub's checksum, as before. |
+| Signed checksums on mirrored Horizon game/server releases and Nightlies | **Live** for those upstream channels. The separate PavoHorizon Windows client channel (`client`) is intentionally unsigned and checks GitHub's asset SHA-256 only (see below). |
+| PavoHorizon launcher self-updates | **Live**: launcher update archives require the separate PavoHorizon launcher signing key. This does not apply to the unsigned game-client ZIP in the `client` release. |
 | Smoke test and release-blocker before publishing | **Live**: since 2026-10-23 every release is the latest at once (one channel, Ludovic's decision), so it is published only after its smoke test passed and while no `release-blocker` is open. The 6-hour beta of the old Alpha, then stable flow (#1012) is gone. |
 | Reports marked suspicious | **Partly**: the scan of Discord for agents does it. Kira's issues do it once its pull request merges. |
 | Code owners' review of the pipeline | **Not yet**: `.github/CODEOWNERS` and its protection (#1015) wait for the App, below. Until then pipeline changes merge like any other once `verify` passes. |
