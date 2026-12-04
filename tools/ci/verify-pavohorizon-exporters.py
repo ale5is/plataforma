@@ -36,12 +36,15 @@ def main() -> int:
         digest = hashlib.sha256()
         digest.update(SETTINGS)
         digest.update(compiler)
-        inputs = [(path, path.read_bytes().replace(b"\r", b"")) for path in sources]
-        inputs.append((lock, lock.read_bytes().replace(b"\r", b"")))
-        for path, data in sorted(inputs, key=lambda item: item[0].relative_to(root).as_posix()):
+        # Rust hashes the sorted Java source list first, then appends research-lock.json.
+        for path in sources:
+            data = path.read_bytes().replace(b"\r", b"")
             relative = path.relative_to(root).as_posix()
             digest.update(f"{relative}\0{len(data)}\0".encode("utf-8"))
             digest.update(data)
+        data = lock.read_bytes().replace(b"\r", b"")
+        digest.update(f"research-lock.json\0{len(data)}\0".encode("utf-8"))
+        digest.update(data)
         expected_key = digest.hexdigest()
 
         bundle = root / "exporters"
