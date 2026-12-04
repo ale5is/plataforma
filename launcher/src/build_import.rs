@@ -26,6 +26,7 @@ const MAX_PROGRAM: u64 = 1 << 30;
 const REMOTE_REPO: &str = "ale5is/plataforma";
 const REMOTE_ASSET: &str = "PavoHorizon-client-windows-x64.zip";
 const MAX_PACKAGE_BYTES: u64 = 4 << 30;
+const MAX_PACKAGE_ENTRIES: usize = 100_000;
 
 /// The single mutable PavoHorizon client channel published at the `client` release tag.
 #[derive(Clone, Debug)]
@@ -397,6 +398,12 @@ fn extract_pavo_package(archive_path: &Path, destination: &Path) -> Result<(), S
     let file = fs::File::open(archive_path).map_err(|e| format!("Could not open package: {e}"))?;
     let mut archive =
         zip::ZipArchive::new(file).map_err(|e| format!("Invalid PavoHorizon ZIP: {e}"))?;
+    if archive.len() > MAX_PACKAGE_ENTRIES {
+        return Err(format!(
+            "PavoHorizon package contains too many entries ({}; limit {MAX_PACKAGE_ENTRIES}).",
+            archive.len()
+        ));
+    }
     let mut total = 0u64;
     for index in 0..archive.len() {
         let mut entry = archive
