@@ -61,8 +61,16 @@ impl Game<'_> {
 
     fn pad_menu_guide_facts(&mut self, batch: &HudBatch) -> MenuFacts {
         let creative = self.screen == Screen::Creative;
-        let under = if creative {
+        let under = if creative || self.spectator() {
             Under::Nothing
+        } else if let Some(recipe) = self.pad_recipe_guide_under_cursor() {
+            match recipe {
+                Some(alternatives) => Under::Recipe {
+                    direct_craft: false,
+                    alternatives,
+                },
+                None => Under::Control,
+            }
         } else if let Some(slot) = self.slot_at(batch, self.cursor.0, self.cursor.1) {
             let stack = self.slot_view(slot);
             let same = match (&stack, &self.carried) {
