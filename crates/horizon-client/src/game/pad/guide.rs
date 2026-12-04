@@ -557,12 +557,7 @@ impl Game<'_> {
             .or_else(|| held.map(|_| Verb::Use));
 
         let active = self.using.map(|(slot, _)| {
-            match self
-                .inventory
-                .get(slot)
-                .and_then(Option::as_ref)
-                .map(|stack| &*stack.item)
-            {
+            match self.stack_in(slot).map(|stack| &*stack.item) {
                 Some("minecraft:bow") => Active::Shoot,
                 Some("minecraft:trident") => Active::Throw,
                 _ => Active::Stop,
