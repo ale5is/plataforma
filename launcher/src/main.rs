@@ -1782,7 +1782,11 @@ impl Launcher {
 
     /// Downloads and installs the complete, independently built PavoHorizon game package.
     /// It does not copy an executable over Nightly or require any other installed game version.
-    fn install_pavo_build(&mut self, release: &build_import::RemoteRelease, cx: &mut Context<Self>) {
+    fn install_pavo_build(
+        &mut self,
+        release: &build_import::RemoteRelease,
+        cx: &mut Context<Self>,
+    ) {
         if self.importing_build
             || self.installing.is_some()
             || self.preparing
