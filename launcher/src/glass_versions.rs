@@ -92,7 +92,7 @@ impl Launcher {
             .flex()
             .flex_col()
             .child(head)
-            .child(self.glass_pavo_releasess(on_disk, cx))
+            .child(self.glass_pavo_releases(on_disk, cx))
             .child(
                 div()
                     .flex()
@@ -142,7 +142,7 @@ impl Launcher {
 
     /// The official PavoHorizon releases, newest first, using the same install/select/remove
     /// card behavior as the reference launcher's Versions page.
-    fn glass_pavo_releasess(
+    fn glass_pavo_releases(
         &self,
         on_disk: &dyn Fn(&String) -> Option<u64>,
         cx: &mut Context<Self>,
@@ -491,7 +491,7 @@ impl Launcher {
                         .or_else(|| horizon_launcher::nightly::label(&about.base))
                         .unwrap_or(about.base);
                     line.push(trf("Game files from {base}", &[("base", &base)]));
-                    if let Some(release) = build_import::pavo_releases_tag(&tag) {
+                    if let Some(release) = build_import::pavo_release_tag(&tag) {
                         line.push(release);
                     }
                     line.push(about.file);
