@@ -1344,7 +1344,7 @@ fn execute(command: Cmd, as_json: bool) -> Result<(), String> {
                     release.tag
                 )),
             )?;
-            let imported = build_import::import_pavo_remote(&path);
+            let imported = build_import::import_pavo_remote(&path, &release.sha256);
             let _ = std::fs::remove_file(&path);
             let installed = imported?;
             // The CLI command explicitly requested the official PavoHorizon client.
