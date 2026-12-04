@@ -895,3 +895,4 @@ mod slot_tests {
         assert_eq!(rows(true, false, true, true, true), 0);
     }
 }
+
