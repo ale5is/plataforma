@@ -101,14 +101,6 @@ pub fn remote_releases() -> Result<Vec<RemoteRelease>, String> {
     Ok(out)
 }
 
-/// The newest stable, signed PavoHorizon client release.
-pub fn latest_remote_release() -> Result<RemoteRelease, String> {
-    remote_releases()?
-        .into_iter()
-        .next()
-        .ok_or_else(|| "No signed PavoHorizon client release was found.".into())
-}
-
 /// Downloads the client archive to a unique temporary file and verifies its signed SHA-256 digest.
 pub fn download_remote_release(
     release: &RemoteRelease,
