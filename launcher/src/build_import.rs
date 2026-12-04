@@ -54,9 +54,10 @@ pub fn remote_releases() -> Result<Vec<RemoteRelease>, String> {
     let release: serde_json::Value =
         serde_json::from_str(&body).map_err(|e| format!("GitHub release data: {e}"))?;
     if release["tag_name"].as_str() != Some("client")
-        || release["draft"].as_bool().unwrap_or(true)
+        || release["draft"].as_bool() != Some(false)
+        || release["prerelease"].as_bool() != Some(false)
     {
-        return Err("The PavoHorizon client release tag is unavailable.".into());
+        return Err("The PavoHorizon stable client release tag is unavailable.".into());
     }
     let name = release["name"]
         .as_str()
@@ -89,13 +90,19 @@ pub fn remote_releases() -> Result<Vec<RemoteRelease>, String> {
         .filter(|digest| digest.len() == 64 && digest.bytes().all(|byte| byte.is_ascii_hexdigit()))
         .ok_or_else(|| "GitHub did not provide a valid SHA-256 asset digest for the client package.".to_string())?;
     let published_at = release["published_at"].as_str().unwrap_or_default();
+    let size = asset["size"]
+        .as_u64()
+        .ok_or_else(|| "The client release has no valid asset size.".to_string())?;
+    if size == 0 || size > MAX_PACKAGE_BYTES {
+        return Err("The PavoHorizon client package has an invalid or excessive size.".into());
+    }
     Ok(vec![RemoteRelease {
         tag,
         name: name.to_owned(),
         date: published_at.chars().take(10).collect(),
         time: published_at.get(11..16).unwrap_or_default().to_owned(),
         url: url.to_owned(),
-        size: asset["size"].as_u64().ok_or_else(|| "The client release has no asset size.".to_string())?,
+        size,
         sha256: sha256.to_ascii_lowercase(),
     }])
 }
