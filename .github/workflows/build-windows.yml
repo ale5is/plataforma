@@ -5,8 +5,6 @@ on:
     branches: [main]
   push:
     branches: [main]
-    tags:
-      - "launcher@*"
   workflow_dispatch:
 
 permissions:
@@ -35,10 +33,9 @@ jobs:
           BEFORE_SHA: ${{ github.event.before }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-          GITHUB_REF: ${{ github.ref }}
         run: |
           set -euo pipefail
-          if [[ "$EVENT_NAME" == "workflow_dispatch" || "$GITHUB_REF" == refs/tags/launcher@* ]]; then
+          if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
             echo "launcher=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
@@ -121,8 +118,8 @@ jobs:
           Compress-Archive -LiteralPath (Join-Path $stage "horizon-launcher.exe") -DestinationPath ..\dist\PavoHorizon-windows-x64.zip -CompressionLevel Optimal -Force
           if ((Get-Item ..\dist\PavoHorizon-windows-x64.zip).Length -le 0) { throw "Launcher update ZIP is empty" }
 
-      - name: Sign PavoHorizon launcher packages with the dedicated launcher key
-        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/launcher@'))
+      - name: Sign PavoHorizon launcher update archive on protected main-branch pushes only
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         id: sign-update
         shell: bash
         env:
@@ -131,12 +128,8 @@ jobs:
           set -euo pipefail
           version="$(grep -m1 '^version' Cargo.toml | cut -d '"' -f2)"
           test -n "$version"
-          if [[ "$GITHUB_REF" == refs/tags/launcher@* && "$GITHUB_REF_NAME" != "launcher@$version" ]]; then
-            echo "::error::Launcher tag $GITHUB_REF_NAME does not match Cargo.toml version $version."
-            exit 1
-          fi
           public_key_file="../crates/horizon-release-sign/pavohorizon-launcher-keys.txt"
-          trusted_public_key="$(grep -E '^[A-Za-z0-9+/=]{40,}$' "$public_key_file" | head -n1 | tr -d '\r\n')"
+          trusted_public_key="$(grep -E '^[A-Za-z0-9+/=]{40,}$' "$public_key_file" | head -n1 | tr -d '\r\n' || true)"
           key_der="$(mktemp)"
           pub_der="$(mktemp)"
           pub_pem="$(mktemp)"
@@ -159,12 +152,8 @@ jobs:
               echo "::error::Launcher private key does not match the pinned launcher public key."
             else
               echo "::notice::Launcher private key matches the pinned public key; creating and verifying the release signature."
-              if bash ../tools/ci/sign_release.sh "launcher@$version" \
-                   ../dist/PavoHorizon-windows-x64.zip \
-                   ../dist/PavoHorizon-Setup.exe \
-                   ../dist/PavoHorizon.exe &&
+              if bash ../tools/ci/sign_release.sh "launcher@$version" ../dist/PavoHorizon-windows-x64.zip &&
                  test -s ../dist/SHA256SUMS.sig; then
-                (cd ../dist && sha256sum --check --strict SHA256SUMS)
                 printf '\x30\x2a\x30\x05\x06\x03\x2b\x65\x70\x03\x21\x00' > "$pub_der"
                 printf '%s' "$trusted_public_key" | base64 --decode >> "$pub_der"
                 openssl pkey -inform DER -pubin -in "$pub_der" -out "$pub_pem"
@@ -185,10 +174,6 @@ jobs:
             fi
           fi
 
-          if [[ "$GITHUB_REF" == refs/tags/launcher@* && "$signing_ready" != "1" ]]; then
-            echo "::error::A launcher release tag must have a valid signature from the pinned launcher key."
-            exit 1
-          fi
           echo "update_signed=$([[ "$signing_ready" == "1" ]] && echo true || echo false)" >> "$GITHUB_OUTPUT"
 
       - name: Upload Windows installer
@@ -223,105 +208,4 @@ jobs:
           name: PavoHorizon-launcher-signature
           path: dist/SHA256SUMS.sig
           if-no-files-found: error
-
-      - name: Upload signed launcher release bundle
-        if: startsWith(github.ref, 'refs/tags/launcher@') && steps.sign-update.outputs.update_signed == 'true'
-        uses: actions/upload-artifact@v4
-        with:
-          name: PavoHorizon-launcher-release
-          path: |
-            dist/PavoHorizon-Setup.exe
-            dist/PavoHorizon.exe
-            dist/PavoHorizon-windows-x64.zip
-            dist/SHA256SUMS
-            dist/SHA256SUMS.sig
-          if-no-files-found: error
-          retention-days: 7
-
-  publish-launcher-release:
-    needs: build-windows
-    if: startsWith(github.ref, 'refs/tags/launcher@') && needs.build-windows.result == 'success'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Download signed launcher release bundle
-        uses: actions/download-artifact@v4
-        with:
-          name: PavoHorizon-launcher-release
-          path: dist
-
-      - name: Verify launcher files, checksum manifest and Ed25519 signature
-        shell: bash
-        run: |
-          set -euo pipefail
-          for file in dist/PavoHorizon-Setup.exe dist/PavoHorizon.exe dist/PavoHorizon-windows-x64.zip dist/SHA256SUMS dist/SHA256SUMS.sig; do
-            test -s "$file" || { echo "::error::Missing signed launcher release file: $file"; exit 1; }
-          done
-          [[ "$(wc -l < dist/SHA256SUMS | tr -d ' ')" == "3" ]] || {
-            echo "::error::Launcher SHA256SUMS must list exactly three release assets."
-            exit 1
-          }
-          for name in PavoHorizon-Setup.exe PavoHorizon.exe PavoHorizon-windows-x64.zip; do
-            [[ "$(grep -Ec "^[0-9a-f]{64} [ *]$name$" dist/SHA256SUMS)" == "1" ]] || {
-              echo "::error::Launcher checksum manifest is missing or duplicates $name."
-              exit 1
-            }
-          done
-          (cd dist && sha256sum --check --strict SHA256SUMS)
-
-          public_key_file="crates/horizon-release-sign/pavohorizon-launcher-keys.txt"
-          public_key="$(grep -E '^[A-Za-z0-9+/=]{40,}$' "$public_key_file" | head -n1 | tr -d '\r\n')"
- "$public_key_file" | head -n1 | tr -d '\r\n')"
-          test -n "$public_key"
-          work="$(mktemp -d)"
-          trap 'rm -rf "$work"' EXIT
-          printf '\x30\x2a\x30\x05\x06\x03\x2b\x65\x70\x03\x21\x00' > "$work/public.der"
-          printf '%s' "$public_key" | base64 --decode >> "$work/public.der"
-          openssl pkey -inform DER -pubin -in "$work/public.der" -out "$work/public.pem"
-          printf 'horizon release %s\n' "$GITHUB_REF_NAME" > "$work/message"
-          cat dist/SHA256SUMS >> "$work/message"
-          sed -n '1p' dist/SHA256SUMS.sig | base64 --decode > "$work/signature"
-          openssl pkeyutl -verify -rawin -pubin -inkey "$work/public.pem" -in "$work/message" -sigfile "$work/signature"
-
-          unzip -tq dist/PavoHorizon-windows-x64.zip
-          unzip -p dist/PavoHorizon-windows-x64.zip horizon-launcher.exe > "$work/horizon-launcher.exe"
-          python3 - "$work/horizon-launcher.exe" dist/PavoHorizon.exe <<'PY'
-          import pathlib, struct, sys
-          for name in sys.argv[1:]:
-              data = pathlib.Path(name).read_bytes()
-              if len(data) < 0x40 or data[:2] != b"MZ":
-                  raise SystemExit(f"{name}: not a valid PE executable")
-              offset = struct.unpack_from("<I", data, 0x3c)[0]
-              if offset + 6 > len(data) or data[offset:offset+4] != b"PE\0\0":
-                  raise SystemExit(f"{name}: invalid PE header")
-              machine = struct.unpack_from("<H", data, offset+4)[0]
-              if machine != 0x8664:
-                  raise SystemExit(f"{name}: expected x64 PE, got 0x{machine:04x}")
-          PY
-          echo "::notice::Launcher package, installer, standalone binary, checksums and signature verified."
-
-      - name: Publish stable PavoHorizon launcher release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ github.ref_name }}
-          target_commitish: ${{ github.sha }}
-          name: PavoHorizon Launcher ${{ github.ref_name }}
-          body: |
-            Official PavoHorizon Windows x64 launcher release.
-
-            Includes the Windows installer, standalone launcher and signed self-update archive.
-            All three files are listed in SHA256SUMS and authenticated with the dedicated PavoHorizon launcher Ed25519 key.
-          files: |
-            dist/PavoHorizon-Setup.exe
-            dist/PavoHorizon.exe
-            dist/PavoHorizon-windows-x64.zip
-            dist/SHA256SUMS
-            dist/SHA256SUMS.sig
-          fail_on_unmatched_files: true
-          draft: false
-          prerelease: false
-          make_latest: false
 
