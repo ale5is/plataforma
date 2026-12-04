@@ -90,7 +90,7 @@ Copy-Item -LiteralPath "mods/horizon/src/test/java" -Destination $testSources -R
 # Pavo's exporter source key: retaining them changes the source fingerprint and makes the
 # freshly compiled, verified bundle appear missing when the installed launcher validates it.
 # Keep unrelated reference test sources, but replace this fingerprinted parity subtree exactly.
-$parityRelative = "dev/horizonlab/parity"
+$parityRelative = "java/dev/horizonlab/parity"
 $parityDestination = Join-Path $testSources $parityRelative
 Remove-Item -LiteralPath $parityDestination -Recurse -Force -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force -Path (Split-Path -Parent $parityDestination) | Out-Null
@@ -126,6 +126,12 @@ foreach ($class in $bundleManifest.classes.PSObject.Properties) {
     if ($actual -ne [string]$class.Value) {
         throw "Exporter class checksum mismatch: $($class.Name)"
     }
+}
+# Recompute the exact source fingerprint against the staged package. This is the same
+# acceptance check the installed launcher performs; a successful compile alone is not enough.
+& python "tools/ci/verify-pavohorizon-exporters.py" --root $stage
+if ($LASTEXITCODE -ne 0) {
+    throw "The staged Windows package does not contain a source-matched verified Java exporter bundle."
 }
 
 $metadata = [ordered]@{
