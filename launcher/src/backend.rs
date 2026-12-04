@@ -9,8 +9,9 @@ use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 
-/// Game and launcher releases come from this fork (signed with its own key, release-keys.txt),
-/// never from upstream's `horizon-rust/horizon`: those would bring the account gate back.
+/// This fork's repository for launcher updates and the official PavoHorizon client channel.
+/// Launcher updates and upstream game archives use their separate signature checks; the PavoHorizon
+/// client ZIP at tag `client` is intentionally unsigned and uses GitHub's asset digest for integrity.
 pub const REPO: &str = "ale5is/plataforma";
 /// Repository holding this fork's stable external game releases; never a PavoHorizon client base.
 pub const PAVO_GAME_REPO: &str = "ale5is/plataforma";
