@@ -1,10 +1,9 @@
 name: Publish signed PavoHorizon Windows x64 package
 
 on:
-  pull_request:
-    branches: [main]
   push:
-    branches: [main]
+    tags:
+      - "client@*"
 
 permissions:
   contents: read
@@ -14,20 +13,13 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  validate:
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
-    steps:
-      - run: echo "Client release workflow syntax validated."
-
   build:
-    if: github.event_name == 'push'
     runs-on: windows-latest
     timeout-minutes: 180
     env:
       RUSTFLAGS: -C target-feature=+crt-static
-      CLIENT_RELEASE_TAG: client@1.0.1
-      CLIENT_VERSION: client@1.0.1
+      CLIENT_RELEASE_TAG: ${{ github.ref_name }}
+      CLIENT_VERSION: ${{ github.ref_name }}
     steps:
       - uses: actions/checkout@v4
 
@@ -138,12 +130,12 @@ jobs:
 
   publish:
     needs: build
-    if: github.event_name == 'push' && needs.build.result == 'success'
+    if: needs.build.result == 'success'
     runs-on: ubuntu-latest
     permissions:
       contents: write
     env:
-      CLIENT_RELEASE_TAG: client@1.0.1
+      CLIENT_RELEASE_TAG: ${{ github.ref_name }}
     steps:
       - uses: actions/checkout@v4
 
@@ -210,7 +202,7 @@ jobs:
         with:
           tag_name: ${{ env.CLIENT_RELEASE_TAG }}
           target_commitish: ${{ github.sha }}
-          name: PavoHorizon 1.0.1
+          name: PavoHorizon ${{ github.ref_name }}
           body: |
             Official PavoHorizon Windows x64 package built from this repository.
 
