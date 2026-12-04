@@ -104,8 +104,14 @@ impl Game<'_> {
         let off=self.offhand.is_some();
         let block=self.pick();
         let mob=self.mob_hit().is_some();
+        let breakable=block.as_ref().is_some_and(|hit| {
+            self.res.items().can_destroy_block(self.held(), self.creative)
+                && (self.creative || self.res.facts().get(self.world.block(
+                    hit.pos[0], hit.pos[1], hit.pos[2]
+                )).hardness >= 0.0)
+        });
         let target=if mob {Target::Entity{attackable:true,takes:None}}
-            else if block.is_some() {Target::Block{breakable:true,takes:None}}
+            else if block.is_some() {Target::Block{breakable,takes:None}}
             else {Target::None};
         let active=self.using.map(|(slot,_)| match self.inventory.get(slot).and_then(Option::as_ref).map(|s|&*s.item) {
             Some("minecraft:bow")=>Active::Shoot,

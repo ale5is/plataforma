@@ -2097,6 +2097,9 @@ mod tests {
                 .contains("hud:false\n")
         );
         assert!(!s.conflicts("key.jump"));
+        assert_eq!(PadSettings::parse("guideDetail:basic\n").guide_detail, GuideDetail::Basic);
+        assert_eq!(PadSettings::parse("guideDetail:off\n").guide_detail, GuideDetail::Off);
+        assert!(PadSettings::default().serialize().contains("guideDetail:full\n"));
         s.bind("key.drop", Some(Button::South));
         assert!(s.conflicts("key.jump") && s.conflicts("key.drop"));
         assert!(!s.is_default("key.drop") && s.is_default("key.jump"));
