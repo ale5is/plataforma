@@ -94,9 +94,8 @@ fn parse_remote_release(release: &serde_json::Value) -> Result<RemoteRelease, St
             "The client release contains more than one {REMOTE_ASSET} asset."
         ));
     }
-    let expected_url = format!(
-        "https://github.com/{REMOTE_REPO}/releases/download/client/{REMOTE_ASSET}"
-    );
+    let expected_url =
+        format!("https://github.com/{REMOTE_REPO}/releases/download/client/{REMOTE_ASSET}");
     let url = asset["browser_download_url"]
         .as_str()
         .filter(|url| *url == expected_url.as_str())
@@ -104,9 +103,7 @@ fn parse_remote_release(release: &serde_json::Value) -> Result<RemoteRelease, St
     let sha256 = asset["digest"]
         .as_str()
         .and_then(|digest| digest.strip_prefix("sha256:"))
-        .filter(|digest| {
-            digest.len() == 64 && digest.bytes().all(|byte| byte.is_ascii_hexdigit())
-        })
+        .filter(|digest| digest.len() == 64 && digest.bytes().all(|byte| byte.is_ascii_hexdigit()))
         .ok_or_else(|| {
             "GitHub did not provide a valid SHA-256 asset digest for the client package."
                 .to_string()
@@ -1284,9 +1281,10 @@ mod tests {
 
         let mut release = client_release_fixture();
         release["assets"][0]["name"] = serde_json::json!(REMOTE_ASSET);
-        release["assets"].as_array_mut().unwrap().push(
-            client_release_fixture()["assets"][0].clone(),
-        );
+        release["assets"]
+            .as_array_mut()
+            .unwrap()
+            .push(client_release_fixture()["assets"][0].clone());
         assert!(parse_remote_release(&release).is_err());
 
         let mut release = client_release_fixture();
