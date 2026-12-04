@@ -127,10 +127,16 @@ impl Launcher {
         source: &str,
         result: Result<Vec<u8>, String>,
     ) {
-        let Some(current) = self.skin.as_ref().map(|p| p.name.clone()) else {
+        let Some((current, current_source)) = self
+            .skin
+            .as_ref()
+            .map(|panel| (panel.name.clone(), panel.source_name.text().to_owned()))
+        else {
             return;
         };
+        // A slower earlier request must not overwrite the skin selected by a newer request.
         if !current.eq_ignore_ascii_case(target)
+            || !current_source.eq_ignore_ascii_case(source)
             || !Accounts::load()
                 .offline
                 .iter()
