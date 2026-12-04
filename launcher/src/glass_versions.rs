@@ -92,7 +92,7 @@ impl Launcher {
             .flex()
             .flex_col()
             .child(head)
-            .child(self.pavo_build_panel(cx))
+            .child(self.glass_pavo_releases(on_disk, cx))
             .child(
                 div()
                     .flex()
@@ -138,6 +138,94 @@ impl Launcher {
         // Default installation is intentionally limited to the PavoHorizon release panel.
         // External game versions, including Nightly, are visible only after manual import.
         page
+    }
+
+    /// The official PavoHorizon releases, newest first, using the same install/select/remove
+    /// card behavior as the reference launcher's Versions page.
+    fn glass_pavo_releases(
+        &self,
+        on_disk: &dyn Fn(&String) -> Option<u64>,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let t = self.theme;
+        let mut section = div()
+            .flex()
+            .flex_col()
+            .gap(px(10.))
+            .mb(px(24.))
+            .child(ui::card_heading(tr("PavoHorizon releases").to_string()));
+        match &self.pavo_release {
+            Load::Loading => section.child(
+                ui::text(13., FontWeight::NORMAL, ink::QUIET)
+                    .child(tr("Loading signed PavoHorizon releases…")),
+            ),
+            Load::Failed(error) => section
+                .child(notice(
+                    trf("Couldn't load PavoHorizon releases. {error}", &[("error", error)]),
+                    &t,
+                ))
+                .child(
+                    ui::quiet("retry-pavohorizon-releases", tr("Try again"), 36., &t)
+                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                            this.fetch_pavo_release();
+                            cx.notify();
+                        })),
+                ),
+            Load::Ready(releases) if releases.is_empty() => section.child(
+                ui::text(13., FontWeight::NORMAL, ink::QUIET)
+                    .child(tr("No signed PavoHorizon releases are available.")),
+            ),
+            Load::Ready(releases) => {
+                for (index, release) in releases.iter().enumerate() {
+                    let tag = release.tag.clone();
+                    let version = tag.strip_prefix("client@").unwrap_or(&tag);
+                    let title = format!("PavoHorizon {version}");
+                    let mut line = published(&release.date, &release.time);
+                    let right = if self.pavo_installing_tag.as_deref() == Some(tag.as_str()) {
+                        self.glass_progress(
+                            self.pavo_download_progress,
+                            tr("Installing"),
+                        )
+                        .into_any_element()
+                    } else if self.removing.contains(&tag) {
+                        self.glass_progress(None, tr("Removing…")).into_any_element()
+                    } else if self.installed.contains(&tag) {
+                        self.glass_version_actions(&tag, cx).into_any_element()
+                    } else {
+                        let button = ui::quiet(
+                            SharedString::from(format!("install-{tag}")),
+                            tr("Install"),
+                            36.,
+                            &t,
+                        );
+                        if self.importing_build
+                            || self.installing.is_some()
+                            || self.preparing
+                            || !self.removing.is_empty()
+                        {
+                            button.opacity(0.4).cursor_default().into_any_element()
+                        } else {
+                            let release = release.clone();
+                            button
+                                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                                    this.install_pavo_build(&release, cx);
+                                    cx.notify();
+                                }))
+                                .into_any_element()
+                        }
+                    };
+                    section = section.child(self.glass_version_card(
+                        &tag,
+                        title,
+                        &mut line,
+                        index == 0,
+                        on_disk,
+                        right,
+                    ));
+                }
+                section
+            }
+        }
     }
 
     /// One version's card: its name (Newest on the first, In use on the one in use), `line`
