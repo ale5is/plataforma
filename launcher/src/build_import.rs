@@ -73,7 +73,9 @@ pub fn remote_releases() -> Result<Vec<RemoteRelease>, String> {
             .ok_or_else(|| format!("{tag} has no {REMOTE_ASSET} asset."))?;
         let url = asset["browser_download_url"]
             .as_str()
-            .filter(|url| url.starts_with("https://github.com/ale5is/plataforma/releases/download/"))
+            .filter(|url| {
+                url.starts_with("https://github.com/ale5is/plataforma/releases/download/")
+            })
             .ok_or_else(|| format!("{tag} has an unexpected download URL."))?;
         let published_at = release["published_at"].as_str().unwrap_or_default();
         out.push(RemoteRelease {
@@ -81,13 +83,16 @@ pub fn remote_releases() -> Result<Vec<RemoteRelease>, String> {
             date: published_at.chars().take(10).collect(),
             time: published_at.get(11..16).unwrap_or_default().to_owned(),
             url: url.to_owned(),
-            size: asset["size"].as_u64().ok_or_else(|| format!("{tag} has no asset size."))?,
+            size: asset["size"]
+                .as_u64()
+                .ok_or_else(|| format!("{tag} has no asset size."))?,
             sha256: digest,
         });
     }
     if out.is_empty() {
         return Err(signature_error.unwrap_or_else(|| {
-            "No signed PavoHorizon client release was found. Unsigned builds cannot be installed as updates.".into()
+            "No signed PavoHorizon client release was found. Unsigned builds cannot be installed as updates."
+                .into()
         }));
     }
     Ok(out)
