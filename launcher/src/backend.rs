@@ -3249,7 +3249,7 @@ fn signed_launcher_update(releases: &[Release]) -> Option<Release> {
 }
 
 /// Load only PavoHorizon launcher updates. The game itself is distributed as a complete,
-/// independently signed PavoHorizon package; no mirrored Horizon release or Nightly is fetched
+/// independently published unsigned PavoHorizon client package; no mirrored Horizon release or Nightly is fetched
 /// during startup or used as an installation prerequisite.
 pub fn releases_and_updates(
     on_releases: impl FnOnce(Result<Vec<Release>, String>),
