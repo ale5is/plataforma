@@ -49,7 +49,7 @@ public_key="$(grep -E '^[A-Za-z0-9+/=]{40,}$' tools/ci/reference-client-release-
 [[ -n "$public_key" ]] || { echo "::error::Missing pinned reference release public key."; exit 1; }
 key_der="$base_dir/reference-public.der"
 key_pem="$base_dir/reference-public.pem"
-printf '\\x30\\x2a\\x30\\x05\\x06\\x03\\x2b\\x65\\x70\\x03\\x21\\x00' > "$key_der"
+printf '\x30\x2a\x30\x05\x06\x03\x2b\x65\x70\x03\x21\x00' > "$key_der"
 printf '%s' "$public_key" | base64 --decode >> "$key_der"
 openssl pkey -inform DER -pubin -in "$key_der" -out "$key_pem"
 
