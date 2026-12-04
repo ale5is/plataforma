@@ -1189,10 +1189,23 @@ fn write_checked(
         if n == 0 {
             break;
         }
+        let next = done
+            .checked_add(n as u64)
+            .ok_or_else(|| format!("Download size overflow for {name}"))?;
+        if size != 0 && next > size {
+            return Err(format!(
+                "Download of {name} exceeded its declared size ({size} bytes)."
+            ));
+        }
         hash.update(&buf[..n]);
         file.write_all(&buf[..n]).map_err(|e| e.to_string())?;
-        done += n as u64;
+        done = next;
         progress((done as f32 / size.max(1) as f32).min(1.0) * 0.9);
+    }
+    if size != 0 && done != size {
+        return Err(format!(
+            "Download of {name} was incomplete: expected {size} bytes, received {done}."
+        ));
     }
     horizon_release_sign::check(name, sha256, &hash.hex())
 }
