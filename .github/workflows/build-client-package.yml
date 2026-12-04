@@ -23,6 +23,7 @@ on:
       - "native-hooks.json"
       - "research-lock.json"
       - "tools/ci/prepare-pavohorizon-exporters.py"
+      - "tools/ci/verify-pavohorizon-exporters.py"
       - "tools/ci/reference-client-release-key.txt"
       - "tools/prepare_native_client.py"
 
@@ -88,7 +89,7 @@ jobs:
         run: cargo test --manifest-path launcher/Cargo.toml --locked
 
       - name: Check release preparation script syntax
-        run: python -m py_compile tools/ci/prepare-pavohorizon-exporters.py
+        run: python -m py_compile tools/ci/prepare-pavohorizon-exporters.py tools/ci/verify-pavohorizon-exporters.py
 
       - name: Build PavoHorizon game and resource preparer
         run: cargo build --release --locked -p horizon-client --bin horizon-client -p horizon-prepare --bin horizon-prepare
