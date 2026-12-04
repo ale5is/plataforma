@@ -266,7 +266,7 @@ struct Launcher {
     pavo_download_progress: Option<f32>,
     import_error: Option<String>,
     /// Latest remote PavoHorizon client release and its install pipeline.
-    pavo_release: Load<build_import::RemoteRelease>,
+    pavo_release: Load<Vec<build_import::RemoteRelease>>,
     /// Native mods (`native_mods`, on the Mods page): the build's step while it runs, why it
     /// failed, and the warning before a build while it is open, with the mods it names.
     native_step: Option<String>,
@@ -1053,7 +1053,7 @@ impl Launcher {
         self.pavo_release = Load::Loading;
         let tx = self.tx.clone();
         std::thread::spawn(move || {
-            let _ = tx.send(Msg::PavoRelease(build_import::latest_remote_release()));
+            let _ = tx.send(Msg::PavoReleases(build_import::remote_releases()));
         });
     }
 
@@ -1092,7 +1092,7 @@ impl Launcher {
         while let Ok(msg) = self.rx.try_recv() {
             changed = true;
             match msg {
-                Msg::PavoRelease(result) => {
+                Msg::PavoReleases(result) => {
                     self.pavo_release = result.map_or_else(Load::Failed, Load::Ready);
                     // A clean launcher gets the official PavoHorizon client automatically.
                     // External builds are not used as a base or prerequisite.
@@ -1127,10 +1127,12 @@ impl Launcher {
                                 let _ = self.save_settings();
                             }
                             self.prepare_version(tag, backend::MinecraftFrom::Mojang);
-                        } else if matches!(&self.pavo_release, Load::Ready(_))
+                        } else if let Load::Ready(releases) = &self.pavo_release
                             && !self.installed.iter().any(|tag| build_import::is_pavo(tag))
                         {
-                            self.install_pavo_build(cx);
+                            if let Some(latest) = releases.first().cloned() {
+                                self.install_pavo_build(&latest, cx);
+                            }
                         }
                     }
                 }
@@ -1777,7 +1779,7 @@ impl Launcher {
 
     /// Downloads and installs the complete, independently built PavoHorizon game package.
     /// It does not copy an executable over Nightly or require any other installed game version.
-    fn install_pavo_build(&mut self, cx: &mut Context<Self>) {
+    fn install_pavo_build(&mut self, release: &build_import::RemoteRelease, cx: &mut Context<Self>) {
         if self.importing_build
             || self.installing.is_some()
             || self.preparing
@@ -1785,9 +1787,6 @@ impl Launcher {
         {
             return;
         }
-        let Load::Ready(release) = &self.pavo_release else {
-            return;
-        };
         let release = release.clone();
         self.importing_build = true;
         self.pavo_download_progress = Some(0.0);
@@ -1917,7 +1916,7 @@ impl Launcher {
                         disabled(button)
                     } else {
                         button.on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                            this.install_pavo_build(cx);
+                            this.install_pavo_build(&release, cx);
                         }))
                     };
                     button.into_any_element()
