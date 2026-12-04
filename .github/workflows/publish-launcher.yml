@@ -119,9 +119,9 @@ jobs:
             dist/PavoHorizon-Setup.exe \
             dist/PavoHorizon.exe
           (cd dist && sha256sum --check --strict SHA256SUMS)
-
-          printf '\x30\x2a\x30\x05\x06\x03\x2b\x65\x70\x03\x21\x00' > "$public.der"
           printf '\x30\x2a\x30\x05\x06\x03\x2b\x65\x70\x03\x21\x00' > "$pinned_der"
+          printf '%s' "$trusted_public_key" | base64 --decode >> "$pinned_der"
+          openssl pkey -inform DER -pubin -in "$pinned_der" -out "$pinned_pem"
           openssl pkey -inform DER -pubin -in "$pinned_der" -out "$pinned_pem"
           printf 'horizon release %s\n' "$GITHUB_REF_NAME" > "$message"
           cat dist/SHA256SUMS >> "$message"
@@ -181,8 +181,8 @@ jobs:
           public_key="$(grep -E '^[A-Za-z0-9+/=]{40,}$' "$public_key_file" | head -n1 | tr -d '\r\n')"
           work="$(mktemp -d)"
           trap 'rm -rf "$work"' EXIT
-          printf '\x30\x2a\x30\x05\x06\x03\x2b\x65\x70\x03\x21\x00' > "$public.der"
-          printf '\x30\x2a\x30\x05\x06\x03\x2b\x65\x70\x03\x21\x00' > "$public.der"
+          printf '\x30\x2a\x30\x05\x06\x03\x2b\x65\x70\x03\x21\x00' > "$work/public.der"
+          printf '%s' "$public_key" | base64 --decode >> "$work/public.der"
           openssl pkey -inform DER -pubin -in "$work/public.der" -out "$work/public.pem"
           printf 'horizon release %s\n' "$GITHUB_REF_NAME" > "$work/message"
           cat dist/SHA256SUMS >> "$work/message"
