@@ -156,7 +156,7 @@ jobs:
           assert data.get("minecraft_version") == "26.3", "wrong Minecraft version"
           assert data.get("commit") == sys.argv[3], "wrong package commit"
           PY
-          if unzip -Z1 "$archive" | grep -E '\\.jar$'; then
+          if unzip -Z1 "$archive" | grep -E '\.jar$'; then
             echo "::error::Minecraft JAR files must not be bundled."
             exit 1
           fi
