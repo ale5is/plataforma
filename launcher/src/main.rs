@@ -541,8 +541,8 @@ impl Launcher {
             .filter(|tag| build_import::is_pavo(tag))
             .max_by(|a, b| {
                 backend::compare_versions(
-                    &build_import::pavo_releases_tag(a).unwrap_or_default(),
-                    &build_import::pavo_releases_tag(b).unwrap_or_default(),
+                    &build_import::pavo_release_tag(a).unwrap_or_default(),
+                    &build_import::pavo_release_tag(b).unwrap_or_default(),
                 )
             })
             .cloned();
@@ -1113,8 +1113,8 @@ impl Launcher {
                             .filter(|tag| build_import::is_pavo(tag))
                             .max_by(|a, b| {
                                 backend::compare_versions(
-                                    &build_import::pavo_releases_tag(a).unwrap_or_default(),
-                                    &build_import::pavo_releases_tag(b).unwrap_or_default(),
+                                    &build_import::pavo_release_tag(a).unwrap_or_default(),
+                                    &build_import::pavo_release_tag(b).unwrap_or_default(),
                                 )
                             })
                             .cloned();
@@ -1854,7 +1854,7 @@ impl Launcher {
             .installed
             .iter()
             .filter(|tag| build_import::is_pavo(tag))
-            .filter_map(|tag| build_import::pavo_releases_tag(tag))
+            .filter_map(|tag| build_import::pavo_release_tag(tag))
             .max_by(|a, b| backend::compare_versions(a, b));
         let latest = match &self.pavo_releases {
             Load::Ready(releases) => releases.first(),
