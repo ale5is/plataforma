@@ -17,6 +17,7 @@ concurrency:
 
 jobs:
   build:
+    if: github.ref == 'refs/heads/main'
     runs-on: windows-latest
     timeout-minutes: 180
     env:
@@ -87,11 +88,14 @@ jobs:
 
   publish:
     needs: build
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
 
       - name: Download unsigned client package
         uses: actions/download-artifact@v4
@@ -133,10 +137,13 @@ jobs:
           CLIENT_VERSION: ${{ inputs.version }}
         run: |
           set -euo pipefail
-          current_name="$(gh api repos/ale5is/plataforma/releases/tags/client --jq .name 2>/dev/null || true)"
-          if [[ -n "$current_name" ]]; then
-            current_version="${current_name##*client@}"
-            python3 - "$current_version" "$CLIENT_VERSION" <<'PY'
+          current_name="$(gh api repos/ale5is/plataforma/releases/tags/client --jq .name)"
+          [[ -n "$current_name" ]] || {
+            echo "::error::The existing client channel release has no title; refusing to move its tag."
+            exit 1
+          }
+          current_version="${current_name##*client@}"
+          python3 - "$current_version" "$CLIENT_VERSION" <<'PY'
           import re, sys
           def version(value):
               if not re.fullmatch(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)", value):
@@ -145,7 +152,6 @@ jobs:
           if version(sys.argv[2]) <= version(sys.argv[1]):
               raise SystemExit(f"New client version {sys.argv[2]} must be greater than current {sys.argv[1]}")
           PY
-          fi
 
       - name: Move the mutable client tag to this build
         shell: bash
