@@ -31,6 +31,7 @@ const MAX_PACKAGE_BYTES: u64 = 4 << 30;
 #[derive(Clone, Debug)]
 pub struct RemoteRelease {
     pub tag: String,
+    pub name: String,
     pub date: String,
     pub time: String,
     pub url: String,
@@ -81,6 +82,7 @@ pub fn remote_releases() -> Result<Vec<RemoteRelease>, String> {
         let published_at = release["published_at"].as_str().unwrap_or_default();
         out.push(RemoteRelease {
             tag: tag.to_owned(),
+            name: release["name"].as_str().unwrap_or(tag).to_owned(),
             date: published_at.chars().take(10).collect(),
             time: published_at.get(11..16).unwrap_or_default().to_owned(),
             url: url.to_owned(),
