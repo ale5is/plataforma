@@ -426,10 +426,18 @@ pub enum GuideDetail {
 impl GuideDetail {
     pub const ALL: [GuideDetail; 3] = [GuideDetail::Full, GuideDetail::Basic, GuideDetail::Off];
     pub fn name(self) -> &'static str {
-        match self { Self::Full => "full", Self::Basic => "basic", Self::Off => "off" }
+        match self {
+            Self::Full => "full",
+            Self::Basic => "basic",
+            Self::Off => "off",
+        }
     }
     pub fn parse(value: &str) -> Self {
-        match value { "basic" => Self::Basic, "off" | "false" => Self::Off, _ => Self::Full }
+        match value {
+            "basic" => Self::Basic,
+            "off" | "false" => Self::Off,
+            _ => Self::Full,
+        }
     }
 }
 
@@ -2097,9 +2105,19 @@ mod tests {
                 .contains("hud:false\n")
         );
         assert!(!s.conflicts("key.jump"));
-        assert_eq!(PadSettings::parse("guideDetail:basic\n").guide_detail, GuideDetail::Basic);
-        assert_eq!(PadSettings::parse("guideDetail:off\n").guide_detail, GuideDetail::Off);
-        assert!(PadSettings::default().serialize().contains("guideDetail:full\n"));
+        assert_eq!(
+            PadSettings::parse("guideDetail:basic\n").guide_detail,
+            GuideDetail::Basic
+        );
+        assert_eq!(
+            PadSettings::parse("guideDetail:off\n").guide_detail,
+            GuideDetail::Off
+        );
+        assert!(
+            PadSettings::default()
+                .serialize()
+                .contains("guideDetail:full\n")
+        );
         s.bind("key.drop", Some(Button::South));
         assert!(s.conflicts("key.jump") && s.conflicts("key.drop"));
         assert!(!s.is_default("key.drop") && s.is_default("key.jump"));

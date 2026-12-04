@@ -11,14 +11,22 @@ const BACKDROP_SHARE: f32 = 0.9;
 impl Game<'_> {
     fn pad_guide_shows(&self) -> bool {
         let c = &self.settings.controller;
-        c.enabled && c.hud && c.guide_detail != GuideDetail::Off
-            && self.pad.in_use && !self.pad_in_menu()
-            && self.screen == Screen::Playing && !self.screen_over_playing()
-            && self.title.is_none() && self.sleeping.is_none() && self.player.is_some()
+        c.enabled
+            && c.hud
+            && c.guide_detail != GuideDetail::Off
+            && self.pad.in_use
+            && !self.pad_in_menu()
+            && self.screen == Screen::Playing
+            && !self.screen_over_playing()
+            && self.title.is_none()
+            && self.sleeping.is_none()
+            && self.player.is_some()
     }
 
     pub(in crate::game) fn draw_pad_guide(&mut self, batch: &mut HudBatch, from: usize) {
-        if !self.pad_guide_shows() { return; }
+        if !self.pad_guide_shows() {
+            return;
+        }
         let facts = self.pad_guide_facts();
         let guide = gameplay_guide::resolve(&facts, &self.settings.controller)
             .at_detail(self.settings.controller.guide_detail);
@@ -30,11 +38,17 @@ impl Game<'_> {
 
     pub(in crate::game) fn draw_pad_menu_guide(&mut self, batch: &mut HudBatch, from: usize) {
         let c = &self.settings.controller;
-        if !c.enabled || !c.hud || c.guide_detail == GuideDetail::Off
-            || !self.pad.in_use || self.pad.menu.osk.is_some()
+        if !c.enabled
+            || !c.hud
+            || c.guide_detail == GuideDetail::Off
+            || !self.pad.in_use
+            || self.pad.menu.osk.is_some()
             || !matches!(self.screen, Screen::Inventory | Screen::Creative)
-            || self.title.is_some() || self.ui.hide_gui
-        { return; }
+            || self.title.is_some()
+            || self.ui.hide_gui
+        {
+            return;
+        }
         let facts = self.pad_menu_guide_facts(batch);
         let guide = gameplay_guide::resolve_menu(&facts).at_detail(c.guide_detail);
         let mut taken = Self::guide_taken(batch, from);
@@ -53,121 +67,244 @@ impl Game<'_> {
                 (Some(a), Some(b)) => a.same_item_same_components(b),
                 _ => false,
             };
-            Under::Slot { item: stack.is_some(), same, result: slot == 200, accepts: true }
-        } else { Under::Nothing };
-        MenuFacts { under, carrying: self.carried.is_some(), book: false, tabs: creative }
-    }
-
-    fn guide_taken(batch: &HudBatch, from: usize) -> Vec<Rect> {
-        let (w,h)=(batch.width,batch.height);
-        batch.vertices[from.min(batch.vertices.len())..].as_chunks::<3>().0.iter().map(|tri| {
-            let xs=tri.iter().map(|v|v.pos[0]);
-            let ys=tri.iter().map(|v|v.pos[1]);
-            let (x0,x1)=(xs.clone().fold(f32::MAX,f32::min),xs.fold(f32::MIN,f32::max));
-            let (y0,y1)=(ys.clone().fold(f32::MAX,f32::min),ys.fold(f32::MIN,f32::max));
-            [x0,y0,x1-x0,y1-y0]
-        }).filter(|r|r[2]*r[3]<w*h*BACKDROP_SHARE).collect()
-    }
-
-    fn draw_guide_column(&mut self,batch:&mut HudBatch,left:bool,up:bool,rows:&[Row],taken:&mut Vec<Rect>) {
-        let atlas=&self.gui.atlas;
-        let style=self.ui.options.pad_style;
-        let captions:Vec<String>=rows.iter().map(|r|guide_caption(r.caption)).collect();
-        let widths:Vec<f32>=rows.iter().zip(&captions).map(|(r,c)|
-            Self::guide_keys_width(atlas,r,style)+HudBatch::text_width(atlas,c).ceil()+6.0).collect();
-        let view=[batch.width,batch.height];
-        let places=if up {gameplay_guide::place_column_up(view,left,&widths,taken)}
-            else {gameplay_guide::place_column(view,left,&widths,taken)};
-        for ((row,caption),place) in rows.iter().zip(&captions).zip(places) {
-            let Some([x,y,w,h])=place else {continue};
-            let key=Self::guide_keys_width(atlas,row,style);
-            let (key_x,text_x)=if left {(x+1.0,x+key+3.0)} else {(x+w-key+1.0,x+3.0)};
-            batch.fill(atlas,x,y,w,h,self.settings.text_background(0.4));
-            let mut glyph_x=key_x;
-            if let Some(with)=row.with {
-                pad_glyph::draw(batch,atlas,with,style,glyph_x,y+1.0);
-                glyph_x+=pad_glyph::width(atlas,with,style)+1.0;
+            Under::Slot {
+                item: stack.is_some(),
+                same,
+                result: slot == 200,
+                accepts: true,
             }
-            pad_glyph::draw(batch,atlas,row.button,style,glyph_x,y+1.0);
-            batch.text(atlas,caption,text_x,y+1.0,u32::MAX,true);
+        } else {
+            Under::Nothing
+        };
+        MenuFacts {
+            under,
+            carrying: self.carried.is_some(),
+            book: false,
+            tabs: creative,
         }
     }
 
-    fn guide_keys_width(atlas:&horizon_client::hud::HudAtlas,row:&Row,style:horizon_client::gamepad::GlyphStyle)->f32 {
-        let key=pad_glyph::width(atlas,row.button,style);
-        row.with.map_or(key,|with|pad_glyph::width(atlas,with,style)+1.0+key)
+    fn guide_taken(batch: &HudBatch, from: usize) -> Vec<Rect> {
+        let (w, h) = (batch.width, batch.height);
+        batch.vertices[from.min(batch.vertices.len())..]
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .map(|tri| {
+                let xs = tri.iter().map(|v| v.pos[0]);
+                let ys = tri.iter().map(|v| v.pos[1]);
+                let (x0, x1) = (
+                    xs.clone().fold(f32::MAX, f32::min),
+                    xs.fold(f32::MIN, f32::max),
+                );
+                let (y0, y1) = (
+                    ys.clone().fold(f32::MAX, f32::min),
+                    ys.fold(f32::MIN, f32::max),
+                );
+                [x0, y0, x1 - x0, y1 - y0]
+            })
+            .filter(|r| r[2] * r[3] < w * h * BACKDROP_SHARE)
+            .collect()
+    }
+
+    fn draw_guide_column(
+        &mut self,
+        batch: &mut HudBatch,
+        left: bool,
+        up: bool,
+        rows: &[Row],
+        taken: &mut Vec<Rect>,
+    ) {
+        let atlas = &self.gui.atlas;
+        let style = self.ui.options.pad_style;
+        let captions: Vec<String> = rows.iter().map(|r| guide_caption(r.caption)).collect();
+        let widths: Vec<f32> = rows
+            .iter()
+            .zip(&captions)
+            .map(|(r, c)| {
+                Self::guide_keys_width(atlas, r, style)
+                    + HudBatch::text_width(atlas, c).ceil()
+                    + 6.0
+            })
+            .collect();
+        let view = [batch.width, batch.height];
+        let places = if up {
+            gameplay_guide::place_column_up(view, left, &widths, taken)
+        } else {
+            gameplay_guide::place_column(view, left, &widths, taken)
+        };
+        for ((row, caption), place) in rows.iter().zip(&captions).zip(places) {
+            let Some([x, y, w, h]) = place else { continue };
+            let key = Self::guide_keys_width(atlas, row, style);
+            let (key_x, text_x) = if left {
+                (x + 1.0, x + key + 3.0)
+            } else {
+                (x + w - key + 1.0, x + 3.0)
+            };
+            batch.fill(atlas, x, y, w, h, self.settings.text_background(0.4));
+            let mut glyph_x = key_x;
+            if let Some(with) = row.with {
+                pad_glyph::draw(batch, atlas, with, style, glyph_x, y + 1.0);
+                glyph_x += pad_glyph::width(atlas, with, style) + 1.0;
+            }
+            pad_glyph::draw(batch, atlas, row.button, style, glyph_x, y + 1.0);
+            batch.text(atlas, caption, text_x, y + 1.0, u32::MAX, true);
+        }
+    }
+
+    fn guide_keys_width(
+        atlas: &horizon_client::hud::HudAtlas,
+        row: &Row,
+        style: horizon_client::gamepad::GlyphStyle,
+    ) -> f32 {
+        let key = pad_glyph::width(atlas, row.button, style);
+        row.with
+            .map_or(key, |with| pad_glyph::width(atlas, with, style) + 1.0 + key)
     }
 
     fn pad_guide_facts(&self) -> Facts {
-        let p=self.player.as_ref();
-        let main=self.inventory.get(self.selected).and_then(Option::as_ref).is_some();
-        let off=self.offhand.is_some();
-        let block=self.pick();
-        let mob=self.mob_hit().is_some();
-        let breakable=block.as_ref().is_some_and(|hit| {
-            self.res.items().can_destroy_block(self.held(), self.creative)
-                && (self.creative || self.res.facts().get(self.world.block(
-                    hit.pos[0], hit.pos[1], hit.pos[2]
-                )).hardness >= 0.0)
+        let p = self.player.as_ref();
+        let main = self
+            .inventory
+            .get(self.selected)
+            .and_then(Option::as_ref)
+            .is_some();
+        let off = self.offhand.is_some();
+        let block = self.pick();
+        let mob = self.mob_hit().is_some();
+        let breakable = block.as_ref().is_some_and(|hit| {
+            self.res
+                .items()
+                .can_destroy_block(self.held(), self.creative)
+                && (self.creative
+                    || self
+                        .res
+                        .facts()
+                        .get(self.world.block(hit.pos[0], hit.pos[1], hit.pos[2]))
+                        .hardness
+                        >= 0.0)
         });
-        let target=if mob {Target::Entity{attackable:true,takes:None}}
-            else if block.is_some() {Target::Block{breakable,takes:None}}
-            else {Target::None};
-        let active=self.using.map(|(slot,_)| match self.inventory.get(slot).and_then(Option::as_ref).map(|s|&*s.item) {
-            Some("minecraft:bow")=>Active::Shoot,
-            Some("minecraft:trident")=>Active::Throw,
-            _=>Active::Stop,
+        let target = if mob {
+            Target::Entity {
+                attackable: true,
+                takes: None,
+            }
+        } else if block.is_some() {
+            Target::Block {
+                breakable,
+                takes: None,
+            }
+        } else {
+            Target::None
+        };
+        let active = self.using.map(|(slot, _)| {
+            match self
+                .inventory
+                .get(slot)
+                .and_then(Option::as_ref)
+                .map(|s| &*s.item)
+            {
+                Some("minecraft:bow") => Active::Shoot,
+                Some("minecraft:trident") => Active::Throw,
+                _ => Active::Stop,
+            }
         });
-        let (on_ground,in_water,flying,may_fly,gliding,can_glide,can_sprint)=p.map_or(
-            (false,false,false,false,false,false,false),
-            |p| {
-                let ground=p.ground.on_ground;
-                let water=p.fluids.was_touching_water;
-                let glide=self.glider_worn();
-                let crouching=p.pose==horizon_client::pose::Pose::Crouching;
-                (ground,water,p.flying,p.may_fly,p.fall_flying,
-                    glide&&!ground&&!p.fall_flying&&!water&&self.riding.is_none(),
-                    !p.sprinting&&self.riding.is_none()&&!p.fall_flying&&!crouching&&self.using.is_none())
+        let (on_ground, in_water, flying, may_fly, gliding, can_glide, can_sprint) =
+            p.map_or((false, false, false, false, false, false, false), |p| {
+                let ground = p.ground.on_ground;
+                let water = p.fluids.was_touching_water;
+                let glide = self.glider_worn();
+                let crouching = p.pose == horizon_client::pose::Pose::Crouching;
+                (
+                    ground,
+                    water,
+                    p.flying,
+                    p.may_fly,
+                    p.fall_flying,
+                    glide && !ground && !p.fall_flying && !water && self.riding.is_none(),
+                    !p.sprinting
+                        && self.riding.is_none()
+                        && !p.fall_flying
+                        && !crouching
+                        && self.using.is_none(),
+                )
             });
-        let sneaking=self.keys.contains(&KeyCode::ShiftLeft);
+        let sneaking = self.keys.contains(&KeyCode::ShiftLeft);
         Facts {
-            target, item_use:(main||off).then_some(Verb::Use),
-            can_pick:block.is_some()||mob, using:active, hands_busy:self.using.is_some(),
-            riding:self.riding.is_some(), on_ground,in_water,flying,may_fly,gliding,can_glide,
-            sneak_latched:sneaking&&(self.settings.controller.toggle_sneak||self.settings.toggle_crouch),
-            can_sprint, main_hand_item:main,off_hand_item:off, ..Facts::default()
+            target,
+            item_use: (main || off).then_some(Verb::Use),
+            can_pick: block.is_some() || mob,
+            using: active,
+            hands_busy: self.using.is_some(),
+            riding: self.riding.is_some(),
+            on_ground,
+            in_water,
+            flying,
+            may_fly,
+            gliding,
+            can_glide,
+            sneak_latched: sneaking
+                && (self.settings.controller.toggle_sneak || self.settings.toggle_crouch),
+            can_sprint,
+            main_hand_item: main,
+            off_hand_item: off,
+            ..Facts::default()
         }
     }
 }
 
-fn guide_caption(key:&str)->String {
-    let fallback=match key {
-        "horizon.controller.guide.drop"=>"Drop", "horizon.controller.guide.swap"=>"Swap offhand",
-        "horizon.controller.guide.break"=>"Break", "horizon.controller.guide.attack"=>"Attack",
-        "horizon.controller.guide.use"=>"Use item", "horizon.controller.guide.open"=>"Open",
-        "horizon.controller.guide.place"=>"Place", "horizon.controller.guide.eat"=>"Eat",
-        "horizon.controller.guide.drink"=>"Drink", "horizon.controller.guide.shoot"=>"Shoot",
-        "horizon.controller.guide.load"=>"Load", "horizon.controller.guide.throw"=>"Throw",
-        "horizon.controller.guide.raise"=>"Block", "horizon.controller.guide.equip"=>"Equip",
-        "horizon.controller.guide.fish"=>"Fish", "horizon.controller.guide.zoom"=>"Zoom",
-        "horizon.controller.guide.boost"=>"Boost", "horizon.controller.guide.feed"=>"Feed",
-        "horizon.controller.guide.trade"=>"Trade", "horizon.controller.guide.ride"=>"Ride",
-        "horizon.controller.guide.dismount"=>"Dismount", "horizon.controller.guide.fly"=>"Start flying",
-        "horizon.controller.guide.fly_up"=>"Fly up", "horizon.controller.guide.fly_down"=>"Fly down",
-        "horizon.controller.guide.swim_up"=>"Swim up", "horizon.controller.guide.swim_down"=>"Swim down",
-        "horizon.controller.guide.glide"=>"Start gliding", "horizon.controller.guide.stand"=>"Stand up",
-        "horizon.controller.guide.spectate"=>"Spectate", "horizon.controller.guide.spectator_menu"=>"Teleport menu",
-        "horizon.controller.guide.release_shoot"=>"Release to shoot",
-        "horizon.controller.guide.release_throw"=>"Release to throw", "horizon.controller.guide.release_stop"=>"Release",
-        "horizon.controller.guide.take"=>"Take", "horizon.controller.guide.quick_move"=>"Quick move",
-        "horizon.controller.guide.take_half"=>"Take half", "horizon.controller.guide.put"=>"Put",
-        "horizon.controller.guide.put_one"=>"Put one", "horizon.controller.guide.swap_stack"=>"Swap stacks",
-        "horizon.controller.guide.drop_stack"=>"Drop stack", "horizon.controller.guide.place_recipe"=>"Place recipe",
-        "horizon.controller.guide.place_recipe_all"=>"Place all", "horizon.controller.guide.alternatives"=>"Alternatives",
-        "horizon.controller.guide.select"=>"Select", "horizon.controller.guide.pages"=>"Recipe pages",
-        "horizon.controller.guide.categories"=>"Recipe categories", "horizon.controller.guide.tabs"=>"Switch tabs",
-        "horizon.controller.guide.close"=>"Close", "horizon.controller.direct_craft"=>"Craft directly",
-        _=>key,
+fn guide_caption(key: &str) -> String {
+    let fallback = match key {
+        "horizon.controller.guide.drop" => "Drop",
+        "horizon.controller.guide.swap" => "Swap offhand",
+        "horizon.controller.guide.break" => "Break",
+        "horizon.controller.guide.attack" => "Attack",
+        "horizon.controller.guide.use" => "Use item",
+        "horizon.controller.guide.open" => "Open",
+        "horizon.controller.guide.place" => "Place",
+        "horizon.controller.guide.eat" => "Eat",
+        "horizon.controller.guide.drink" => "Drink",
+        "horizon.controller.guide.shoot" => "Shoot",
+        "horizon.controller.guide.load" => "Load",
+        "horizon.controller.guide.throw" => "Throw",
+        "horizon.controller.guide.raise" => "Block",
+        "horizon.controller.guide.equip" => "Equip",
+        "horizon.controller.guide.fish" => "Fish",
+        "horizon.controller.guide.zoom" => "Zoom",
+        "horizon.controller.guide.boost" => "Boost",
+        "horizon.controller.guide.feed" => "Feed",
+        "horizon.controller.guide.trade" => "Trade",
+        "horizon.controller.guide.ride" => "Ride",
+        "horizon.controller.guide.dismount" => "Dismount",
+        "horizon.controller.guide.fly" => "Start flying",
+        "horizon.controller.guide.fly_up" => "Fly up",
+        "horizon.controller.guide.fly_down" => "Fly down",
+        "horizon.controller.guide.swim_up" => "Swim up",
+        "horizon.controller.guide.swim_down" => "Swim down",
+        "horizon.controller.guide.glide" => "Start gliding",
+        "horizon.controller.guide.stand" => "Stand up",
+        "horizon.controller.guide.spectate" => "Spectate",
+        "horizon.controller.guide.spectator_menu" => "Teleport menu",
+        "horizon.controller.guide.release_shoot" => "Release to shoot",
+        "horizon.controller.guide.release_throw" => "Release to throw",
+        "horizon.controller.guide.release_stop" => "Release",
+        "horizon.controller.guide.take" => "Take",
+        "horizon.controller.guide.quick_move" => "Quick move",
+        "horizon.controller.guide.take_half" => "Take half",
+        "horizon.controller.guide.put" => "Put",
+        "horizon.controller.guide.put_one" => "Put one",
+        "horizon.controller.guide.swap_stack" => "Swap stacks",
+        "horizon.controller.guide.drop_stack" => "Drop stack",
+        "horizon.controller.guide.place_recipe" => "Place recipe",
+        "horizon.controller.guide.place_recipe_all" => "Place all",
+        "horizon.controller.guide.alternatives" => "Alternatives",
+        "horizon.controller.guide.select" => "Select",
+        "horizon.controller.guide.pages" => "Recipe pages",
+        "horizon.controller.guide.categories" => "Recipe categories",
+        "horizon.controller.guide.tabs" => "Switch tabs",
+        "horizon.controller.guide.close" => "Close",
+        "horizon.controller.direct_craft" => "Craft directly",
+        _ => key,
     };
-    horizon_client::lang::get_or(key,fallback)
+    horizon_client::lang::get_or(key, fallback)
 }
