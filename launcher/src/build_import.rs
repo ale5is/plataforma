@@ -1645,43 +1645,14 @@ mod tests {
     }
 
     #[test]
-    fn official_release_selection_uses_semver_not_github_publication_order() {
-        let releases = serde_json::json!([
-            {
-                "tag_name": "client@1.9.0",
-                "draft": false,
-                "prerelease": false,
-                "assets": [{"name": REMOTE_ASSET}]
-            },
-            {
-                "tag_name": "client@1.10.0",
-                "draft": false,
-                "prerelease": false,
-                "assets": [{"name": REMOTE_ASSET}]
-            },
-            {
-                "tag_name": "client@9.0.0-rc.1",
-                "draft": false,
-                "prerelease": true,
-                "assets": [{"name": REMOTE_ASSET}]
-            },
-            {
-                "tag_name": "client@2.0.0",
-                "draft": true,
-                "prerelease": false,
-                "assets": [{"name": REMOTE_ASSET}]
-            },
-            {
-                "tag_name": "client@99.0.0",
-                "draft": false,
-                "prerelease": false,
-                "assets": [{"name": "other.zip"}]
-            }
-        ]);
-        let ordered = stable_client_releases(&releases);
-        assert_eq!(ordered.len(), 2);
-        assert_eq!(ordered[0]["tag_name"], "client@1.10.0");
-        assert_eq!(ordered[1]["tag_name"], "client@1.9.0");
+    fn official_client_channel_is_a_single_mutable_release_not_a_tag_catalog() {
+        let release = client_release_fixture();
+        let parsed = parse_remote_release(&release).unwrap();
+        assert_eq!(parsed.tag, "client@1.0.0");
+
+        let mut versioned_tag = release;
+        versioned_tag["tag_name"] = serde_json::json!("client@1.0.1");
+        assert!(parse_remote_release(&versioned_tag).is_err());
     }
 
     #[test]
