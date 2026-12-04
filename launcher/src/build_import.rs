@@ -638,14 +638,24 @@ fn install_pavo_package(
         ));
     }
     static INSTALLS: AtomicUsize = AtomicUsize::new(0);
-    let suffix = INSTALLS.fetch_add(1, Ordering::Relaxed);
     let staging_root = versions.join(".importing");
     fs::create_dir_all(&staging_root)
         .map_err(|e| format!("Could not create PavoHorizon staging directory: {e}"))?;
-    let partial = staging_root.join(format!("{}-{}-{suffix}", tag, std::process::id()));
-    // Never reuse a leftover staging folder from an interrupted installation.
-    fs::create_dir(&partial)
-        .map_err(|e| format!("Could not create a fresh PavoHorizon staging directory: {e}"))?;
+    // Never reuse a leftover staging folder from an interrupted installation. If a process ID
+    // and counter happen to collide with an old folder, simply choose another suffix.
+    let partial = loop {
+        let suffix = INSTALLS.fetch_add(1, Ordering::Relaxed);
+        let candidate = staging_root.join(format!("{}-{}-{suffix}", tag, std::process::id()));
+        match fs::create_dir(&candidate) {
+            Ok(()) => break candidate,
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(error) => {
+                return Err(format!(
+                    "Could not create a fresh PavoHorizon staging directory: {error}"
+                ));
+            }
+        }
+    };
     let result = (|| -> Result<(), String> {
         // Extract only a private staged copy that independently matches the GitHub digest.
         // This prevents a replacement of the shared temporary download between hashing and ZIP
