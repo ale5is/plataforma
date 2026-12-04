@@ -39,7 +39,7 @@ jobs:
             echo "::error::Use a stable MAJOR.MINOR.PATCH version."
             exit 1
           }
-          python3 - "$CLIENT_VERSION" <<'PY'
+          python - "$CLIENT_VERSION" <<'PY'
           import sys
           parts = tuple(map(int, sys.argv[1].split(".")))
           if parts[0] >= 1000:
