@@ -89,7 +89,11 @@ impl Game<'_> {
                             item.equip_slot.as_deref() == Some(ARMOR[slot - 500])
                         });
                     }
-                    let max = self.res.items().get(&carried.item).map_or(64, |item| item.max_stack);
+                    let max = self
+                        .res
+                        .items()
+                        .get(&carried.item)
+                        .map_or(64, |item| item.max_stack);
                     !stack.as_ref().is_some_and(|there| {
                         there.same_item_same_components(carried) && there.count >= max
                     })
@@ -545,13 +549,14 @@ impl Game<'_> {
             .or_else(|| self.offhand.as_ref().and_then(item_use_for))
             .or_else(|| held.map(|_| Verb::Use));
 
-        let active = self.using.map(|(slot, _)| {
-            match self.stack_in(slot).map(|stack| &*stack.item) {
-                Some("minecraft:bow") => Active::Shoot,
-                Some("minecraft:trident") => Active::Throw,
-                _ => Active::Stop,
-            }
-        });
+        let active =
+            self.using.map(
+                |(slot, _)| match self.stack_in(slot).map(|stack| &*stack.item) {
+                    Some("minecraft:bow") => Active::Shoot,
+                    Some("minecraft:trident") => Active::Throw,
+                    _ => Active::Stop,
+                },
+            );
         let (on_ground, in_water, flying, may_fly, gliding, can_glide, can_sprint) =
             player.map_or((false, false, false, false, false, false, false), |p| {
                 let ground = p.ground.on_ground;
