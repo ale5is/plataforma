@@ -347,7 +347,7 @@ pub fn import_pavo_remote(path: &Path, expected_sha256: &str) -> Result<String, 
     verify_archive_sha256(path, expected_sha256)?;
     let release_tag = remote_tag_from_path(path)
         .ok_or("The downloaded PavoHorizon release has no valid client version.")?;
-    install_pavo_package(path, &release_tag)
+    install_pavo_package(path, &release_tag, expected_sha256)
 }
 
 fn verify_archive_sha256(path: &Path, expected: &str) -> Result<(), String> {
@@ -559,7 +559,11 @@ fn is_windows_x64_pe(bytes: &[u8]) -> bool {
 }
 
 /// Publishes the complete package into its immutable, versioned folder only after all checks pass.
-fn install_pavo_package(path: &Path, release_tag: &str) -> Result<String, String> {
+fn install_pavo_package(
+    path: &Path,
+    release_tag: &str,
+    expected_sha256: &str,
+) -> Result<String, String> {
     let versions = backend::version_dir("");
     let tag = release_tag.to_owned();
     let destination = versions.join(&tag);
@@ -587,6 +591,12 @@ fn install_pavo_package(path: &Path, release_tag: &str) -> Result<String, String
         .iter()
         .map(|byte| format!("{byte:02x}"))
         .collect::<String>();
+    if archive_hash != expected_sha256 {
+        return Err(
+            "The PavoHorizon package changed before installation; its SHA-256 no longer matches GitHub."
+                .into(),
+        );
+    }
     if destination.join(".installed").is_file() {
         let existing = fs::read_to_string(destination.join(PAVO_RECORD))
             .ok()
