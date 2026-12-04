@@ -71,8 +71,9 @@ fn parse_remote_release(release: &serde_json::Value) -> Result<RemoteRelease, St
         .split_once("client@")
         .map(|(_, version)| version.trim())
         .filter(|version| {
-            semver::Version::parse(version)
-                .is_ok_and(|parsed| parsed.pre.is_empty() && parsed.build.is_empty())
+            semver::Version::parse(version).is_ok_and(|parsed| {
+                parsed.major < 1000 && parsed.pre.is_empty() && parsed.build.is_empty()
+            })
         })
         .ok_or_else(|| {
             "The client release name must contain a stable client@MAJOR.MINOR.PATCH version."
@@ -652,7 +653,9 @@ fn pavo_record(base: Option<&str>, sha256: &str, release_tag: &str) -> serde_jso
 fn is_stable_client_tag(tag: &str) -> bool {
     tag.strip_prefix("client@")
         .and_then(|version| semver::Version::parse(version).ok())
-        .is_some_and(|version| version.pre.is_empty() && version.build.is_empty())
+        .is_some_and(|version| {
+            version.major < 1000 && version.pre.is_empty() && version.build.is_empty()
+        })
 }
 
 /// Replaces the marker through a same-directory staging file, preserving the old complete
