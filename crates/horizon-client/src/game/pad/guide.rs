@@ -199,10 +199,10 @@ impl Game<'_> {
 
         // Don't label every creature as a generic attack target: show the action
         // its held-item interaction would actually suggest when the local data knows it.
-        let mob_takes = mob.and_then(|(index, _, _)| {
-            let target = self.mobs.get(index)?;
+        let mob_takes = mob.as_ref().and_then(|(index, _, _)| {
+            let target = self.mobs.get(*index)?;
             let item = held.map_or("", |stack| stack.item.as_str());
-            Some(if target.kind.food.iter().any(|food| food == item) {
+            Some(if target.kind.food.iter().any(|food| food.as_str() == item) {
                 Verb::Feed
             } else if matches!(
                 target.kind.id.as_str(),
