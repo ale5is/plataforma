@@ -136,7 +136,7 @@ jobs:
             exit 1
           fi
           public_key_file="../crates/horizon-release-sign/pavohorizon-launcher-keys.txt"
-          trusted_public_key="$(grep -E '^[A-Za-z0-9+/=]{40,}$' "$public_key_file" | head -n1 | tr -d '\r\n' || true)"
+          public_key="$(grep -E '^[A-Za-z0-9+/=]{40,}$' "$public_key_file" | head -n1 | tr -d '\r\n')"
           key_der="$(mktemp)"
           pub_der="$(mktemp)"
           pub_pem="$(mktemp)"
@@ -295,7 +295,7 @@ jobs:
               if len(data) < 0x40 or data[:2] != b"MZ":
                   raise SystemExit(f"{name}: not a valid PE executable")
               offset = struct.unpack_from("<I", data, 0x3c)[0]
-              if offset + 6 > len(data) or data[offset:offset+4] != b"PE\\0\\0":
+              if offset + 6 > len(data) or data[offset:offset+4] != b"PE\0\0":
                   raise SystemExit(f"{name}: invalid PE header")
               machine = struct.unpack_from("<H", data, offset+4)[0]
               if machine != 0x8664:
