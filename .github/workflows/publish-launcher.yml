@@ -114,7 +114,7 @@ jobs:
             exit 1
           }
 
-          bash tools/ci/sign_release.sh "$GITHUB_REF_NAME" \
+          RELEASE_SIGNING_KEY="$PAVOHORIZON_LAUNCHER_SIGNING_KEY" bash tools/ci/sign_release.sh "$GITHUB_REF_NAME" \\
             dist/PavoHorizon-windows-x64.zip \
             dist/PavoHorizon-Setup.exe \
             dist/PavoHorizon.exe
@@ -198,7 +198,7 @@ jobs:
               if len(data) < 0x40 or data[:2] != b"MZ":
                   raise SystemExit(f"{name}: not a valid PE executable")
               offset = struct.unpack_from("<I", data, 0x3c)[0]
-              if offset + 6 > len(data) or data[offset:offset+4] != b"PE\\0\\0":
+              if offset + 6 > len(data) or data[offset:offset+4] != b"PE\0\0":
                   raise SystemExit(f"{name}: invalid PE header")
               machine = struct.unpack_from("<H", data, offset+4)[0]
               if machine != 0x8664:
