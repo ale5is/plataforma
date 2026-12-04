@@ -337,22 +337,19 @@ Linux packagers can set `HORIZON_LAUNCHER_DESKTOP_EXEC` to a wrapper's absolute 
 Menu entries the launcher writes then start that wrapper, which can
 set `HORIZON_LAUNCHER_NO_SELF_UPDATE=1` to keep launcher updates with the package manager.
 
-Launcher releases are tags: `launcher@X.Y.Z` runs the `launcher` workflow, which builds Linux, macOS
-and Windows and publishes `horizon-launcher-linux-x86_64.tar.gz`, `horizon-launcher-macos-arm64.zip`,
-`horizon-launcher-windows-x64.zip` (what launchers update themselves from) and the Windows installer
-`Horizon-Offline-Launcher-Setup.exe` (`packaging/windows/setup.iss`), signed and marked latest. The version is built in from the tag
-(`HORIZON_LAUNCHER_VERSION`); `Cargo.toml`'s version is only what local builds report.
+PavoHorizon launcher releases use tags `launcher@X.Y.Z` and run
+`.github/workflows/publish-launcher.yml`. The workflow builds the Windows x64 launcher, standalone
+`PavoHorizon.exe`, the Inno Setup installer `PavoHorizon-Setup.exe`, and the self-update archive
+`PavoHorizon-windows-x64.zip`. The three downloadable binaries are listed in `SHA256SUMS` and
+authenticated with the separate PavoHorizon launcher Ed25519 key; this signing is independent of the
+intentionally unsigned game-client package at tag `client`. The release title is
+`PavoHorizon Launcher launcher@X.Y.Z` and is not marked as GitHub's general latest release.
+The tag version must match `launcher/Cargo.toml`.
 
-Windows also publishes `horizon-launcher-setup.exe` (x64) and `horizon-launcher-setup-arm64.exe`: the launcher's own
-binary under another name, which opens
-a per-user setup instead of the window (no administrator). It copies itself to
-`%LOCALAPPDATA%\Programs\Horizon Launcher\horizon-launcher.exe`, makes the Start menu shortcut (and the
-desktop one if asked) and an entry in *Apps & features*, then starts the copy. `horizon-launcher-setup.exe
-setup --quiet [--dir <folder>] [--desktop-shortcut]` does the same without a window, and
-`horizon-launcher.exe uninstall` (or `... uninstall --quiet [--remove-data]`) takes it all away again: the
-shortcuts, the registry entries and the install folder. The game's folders are never touched, and the
-launcher's data folder only with `--remove-data`. An installed launcher keeps updating itself, so the
-uninstaller at that path is always the newest one.
+`PavoHorizon-Setup.exe` installs for the current Windows user, without administrator rights, into
+`%LOCALAPPDATA%\Programs\PavoHorizon`. It installs `PavoHorizon.exe`, creates a Start menu shortcut
+and offers an optional desktop shortcut. Uninstalling the launcher does not remove the game data
+under `%APPDATA%\pavohorizon`. The standalone `PavoHorizon.exe` can also be run without installing.
 
 ## Command line
 
