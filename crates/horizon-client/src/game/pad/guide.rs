@@ -272,7 +272,7 @@ impl Game<'_> {
                 return None;
             }
             let action = |stack: Option<&ItemStack>| -> Option<Verb> {
-                let item = stack.map_or("", |held| held.item.as_str());
+                let item = stack.map_or("", |held| &*held.item);
                 let species = target.kind.id.as_str();
                 if target.kind.food.iter().any(|food| food.as_str() == item) {
                     return Some(Verb::Feed);
@@ -467,7 +467,7 @@ impl Game<'_> {
                     let has_ammo = self.creative
                         || self.inventory.iter().flatten().any(|item| {
                             matches!(
-                                item.item.as_str(),
+                                &*item.item,
                                 "minecraft:arrow"
                                     | "minecraft:spectral_arrow"
                                     | "minecraft:tipped_arrow"
@@ -475,7 +475,7 @@ impl Game<'_> {
                         })
                         || self.offhand.as_ref().is_some_and(|item| {
                             matches!(
-                                item.item.as_str(),
+                                &*item.item,
                                 "minecraft:arrow"
                                     | "minecraft:spectral_arrow"
                                     | "minecraft:tipped_arrow"
@@ -493,7 +493,7 @@ impl Game<'_> {
                         let has_ammo = self.creative
                             || self.inventory.iter().flatten().any(|item| {
                                 matches!(
-                                    item.item.as_str(),
+                                    &*item.item,
                                     "minecraft:arrow"
                                         | "minecraft:spectral_arrow"
                                         | "minecraft:tipped_arrow"
@@ -502,7 +502,7 @@ impl Game<'_> {
                             })
                             || self.offhand.as_ref().is_some_and(|item| {
                                 matches!(
-                                    item.item.as_str(),
+                                    &*item.item,
                                     "minecraft:arrow"
                                         | "minecraft:spectral_arrow"
                                         | "minecraft:tipped_arrow"
