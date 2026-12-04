@@ -318,7 +318,6 @@ impl Game<'_> {
                     | "minecraft:loom"
                     | "minecraft:cartography_table"
                     | "minecraft:stonecutter"
-                    | "minecraft:lectern"
             ) || name.ends_with("_shulker_box");
             let interactive = name.ends_with("_door")
                 || name.ends_with("_trapdoor")
@@ -332,6 +331,8 @@ impl Game<'_> {
                         | "minecraft:jukebox"
                         | "minecraft:composter"
                         | "minecraft:respawn_anchor"
+                        | "minecraft:campfire"
+                        | "minecraft:cauldron"
                 );
             if opens {
                 Some(Verb::Open)
