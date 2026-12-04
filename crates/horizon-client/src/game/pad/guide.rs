@@ -199,31 +199,71 @@ impl Game<'_> {
 
         // Don't label every creature as a generic attack target: show the action
         // its held-item interaction would actually suggest when the local data knows it.
+        let sneaking = self.keys.contains(&KeyCode::ShiftLeft);
         let mob_takes = mob.as_ref().and_then(|(index, _, _)| {
             let target = self.mobs.get(*index)?;
             let item = held.map_or("", |stack| stack.item.as_str());
-            Some(if target.kind.food.iter().any(|food| food.as_str() == item) {
-                Verb::Feed
-            } else if matches!(
-                target.kind.id.as_str(),
-                "minecraft:villager" | "minecraft:wandering_trader"
-            ) {
-                Verb::Trade
-            } else if matches!(
-                target.kind.id.as_str(),
+            let species = target.kind.id.as_str();
+            if target.kind.food.iter().any(|food| food.as_str() == item) {
+                return Some(Verb::Feed);
+            }
+            Some(match species {
+                "minecraft:villager" | "minecraft:wandering_trader" if !target.is_baby() => {
+                    Verb::Trade
+                }
                 "minecraft:horse"
-                    | "minecraft:donkey"
-                    | "minecraft:mule"
-                    | "minecraft:llama"
-                    | "minecraft:trader_llama"
-                    | "minecraft:camel"
-                    | "minecraft:camel_husk"
-            ) {
-                Verb::Ride
-            } else if held.is_some() {
-                Verb::Use
-            } else {
-                return None;
+                | "minecraft:donkey"
+                | "minecraft:mule"
+                | "minecraft:llama"
+                | "minecraft:trader_llama"
+                | "minecraft:camel"
+                | "minecraft:camel_husk"
+                    if !target.is_baby() =>
+                {
+                    Verb::Ride
+                }
+                "minecraft:pig" | "minecraft:strider" if target.extra.saddled && !sneaking => {
+                    Verb::Ride
+                }
+                "minecraft:happy_ghast"
+                    if !target.is_baby() && target.extra.body.is_some() =>
+                {
+                    Verb::Ride
+                }
+                "minecraft:wolf" | "minecraft:cat" | "minecraft:parrot"
+                    if target.extra.tame =>
+                {
+                    Verb::Use
+                }
+                "minecraft:cow" | "minecraft:goat"
+                    if item == "minecraft:bucket" && !target.is_baby() =>
+                {
+                    Verb::Use
+                }
+                "minecraft:mooshroom"
+                    if !target.is_baby()
+                        && matches!(
+                            item,
+                            "minecraft:bucket" | "minecraft:bowl" | "minecraft:shears"
+                        ) =>
+                {
+                    Verb::Use
+                }
+                "minecraft:sheep" if item == "minecraft:shears" => Verb::Use,
+                "minecraft:snow_golem"
+                    if item == "minecraft:shears" && !target.extra.sheared =>
+                {
+                    Verb::Use
+                }
+                "minecraft:creeper"
+                    if matches!(item, "minecraft:flint_and_steel" | "minecraft:fire_charge") =>
+                {
+                    Verb::Use
+                }
+                "minecraft:zombie_villager" if item == "minecraft:golden_apple" => Verb::Use,
+                "minecraft:allay" if held.is_some() => Verb::Use,
+                _ if held.is_some() => Verb::Use,
+                _ => return None,
             })
         });
 
