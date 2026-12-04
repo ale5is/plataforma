@@ -37,10 +37,12 @@ impl Game<'_> {
     }
 
     pub(in crate::game) fn draw_pad_menu_guide(&mut self, batch: &mut HudBatch, from: usize) {
-        let c = &self.settings.controller;
-        if !c.enabled
-            || !c.hud
-            || c.guide_detail == GuideDetail::Off
+        let detail = self.settings.controller.guide_detail;
+        let enabled = self.settings.controller.enabled;
+        let hud = self.settings.controller.hud;
+        if !enabled
+            || !hud
+            || detail == GuideDetail::Off
             || !self.pad.in_use
             || self.pad.menu.osk.is_some()
             || !matches!(self.screen, Screen::Inventory | Screen::Creative)
@@ -50,7 +52,7 @@ impl Game<'_> {
             return;
         }
         let facts = self.pad_menu_guide_facts(batch);
-        let guide = gameplay_guide::resolve_menu(&facts).at_detail(c.guide_detail);
+        let guide = gameplay_guide::resolve_menu(&facts).at_detail(detail);
         let mut taken = Self::guide_taken(batch, from);
         for (left, rows) in [(false, &guide.right), (true, &guide.left)] {
             self.draw_guide_column(batch, left, true, rows, &mut taken);
