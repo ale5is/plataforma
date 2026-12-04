@@ -161,15 +161,19 @@ impl Launcher {
             ),
             Load::Failed(error) => section
                 .child(notice(
-                    trf("Couldn't load PavoHorizon releases. {error}", &[("error", error)]),
+                    trf(
+                        "Couldn't load PavoHorizon releases. {error}",
+                        &[("error", error)],
+                    ),
                     &t,
                 ))
                 .child(
-                    ui::quiet("retry-pavohorizon-releases", tr("Try again"), 36., &t)
-                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                    ui::quiet("retry-pavohorizon-releases", tr("Try again"), 36., &t).on_click(
+                        cx.listener(|this, _: &ClickEvent, _, cx| {
                             this.fetch_pavo_releases();
                             cx.notify();
-                        })),
+                        }),
+                    ),
                 ),
             Load::Ready(releases) if releases.is_empty() => section.child(
                 ui::text(13., FontWeight::NORMAL, ink::QUIET)
@@ -196,11 +200,8 @@ impl Launcher {
                     let title = format!("PavoHorizon {version}");
                     let mut line = published(&release.date, &release.time);
                     let right = if self.pavo_installing_tag.as_deref() == Some(tag.as_str()) {
-                        self.glass_progress(
-                            self.pavo_download_progress,
-                            tr("Installing"),
-                        )
-                        .into_any_element()
+                        self.glass_progress(self.pavo_download_progress, tr("Installing"))
+                            .into_any_element()
                     } else {
                         let button = ui::quiet(
                             SharedString::from(format!("install-{tag}")),
