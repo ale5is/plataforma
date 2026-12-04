@@ -139,7 +139,7 @@ jobs:
             python3 - "$current_version" "$CLIENT_VERSION" <<'PY'
           import re, sys
           def version(value):
-              if not re.fullmatch(r"(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)", value):
+              if not re.fullmatch(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)", value):
                   raise SystemExit(f"Existing release has an invalid client version: {value}")
               return tuple(map(int, value.split(".")))
           if version(sys.argv[2]) <= version(sys.argv[1]):
