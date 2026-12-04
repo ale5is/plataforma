@@ -165,7 +165,7 @@ impl Game<'_> {
     }
 
     fn pad_guide_facts(&self) -> Facts {
-        let p = self.player.as_ref();
+        let player = self.player.as_ref();
         let main = self
             .inventory
             .get(self.selected)
@@ -173,7 +173,39 @@ impl Game<'_> {
             .is_some();
         let off = self.offhand.is_some();
         let block = self.pick();
-        let mob = self.mob_hit().is_some();
+        let mob = self.mob_hit();
+        let held = self.held().or(self.offhand.as_ref());
+
+        // Don't label every creature as a generic attack target: show the action
+        // its held-item interaction would actually suggest when the local data knows it.
+        let mob_takes = mob.and_then(|(index, _, _)| {
+            let target = self.mobs.get(index)?;
+            let item = held.map_or("", |stack| stack.item.as_str());
+            Some(if target.kind.food.iter().any(|food| food == item) {
+                Verb::Feed
+            } else if matches!(
+                target.kind.id.as_str(),
+                "minecraft:villager" | "minecraft:wandering_trader"
+            ) {
+                Verb::Trade
+            } else if matches!(
+                target.kind.id.as_str(),
+                "minecraft:horse"
+                    | "minecraft:donkey"
+                    | "minecraft:mule"
+                    | "minecraft:llama"
+                    | "minecraft:trader_llama"
+                    | "minecraft:camel"
+                    | "minecraft:camel_husk"
+            ) {
+                Verb::Ride
+            } else if held.is_some() {
+                Verb::Use
+            } else {
+                return None;
+            })
+        });
+
         let breakable = block.as_ref().is_some_and(|hit| {
             self.res
                 .items()
@@ -186,25 +218,119 @@ impl Game<'_> {
                         .hardness
                         >= 0.0)
         });
-        let target = if mob {
+        let block_takes = block.as_ref().and_then(|hit| {
+            let name = self
+                .res
+                .facts()
+                .get(self.world.block(hit.pos[0], hit.pos[1], hit.pos[2]))
+                .name;
+            let opens = matches!(
+                name.as_str(),
+                "minecraft:chest"
+                    | "minecraft:trapped_chest"
+                    | "minecraft:ender_chest"
+                    | "minecraft:barrel"
+                    | "minecraft:hopper"
+                    | "minecraft:dispenser"
+                    | "minecraft:dropper"
+                    | "minecraft:furnace"
+                    | "minecraft:blast_furnace"
+                    | "minecraft:smoker"
+                    | "minecraft:brewing_stand"
+                    | "minecraft:beacon"
+                    | "minecraft:crafting_table"
+                    | "minecraft:enchanting_table"
+                    | "minecraft:anvil"
+                    | "minecraft:chipped_anvil"
+                    | "minecraft:damaged_anvil"
+                    | "minecraft:smithing_table"
+                    | "minecraft:grindstone"
+                    | "minecraft:loom"
+                    | "minecraft:cartography_table"
+                    | "minecraft:stonecutter"
+                    | "minecraft:lectern"
+            ) || name.ends_with("_shulker_box");
+            let interactive = name.ends_with("_door")
+                || name.ends_with("_trapdoor")
+                || name.ends_with("_fence_gate")
+                || name.ends_with("_button")
+                || matches!(
+                    name.as_str(),
+                    "minecraft:lever"
+                        | "minecraft:bell"
+                        | "minecraft:note_block"
+                        | "minecraft:jukebox"
+                        | "minecraft:composter"
+                        | "minecraft:respawn_anchor"
+                );
+            if opens {
+                Some(Verb::Open)
+            } else if interactive {
+                Some(Verb::Use)
+            } else {
+                None
+            }
+        });
+
+        let target = if let Some((index, _, _)) = mob {
             Target::Entity {
                 attackable: true,
-                takes: None,
+                takes: mob_takes,
             }
         } else if block.is_some() {
             Target::Block {
                 breakable,
-                takes: None,
+                takes: block_takes,
             }
         } else {
             Target::None
         };
+
+        let item_use = held.and_then(|stack| {
+            let info = self.res.items().get(&stack.item)?;
+            let id = info.id.trim_start_matches("minecraft:");
+            Some(match id {
+                "bow" | "crossbow" => Verb::Shoot,
+                "trident"
+                | "snowball"
+                | "egg"
+                | "ender_pearl"
+                | "ender_eye"
+                | "wind_charge"
+                | "splash_potion"
+                | "lingering_potion"
+                | "experience_bottle" => Verb::Throw,
+                "fishing_rod" => Verb::Fish,
+                "spyglass" => Verb::Zoom,
+                "firework_rocket" if player.is_some_and(|p| p.fall_flying) => Verb::Boost,
+                _ if info.blocks_attacks.is_some() => Verb::Raise,
+                _ if let Some(consumable) = &info.consumable => {
+                    use horizon_world::consumable::UseAnimation;
+                    match consumable.animation {
+                        UseAnimation::Eat => Verb::Eat,
+                        UseAnimation::Drink => Verb::Drink,
+                        _ => Verb::Use,
+                    }
+                }
+                _ if info.swappable
+                    && matches!(
+                        info.equip_slot.as_deref(),
+                        Some("head" | "chest" | "legs" | "feet")
+                    ) =>
+                {
+                    Verb::Equip
+                }
+                _ if info.block.is_some() => Verb::Place,
+                _ => Verb::Use,
+            })
+        });
+
         let active = self.using.map(|(slot, _)| {
             match self
                 .inventory
                 .get(slot)
                 .and_then(Option::as_ref)
-                .map(|s| &*s.item)
+                .map(|stack| &*stack.item)
             {
                 Some("minecraft:bow") => Active::Shoot,
                 Some("minecraft:trident") => Active::Throw,
@@ -212,7 +338,7 @@ impl Game<'_> {
             }
         });
         let (on_ground, in_water, flying, may_fly, gliding, can_glide, can_sprint) =
-            p.map_or((false, false, false, false, false, false, false), |p| {
+            player.map_or((false, false, false, false, false, false, false), |p| {
                 let ground = p.ground.on_ground;
                 let water = p.fluids.was_touching_water;
                 let glide = self.glider_worn();
@@ -233,12 +359,18 @@ impl Game<'_> {
             });
         let sneaking = self.keys.contains(&KeyCode::ShiftLeft);
         Facts {
+            spectator: self.spectator(),
             target,
-            item_use: (main || off).then_some(Verb::Use),
-            can_pick: block.is_some() || mob,
+            item_use: if block_takes.is_some() || mob_takes.is_some() {
+                None
+            } else {
+                item_use
+            },
+            can_pick: block.is_some() || mob.is_some(),
             using: active,
             hands_busy: self.using.is_some(),
             riding: self.riding.is_some(),
+            vehicle_jumps: self.riding.is_some(),
             on_ground,
             in_water,
             flying,
@@ -250,7 +382,6 @@ impl Game<'_> {
             can_sprint,
             main_hand_item: main,
             off_hand_item: off,
-            ..Facts::default()
         }
     }
 }
