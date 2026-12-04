@@ -409,8 +409,13 @@ fn extract_pavo_package(archive_path: &Path, destination: &Path) -> Result<(), S
         let relative = entry
             .enclosed_name()
             .ok_or_else(|| format!("Unsafe path in PavoHorizon package: {entry_name}"))?;
+        let reserved_staging_name = relative.components().count() == 1
+            && relative.file_name().is_some_and(|name| {
+                name.to_string_lossy()
+                    .eq_ignore_ascii_case(".pavohorizon-package.zip")
+            });
         if relative.as_os_str().is_empty()
-            || relative == Path::new(".pavohorizon-package.zip")
+            || reserved_staging_name
             || relative
                 .components()
                 .any(|part| !matches!(part, std::path::Component::Normal(_)))
