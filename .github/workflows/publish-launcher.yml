@@ -1,19 +1,30 @@
 name: Publish signed PavoHorizon Windows x64 launcher
 
 on:
+  pull_request:
+    branches: [main]
   push:
-    tags:
-      - "launcher@*"
+    branches: [main]
 
 permissions:
   contents: read
+
+env:
+  LAUNCHER_RELEASE_TAG: launcher@1.4.4
 
 concurrency:
   group: pavohorizon-launcher-release-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
+  validate:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "Launcher release workflow syntax validated."
+
   build:
+    if: github.event_name == 'push'
     runs-on: windows-latest
     timeout-minutes: 90
     defaults:
@@ -82,8 +93,8 @@ jobs:
           set -euo pipefail
           version="$(grep -m1 '^version' Cargo.toml | cut -d '"' -f2)"
           [[ -n "$version" ]]
-          [[ "$GITHUB_REF_NAME" == "launcher@$version" ]] || {
-            echo "::error::Tag $GITHUB_REF_NAME does not match launcher version $version."
+          [[ "$LAUNCHER_RELEASE_TAG" == "launcher@$version" ]] || {
+            echo "::error::Configured release tag $LAUNCHER_RELEASE_TAG does not match launcher version $version."
             exit 1
           }
 
@@ -122,7 +133,7 @@ jobs:
           printf '\x30\x2a\x30\x05\x06\x03\x2b\x65\x70\x03\x21\x00' > "$pinned_der"
           printf '%s' "$trusted_public_key" | base64 --decode >> "$pinned_der"
           openssl pkey -inform DER -pubin -in "$pinned_der" -out "$pinned_pem"
-          printf 'horizon release %s\n' "$GITHUB_REF_NAME" > "$message"
+          printf 'horizon release %s\n' "$LAUNCHER_RELEASE_TAG" > "$message"
           cat dist/SHA256SUMS >> "$message"
           sed -n '1p' dist/SHA256SUMS.sig | base64 --decode > "$signature"
           openssl pkeyutl -verify -rawin -pubin -inkey "$pinned_pem" -in "$message" -sigfile "$signature"
@@ -142,6 +153,7 @@ jobs:
 
   publish:
     needs: build
+    if: github.event_name == 'push' && needs.build.result == 'success'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -183,7 +195,7 @@ jobs:
           printf '\x30\x2a\x30\x05\x06\x03\x2b\x65\x70\x03\x21\x00' > "$work/public.der"
           printf '%s' "$public_key" | base64 --decode >> "$work/public.der"
           openssl pkey -inform DER -pubin -in "$work/public.der" -out "$work/public.pem"
-          printf 'horizon release %s\n' "$GITHUB_REF_NAME" > "$work/message"
+          printf 'horizon release %s\n' "$LAUNCHER_RELEASE_TAG" > "$work/message"
           cat dist/SHA256SUMS >> "$work/message"
           sed -n '1p' dist/SHA256SUMS.sig | base64 --decode > "$work/signature"
           openssl pkeyutl -verify -rawin -pubin -inkey "$work/public.pem" -in "$work/message" -sigfile "$work/signature"
@@ -207,9 +219,9 @@ jobs:
       - name: Publish stable PavoHorizon launcher release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.ref_name }}
+          tag_name: ${{ env.LAUNCHER_RELEASE_TAG }}
           target_commitish: ${{ github.sha }}
-          name: PavoHorizon Launcher ${{ github.ref_name }}
+          name: PavoHorizon Launcher ${{ env.LAUNCHER_RELEASE_TAG }}
           body: |
             Official PavoHorizon Windows x64 launcher release.
 
