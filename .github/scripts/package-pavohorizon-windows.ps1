@@ -192,7 +192,11 @@ $overriddenExact = @(
     "PavoHorizon-BUILD.json",
     "tools/prepare_native_client.py"
 )
-$overriddenPrefixes = @("crates/horizon-prepare/", "exporters/")
+$overriddenPrefixes = @(
+    "crates/horizon-prepare/",
+    "exporters/",
+    "mods/horizon/src/test/java/dev/horizonlab/parity/"
+)
 foreach ($entry in $baseFiles) {
     $isOverride = ($overriddenExact -contains $entry.Path) -or
         ($pavoTestSourcePaths -contains $entry.Path) -or
