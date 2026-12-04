@@ -384,7 +384,9 @@ fn verify_archive_sha256(path: &Path, expected: &str) -> Result<(), String> {
         .map(|byte| format!("{byte:02x}"))
         .collect();
     if actual != expected {
-        return Err("The PavoHorizon package does not match the SHA-256 digest supplied by GitHub.".into());
+        return Err(
+            "The PavoHorizon package does not match the SHA-256 digest supplied by GitHub.".into(),
+        );
     }
     Ok(())
 }
