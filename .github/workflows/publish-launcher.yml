@@ -1,30 +1,22 @@
 name: Publish signed PavoHorizon Windows x64 launcher
 
 on:
-  pull_request:
-    branches: [main]
   push:
-    branches: [main]
+    tags:
+      - "launcher@*"
 
 permissions:
   contents: read
 
 env:
-  LAUNCHER_RELEASE_TAG: launcher@1.4.4
+  LAUNCHER_RELEASE_TAG: ${{ github.ref_name }}
 
 concurrency:
   group: pavohorizon-launcher-release-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
-  validate:
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
-    steps:
-      - run: echo "Launcher release workflow syntax validated."
-
   build:
-    if: github.event_name == 'push'
     runs-on: windows-latest
     timeout-minutes: 90
     defaults:
@@ -91,7 +83,7 @@ jobs:
           PAVOHORIZON_LAUNCHER_SIGNING_KEY: ${{ secrets.PAVOHORIZON_LAUNCHER_SIGNING_KEY }}
         run: |
           set -euo pipefail
-          version="$(grep -m1 '^version' Cargo.toml | cut -d '"' -f2)"
+          version="$(grep -m1 '^version' launcher/Cargo.toml | cut -d '"' -f2)"
           [[ -n "$version" ]]
           [[ "$LAUNCHER_RELEASE_TAG" == "launcher@$version" ]] || {
             echo "::error::Configured release tag $LAUNCHER_RELEASE_TAG does not match launcher version $version."
@@ -153,7 +145,7 @@ jobs:
 
   publish:
     needs: build
-    if: github.event_name == 'push' && needs.build.result == 'success'
+    if: needs.build.result == 'success'
     runs-on: ubuntu-latest
     permissions:
       contents: write
