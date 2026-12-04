@@ -86,6 +86,15 @@ New-Item -ItemType Directory -Force -Path $testSources | Out-Null
 # directory: the reference distribution has additional source files that Pavo does not
 # carry, and those unrelated support files must remain in the final package.
 Copy-Item -LiteralPath "mods/horizon/src/test/java" -Destination $testSources -Recurse -Force
+# The reference distribution can carry extra parity Java sources. They are not part of
+# Pavo's exporter source key: retaining them changes the source fingerprint and makes the
+# freshly compiled, verified bundle appear missing when the installed launcher validates it.
+# Keep unrelated reference test sources, but replace this fingerprinted parity subtree exactly.
+$parityRelative = "dev/horizonlab/parity"
+$parityDestination = Join-Path $testSources $parityRelative
+Remove-Item -LiteralPath $parityDestination -Recurse -Force -ErrorAction SilentlyContinue
+New-Item -ItemType Directory -Force -Path (Split-Path -Parent $parityDestination) | Out-Null
+Copy-Item -LiteralPath "mods/horizon/src/test/java/dev/horizonlab/parity" -Destination $parityDestination -Recurse -Force
 $pavoTestSourceRoot = (Resolve-Path -LiteralPath "mods/horizon/src/test/java").Path
 $pavoTestSourcePaths = @(Get-ChildItem -LiteralPath $pavoTestSourceRoot -Recurse -File | ForEach-Object {
     "mods/horizon/src/test/java/" + $_.FullName.Substring($pavoTestSourceRoot.Length).TrimStart([char[]]@('\', '/')).Replace('\', '/')
