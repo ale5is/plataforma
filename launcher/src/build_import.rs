@@ -83,7 +83,7 @@ pub fn remote_releases() -> Result<Vec<RemoteRelease>, String> {
     let url = asset["browser_download_url"]
         .as_str()
         .filter(|url| {
-            url.starts_with("https://github.com/ale5is/plataforma/releases/download/client/")
+            url.starts_with(&format!("https://github.com/{REMOTE_REPO}/releases/download/client/"))
         })
         .ok_or_else(|| "The client release has an unexpected download URL.".to_string())?;
     let sha256 = asset["digest"]
