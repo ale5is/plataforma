@@ -79,12 +79,20 @@ fn parse_remote_release(release: &serde_json::Value) -> Result<RemoteRelease, St
                 .to_string()
         })?;
     let tag = format!("client@{version}");
-    let asset = release["assets"]
+    let assets = release["assets"]
         .as_array()
-        .into_iter()
-        .flatten()
-        .find(|asset| asset["name"].as_str() == Some(REMOTE_ASSET))
+        .ok_or_else(|| "The client release has no valid asset list.".to_string())?;
+    let mut matching_assets = assets
+        .iter()
+        .filter(|asset| asset["name"].as_str() == Some(REMOTE_ASSET));
+    let asset = matching_assets
+        .next()
         .ok_or_else(|| format!("The client release has no {REMOTE_ASSET} asset."))?;
+    if matching_assets.next().is_some() {
+        return Err(format!(
+            "The client release contains more than one {REMOTE_ASSET} asset."
+        ));
+    }
     let expected_url = format!(
         "https://github.com/{REMOTE_REPO}/releases/download/client/{REMOTE_ASSET}"
     );
