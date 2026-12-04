@@ -58,7 +58,9 @@ pub fn remote_releases() -> Result<Vec<RemoteRelease>, String> {
     {
         return Err("The PavoHorizon client release tag is unavailable.".into());
     }
-    let name = release["name"].as_str().unwrap_or("PavoHorizon client@1.0.0");
+    let name = release["name"]
+        .as_str()
+        .ok_or_else(|| "The client release has no semantic-version title.".to_string())?;
     let version = name
         .split_once("client@")
         .map(|(_, version)| version.trim())
