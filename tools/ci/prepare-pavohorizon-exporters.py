@@ -55,17 +55,25 @@ def main() -> int:
     if pins["version"] != VERSION:
         raise RuntimeError(f"Expected pinned Minecraft {VERSION}, found {pins['version']}")
 
-    print("Fetching Mojang's version manifest…", flush=True)
-    manifest = json.loads(fetch("https://piston-meta.mojang.com/mc/game/version_manifest_v2.json"))
-    entry = next((item for item in manifest["versions"] if item["id"] == VERSION), None)
-    if entry is None:
-        raise RuntimeError(f"Mojang no longer lists Minecraft {VERSION}")
-    version_json_bytes = fetch(entry["url"])
+    # Fetch the immutable Mojang object named by the canonical lock pin. The live
+    # version manifest can point at republished JSON variants (for example, an
+    # asset-index-only refresh); following that mutable pointer makes release builds
+    # nondeterministic and can silently change the metadata used to select inputs.
+    manifest_sha1 = pins["manifest_sha1"]
+    if not isinstance(manifest_sha1, str) or len(manifest_sha1) != 40 or any(
+        character not in "0123456789abcdef" for character in manifest_sha1
+    ):
+        raise RuntimeError("research-lock.json has an invalid canonical Minecraft manifest SHA-1")
+    version_json_url = (
+        f"https://piston-meta.mojang.com/v1/packages/{manifest_sha1}/{VERSION}.json"
+    )
+    print(f"Fetching pinned Mojang Minecraft {VERSION} metadata…", flush=True)
+    version_json_bytes = fetch(version_json_url)
     version_json_sha1 = hashlib.sha1(version_json_bytes).hexdigest()
-    accepted = {pins["manifest_sha1"], *pins.get("accepted_manifest_sha1", [])}
-    if version_json_sha1 not in accepted:
+    if version_json_sha1 != manifest_sha1:
         raise RuntimeError(
-            f"Mojang's {VERSION} version JSON is not accepted by research-lock.json: {version_json_sha1}"
+            f"Pinned Mojang {VERSION} version JSON checksum mismatch: "
+            f"expected {manifest_sha1}, got {version_json_sha1}"
         )
     version_json = json.loads(version_json_bytes)
     downloads = version_json["downloads"]
