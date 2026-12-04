@@ -90,7 +90,7 @@ fn parse_remote_release(release: &serde_json::Value) -> Result<RemoteRelease, St
     );
     let url = asset["browser_download_url"]
         .as_str()
-        .filter(|url| *url == expected_url)
+        .filter(|url| *url == expected_url.as_str())
         .ok_or_else(|| "The client release has an unexpected download URL.".to_string())?;
     let sha256 = asset["digest"]
         .as_str()
