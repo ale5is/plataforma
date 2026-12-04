@@ -255,11 +255,11 @@ impl Game<'_> {
             .filter(|hit| self.before_block(hit.distance))
             .filter(|hit| {
                 self.mob_hit()
-                    .is_none_or(|(_, distance, _)| hit.distance < distance)
+                    .is_none_or(|(_, distance)| hit.distance < distance)
             });
         let mob = self
             .mob_hit()
-            .filter(|(_, distance, _)| object.is_none() && self.before_block(*distance));
+            .filter(|(_, distance)| object.is_none() && self.before_block(*distance));
         let entity = attack.is_some() || object.is_some() || mob.is_some();
         let block = if entity { None } else { self.pick() };
         let held = self.held().or(self.offhand.as_ref());
@@ -267,11 +267,8 @@ impl Game<'_> {
         // Don't label every creature as a generic attack target: show the action
         // its held-item interaction would actually suggest when the local data knows it.
         let sneaking = self.keys.contains(&KeyCode::ShiftLeft);
-        let mob_takes = mob.as_ref().and_then(|(index, _, _)| {
+        let mob_takes = mob.as_ref().and_then(|(index, _)| {
             let target = self.mobs.get(*index)?;
-            if self.is_level_player(target.id as i32) {
-                return None;
-            }
             let action = |stack: Option<&ItemStack>| -> Option<Verb> {
                 let item = stack.map_or("", |held| &*held.item);
                 let species = target.kind.id.as_str();
@@ -374,7 +371,7 @@ impl Game<'_> {
                 .name
                 .clone();
             let opens = matches!(
-                name.as_str(),
+                name,
                 "minecraft:chest"
                     | "minecraft:trapped_chest"
                     | "minecraft:ender_chest"
