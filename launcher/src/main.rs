@@ -266,7 +266,7 @@ struct Launcher {
     pavo_download_progress: Option<f32>,
     pavo_installing_tag: Option<String>,
     import_error: Option<String>,
-    /// Latest remote PavoHorizon client release and its install pipeline.
+    /// The authenticated PavoHorizon release catalog and its install pipeline.
     pavo_releases: Load<Vec<build_import::RemoteRelease>>,
     /// Native mods (`native_mods`, on the Mods page): the build's step while it runs, why it
     /// failed, and the warning before a build while it is open, with the mods it names.
