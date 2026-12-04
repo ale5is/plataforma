@@ -1,6 +1,6 @@
 # PavoHorizon Launcher
 
-A desktop app for installing PavoHorizon 1.0 client builds, importing compatible external builds, preparing their signed Horizon game base from your own copy of Minecraft
+A desktop app for installing PavoHorizon 1.0 client builds, importing compatible external builds, preparing game resources from your own copy of Minecraft
 (a launcher's folder, or a `.jar` you pick with "Choose jar…"), and starting the client or a
 dedicated server, with or without a Microsoft account. It is based on the Horizon launcher;
 the repository README describes the PavoHorizon-specific changes. Built with
@@ -16,11 +16,12 @@ The opening, then Play ([clip](docs/opening.webm)):
 
 ## What it does
 
-- **Versions**: the default catalog contains PavoHorizon 1.0 client builds only. The client archive's
-  SHA-256 is checked against GitHub's release digest; its underlying Horizon game files must also pass
-  the built-in Ed25519 release-signature check. **Imported** is separate: it can contain compatible
-  external game builds, including Nightly versions, and lets you select or remove them without mixing
-  them into the PavoHorizon catalog.
+- **Versions**: the default catalog reads only the mutable GitHub Release tag `client`; its title
+  supplies the stable PavoHorizon SemVer. The client ZIP is unsigned, and GitHub's SHA-256 asset digest
+  is checked after download and again before extraction. This detects accidental corruption, not a
+  malicious replacement of both the asset and its GitHub digest. **Imported** is separate: it can
+  contain compatible external game builds, including Nightly versions, and lets you select or remove
+  them without mixing them into the PavoHorizon catalog.
   Imported builds are never silently replaced by PavoHorizon updates.
 - **Move data to another drive**: Settings → Data folder → Move… copies the launcher's
   installations, downloads and account files, the game's worlds and instances, and managed native
@@ -254,9 +255,10 @@ page `servers.json` (the list), `servers/<name>/` (the servers created there) an
   A changed choice reinstalls the selected version when automatic updates are on, and the game
   won't launch an installed build that conflicts with a manual choice. `horizon-launcher settings
   game-architecture auto|x64|arm64`.
-- **Updates**: the default game panel installs PavoHorizon 1.0 client builds only; each client
-  archive is checked against GitHub's SHA-256 release digest, and its underlying game base is
-  verified with the built-in Horizon Ed25519 key. Imported builds never become automatic updates.
+- **Updates**: the default game panel installs only the package from the exact `client` tag and
+  automatically installs a newer SemVer version. The client ZIP is unsigned; its GitHub SHA-256 asset
+  digest is checked at download and again at installation, but is not a signature. Imported builds
+  never become automatic updates.
   The launcher's own executable update is offered only after its checksum manifest verifies with the
   dedicated PavoHorizon Ed25519 key; the archive is checked again before replacing the executable.
 - **Game arguments**: extra arguments added to the game's command line (for example
@@ -285,8 +287,9 @@ minimize, maximize/restore and close; macOS and Linux keep their system title ba
 
 ## Updates
 
-The launcher checks PavoHorizon releases when it starts and periodically while it is open, and
-shows an available update on Play when a newer compatible PavoHorizon build exists.
+The launcher checks the exact PavoHorizon `client` release when it starts and periodically while it
+is open. A newer SemVer version is installed automatically; the Home panel also shows the current
+client version and its update state.
 
 The launcher replaces itself with newer `launcher@` releases of this repository
 (`backend::REPO`), never with upstream's, whose account requirement would come back.
