@@ -6,7 +6,12 @@ param(
 
 $ErrorActionPreference = "Stop"
 $root = (Get-Location).Path
-if ($Version -notmatch '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)
+if ($Version -notmatch '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$') {
+    throw "Expected a stable MAJOR.MINOR.PATCH client version, got: $Version"
+}
+if ($Commit -notmatch '^[0-9a-f]{40}$') {
+    throw "Expected the full 40-character Git commit SHA, got: $Commit"
+}
 if (-not (Test-Path -LiteralPath $BaseArchive -PathType Leaf)) {
     throw "The verified complete reference client archive is missing: $BaseArchive"
 }
