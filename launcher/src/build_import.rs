@@ -626,7 +626,16 @@ fn install_pavo_package(
     fs::create_dir_all(&partial)
         .map_err(|e| format!("Could not stage PavoHorizon package: {e}"))?;
     let result = (|| -> Result<(), String> {
-        extract_pavo_package(path, &partial)?;
+        // Extract only a private staged copy that independently matches the GitHub digest.
+        // This prevents a replacement of the shared temporary download between hashing and ZIP
+        // extraction from changing the bytes that are actually installed.
+        let staged_archive = partial.join(".pavohorizon-package.zip");
+        fs::copy(path, &staged_archive)
+            .map_err(|e| format!("Could not stage verified PavoHorizon archive: {e}"))?;
+        verify_archive_sha256(&staged_archive, expected_sha256)?;
+        extract_pavo_package(&staged_archive, &partial)?;
+        fs::remove_file(&staged_archive)
+            .map_err(|e| format!("Could not remove staged PavoHorizon archive: {e}"))?;
         let metadata = validate_pavo_package(&partial, release_tag, false)?;
         let mut record = pavo_record(None, &archive_hash, release_tag);
         record["commit"] = metadata["commit"].clone();
