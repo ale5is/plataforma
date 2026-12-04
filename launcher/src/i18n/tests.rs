@@ -90,6 +90,13 @@ const RETIRED_TRANSLATIONS: &[&str] = &[
 /// use the English source text until those translations are contributed. Remove keys here as
 /// each locale is completed, so new missing translations remain visible to this test.
 const ENGLISH_FALLBACK_TRANSLATIONS: &[&str] = &[
+    "All published PavoHorizon releases are installed.",
+    "Checking releases…",
+    "Couldn't load PavoHorizon releases. {error}",
+    "Loading PavoHorizon client…",
+    "No PavoHorizon client package is available.",
+    "No client package available",
+    "PavoHorizon releases",
     "Add a native mod",
     "Checking local bundle…",
     "Checking release…",
