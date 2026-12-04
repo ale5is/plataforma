@@ -14,13 +14,17 @@ on:
       - ".github/workflows/publish-client.yml"
       - ".github/scripts/package-pavohorizon-windows.ps1"
       - "tools/ci/download-reference-client.sh"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "LICENSE"
+      - "THIRD_PARTY_NOTICES.md"
       - "launcher/**"
-      - "crates/horizon-client/**"
-      - "crates/horizon-prepare/**"
-      - "crates/horizon-release-sign/**"
-      - "mods/horizon/src/test/java/**"
+      - "crates/**"
+      - "mods/horizon/src/**"
+      - "native-hooks.json"
       - "research-lock.json"
       - "tools/ci/prepare-pavohorizon-exporters.py"
+      - "tools/ci/reference-client-release-key.txt"
       - "tools/prepare_native_client.py"
 
 permissions:
@@ -89,7 +93,7 @@ jobs:
       - name: Upload compiled PavoHorizon package
         uses: actions/upload-artifact@v4
         with:
-          name: PavoHorizon-windows-x64-package
+          name: PavoHorizon-client-windows-x64-package
           path: dist/PavoHorizon-client-windows-x64.zip
           if-no-files-found: error
           retention-days: 14
