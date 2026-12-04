@@ -72,7 +72,7 @@ The launcher can fetch the version JSON, client JAR, libraries and assets direct
 
 **Will a jar of another version (1.21, say) work?** No. Horizon reproduces 26.3 exactly: its data and network protocol are tied to that version. The launcher checks the file's checksum and says so when the jar isn't the right one.
 
-**Preparing cannot find Java.** On a clean setup, the launcher downloads the pinned Java 25 runtime from Mojang. The official signed PavoHorizon package includes the verified exporter classes, so normal preparation does not need a compiler or JDK. If the runtime download is blocked or incomplete, Home shows the preparation error and lets you retry. A matching JDK is needed only for development builds whose exporter bundle is absent or invalid.
+**Preparing cannot find Java.** On a clean setup, the launcher downloads the pinned Java 25 runtime from Mojang. The official PavoHorizon package includes the verified exporter classes, so normal preparation does not need a compiler or JDK. If the runtime download is blocked or incomplete, Home shows the preparation error and lets you retry. A matching JDK is needed only for development builds whose exporter bundle is absent or invalid.
 
 **How do I play with friends?** Pause → Friends gives an invite code; LAN works too. Any server that lets players without an account in (`online-mode=false`) works; online-mode servers (Hypixel and the like) check every player's Minecraft license with Mojang and don't.
 
