@@ -85,7 +85,7 @@ New-Item -ItemType Directory -Force -Path $testSources | Out-Null
 Copy-Item -LiteralPath "mods/horizon/src/test/java" -Destination $testSources -Recurse -Force
 $pavoTestSourceRoot = (Resolve-Path -LiteralPath "mods/horizon/src/test/java").Path
 $pavoTestSourcePaths = @(Get-ChildItem -LiteralPath $pavoTestSourceRoot -Recurse -File | ForEach-Object {
-    "mods/horizon/src/test/java/" + $_.FullName.Substring($pavoTestSourceRoot.Length).TrimStart([char[]]@('\\', '/')).Replace('\\', '/')
+    "mods/horizon/src/test/java/" + $_.FullName.Substring($pavoTestSourceRoot.Length).TrimStart([char[]]@('\', '/')).Replace('\', '/')
 })
 
 # Use the freshly compiled, hash-checked exporter bundle produced from this repository.
