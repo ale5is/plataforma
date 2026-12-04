@@ -1,4 +1,0 @@
-# PavoHorizon client signing keys: one base64 Ed25519 public key per line.
-# Keep this separate from release-keys.txt and pavohorizon-launcher-keys.txt.
-# Matching private key: GitHub Actions secret PAVOHORIZON_CLIENT_SIGNING_KEY (base64 PKCS#8 v1).
-NyIARJEyWI8BwcJXP1N5r5iUGs0yV82K05zl70QiD/c=
