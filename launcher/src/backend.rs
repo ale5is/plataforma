@@ -4078,7 +4078,7 @@ pub enum Msg {
     Native(Result<String, String>),
     /// An imported game build is installed (`build_import::import`): its version, or why not.
     Imported(Result<String, String>),
-    /// Latest PavoHorizon client release metadata.
+    /// The authenticated PavoHorizon client release catalog.
     PavoReleases(Result<Vec<crate::build_import::RemoteRelease>, String>),
     /// Download progress for the PavoHorizon client archive (0.0 to 1.0).
     PavoProgress(f32),
