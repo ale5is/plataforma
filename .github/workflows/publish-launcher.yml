@@ -125,7 +125,7 @@ jobs:
             exit 1
           }
 
-          RELEASE_SIGNING_KEY="$PAVOHORIZON_LAUNCHER_SIGNING_KEY" bash tools/ci/sign_release.sh "$GITHUB_REF_NAME" \
+          RELEASE_SIGNING_KEY="$PAVOHORIZON_LAUNCHER_SIGNING_KEY" bash tools/ci/sign_release.sh "$LAUNCHER_RELEASE_TAG" \
             dist/PavoHorizon-windows-x64.zip \
             dist/PavoHorizon-Setup.exe \
             dist/PavoHorizon.exe
