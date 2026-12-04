@@ -1333,7 +1333,7 @@ fn execute(command: Cmd, as_json: bool) -> Result<(), String> {
             }
             .ok_or_else(|| {
                 format!(
-                    "{tag} is not a signed PavoHorizon client release. Use versions to see the available official versions; use versions --imported and install --imported for external game distributions."
+                    "{tag} is not the current PavoHorizon client channel version. Use versions to see the available client; use versions --imported and install --imported for external game distributions."
                 )
             })?;
             let display_version = release.tag.strip_prefix("client@").unwrap_or(&release.tag);
