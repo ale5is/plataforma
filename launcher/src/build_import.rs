@@ -400,6 +400,7 @@ fn extract_pavo_package(archive_path: &Path, destination: &Path) -> Result<(), S
             .enclosed_name()
             .ok_or_else(|| format!("Unsafe path in PavoHorizon package: {entry_name}"))?;
         if relative.as_os_str().is_empty()
+            || relative == Path::new(".pavohorizon-package.zip")
             || relative
                 .components()
                 .any(|part| !matches!(part, std::path::Component::Normal(_)))
