@@ -124,7 +124,7 @@ impl Launcher {
                     "pencil-edit-02",
                     cx.listener(move |this, _: &ClickEvent, _, cx| {
                         cx.stop_propagation();
-                        this.open_skin(skin.clone());
+                        this.open_skin(skin.clone(), cx);
                         cx.notify();
                     }),
                 ))

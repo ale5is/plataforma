@@ -9,10 +9,12 @@ use std::sync::Arc;
 /// A baked preview, or None without one.
 type Preview = Option<Arc<RenderImage>>;
 
-#[derive(Default)]
 pub(super) struct SkinPanel {
-    /// The offline name it is for.
+    /// The offline name receiving the skin.
     pub(super) name: String,
+    /// The Ely.by player name whose skin is being copied.
+    source_name: line_edit::LineEdit,
+    source_focus: Option<FocusHandle>,
     /// The two previews, baked at the window's scale (skin, cape), or None without one.
     seen: Option<(f32, Preview, Preview)>,
     /// What the last choice did, or why not.
@@ -23,12 +25,15 @@ pub(super) struct SkinPanel {
 const TEXEL: f32 = 6.;
 
 impl Launcher {
-    pub(super) fn open_skin(&mut self, name: String) {
+    pub(super) fn open_skin(&mut self, name: String, cx: &mut Context<Self>) {
         self.skin = match self.skin.take() {
             Some(p) if p.name == name => None,
             _ => Some(SkinPanel {
+                source_name: line_edit::LineEdit::new(name.clone(), 16, 16),
+                source_focus: Some(cx.focus_handle()),
                 name,
-                ..SkinPanel::default()
+                seen: None,
+                note: None,
             }),
         };
     }
@@ -79,71 +84,47 @@ impl Launcher {
         .detach();
     }
 
-    pub(super) fn fetch_ely_skin(&mut self) {
-        let Some(name) = self.skin.as_ref().map(|p| p.name.clone()) else {
-            return;
-        };
-        if name.is_empty()
-            || name.len() > 16
-            || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+    pub(super) fn fetch_ely_skin(&mut self, source: String) {
+        let Some(target) = self.skin.as_ref().map(|p| p.name.clone()) else { return; };
+        let source = source.trim().to_owned();
+        if source.is_empty() || source.len() > 16
+            || !source.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
         {
             if let Some(panel) = &mut self.skin {
-                panel.note = Some(Err(tr(
-                    "Ely.by skin lookup requires a valid Minecraft player name (1–16 letters, numbers or underscores).",
-                ).to_string()));
+                panel.note = Some(Err(tr("Enter a valid Ely.by player name (1–16 letters, numbers or underscores).").to_string()));
             }
             return;
         }
-        if !Accounts::load()
-            .offline
-            .iter()
-            .any(|n| n.eq_ignore_ascii_case(&name))
-        {
-            return;
-        }
+        if !Accounts::load().offline.iter().any(|n| n.eq_ignore_ascii_case(&target)) { return; }
         if let Some(panel) = &mut self.skin {
             panel.note = Some(Ok(tr("Getting skin from Ely.by…").to_string()));
         }
         let tx = self.tx.clone();
         std::thread::spawn(move || {
-            let url = format!("https://skinsystem.ely.by/skins/{name}.png");
+            let url = format!("https://skinsystem.ely.by/skins/{source}.png");
             let result = backend::get_bytes(&url);
-            let _ = tx.send(Msg::ElySkinDownloaded(name, result));
+            let _ = tx.send(Msg::ElySkinDownloaded(target, source, result));
         });
     }
 
-    pub(super) fn ely_skin_downloaded(&mut self, name: &str, result: Result<Vec<u8>, String>) {
-        let Some(current) = self.skin.as_ref().map(|p| p.name.clone()) else {
-            return;
-        };
-        if !current.eq_ignore_ascii_case(name)
-            || !Accounts::load()
-                .offline
-                .iter()
-                .any(|n| n.eq_ignore_ascii_case(name))
-        {
-            return;
-        }
+    pub(super) fn ely_skin_downloaded(
+        &mut self, target: &str, source: &str, result: Result<Vec<u8>, String>,
+    ) {
+        let Some(current) = self.skin.as_ref().map(|p| p.name.clone()) else { return; };
+        if !current.eq_ignore_ascii_case(target)
+            || !Accounts::load().offline.iter().any(|n| n.eq_ignore_ascii_case(target))
+        { return; }
         let done = result.and_then(|bytes| {
-            skins::keep_bytes(&skins::dir(), name, &bytes)?;
+            skins::keep_bytes(&skins::dir(), target, &bytes)?;
             self.save_look(|look| look.skin = true)
         });
         if let Some(panel) = &mut self.skin {
             panel.seen = None;
-            panel.note = Some(
-                done.map(|()| {
-                    trf(
-                        "{name}'s skin was downloaded from Ely.by.",
-                        &[("name", name)],
-                    )
-                })
-                .map_err(|error| {
-                    trf(
-                        "Could not import skin from Ely.by: {error}",
-                        &[("error", &error)],
-                    )
-                }),
-            );
+            panel.note = Some(done.map(|()| {
+                trf("Skin from {source} was applied to {name}.", &[("source", source), ("name", target)])
+            }).map_err(|error| {
+                trf("Could not import skin from {source}: {error}", &[("source", source), ("error", &error)])
+            }));
         }
     }
 
@@ -279,13 +260,50 @@ impl Launcher {
         if look.skin {
             skin_buttons = skin_buttons.child(drop("skin-remove", tr("Default skin"), false, cx));
         }
-        let ely_button = button("skin-ely-by", tr("Ely.by"), Kind::Secondary, &t).on_click(
+        let source_focus = self.skin.as_ref().and_then(|p| p.source_focus.clone());
+        let source_field = div()
+            .id("skin-ely-source")
+            .track_focus(source_focus.as_ref().expect("skin panel source focus"))
+            .flex().items_center().w(px(170.)).h(px(30.)).px(px(10.))
+            .overflow_hidden().border_2().border_color(t.outline).bg(t.well)
+            .font_family(theme::MONO).text_size(px(12.)).cursor_text()
+            .child(line_edit::content(
+                &self.skin.as_ref().expect("skin panel").source_name,
+                &t, false, false, false, "Skin name on Ely.by",
+            ))
+            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                if let Some(focus) = this.skin.as_ref().and_then(|p| p.source_focus.as_ref()) {
+                    window.focus(focus, cx);
+                }
+                cx.notify();
+            }))
+            .on_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
+                let Some(panel) = &mut this.skin else { return; };
+                match line_edit::handle(&mut panel.source_name, ev, cx) {
+                    line_edit::Key::Pass => return,
+                    line_edit::Key::Escape => window.blur(cx),
+                    line_edit::Key::Edited => {},
+                    line_edit::Key::Enter => {
+                        let source = panel.source_name.text().to_owned();
+                        this.fetch_ely_skin(source);
+                    }
+                    _ => {},
+                }
+                cx.stop_propagation();
+                cx.notify();
+            }));
+        let source_field = line_edit::mouse(source_field, cx, |this| {
+            &mut this.skin.as_mut().expect("skin panel").source_name
+        });
+        let ely_button = button("skin-ely-by", tr("Apply skin"), Kind::Secondary, &t).on_click(
             cx.listener(|this, _: &ClickEvent, _, cx| {
-                this.fetch_ely_skin();
+                let source = this.skin.as_ref().map(|p| p.source_name.text().to_owned()).unwrap_or_default();
+                this.fetch_ely_skin(source);
                 cx.notify();
             }),
         );
-        let ely_buttons = div().flex().flex_wrap().gap(px(6.)).child(ely_button);
+        let ely_buttons = div().flex().flex_wrap().items_center().gap(px(6.))
+            .child(source_field).child(ely_button);
         let mut cape_buttons = div().flex().flex_wrap().gap(px(6.)).child(pick(
             "cape-choose",
             tr("Choose a cape…"),
