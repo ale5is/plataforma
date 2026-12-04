@@ -335,7 +335,10 @@ pub fn import_remote(path: &Path, requested: Option<&str>) -> Result<String, Str
 
 /// Installs the complete PavoHorizon distribution as an independent version folder.
 /// No signature or signing key is required; the download digest is checked before extraction.
-pub fn import_pavo_remote(path: &Path) -> Result<String, String> {
+pub fn import_pavo_remote(path: &Path, expected_sha256: &str) -> Result<String, String> {
+    // Recheck the GitHub asset digest at the installation boundary. The temporary download
+    // may have been replaced or modified after download_remote_release returned.
+    verify_archive_sha256(path, expected_sha256)?;
     let release_tag = remote_tag_from_path(path)
         .ok_or("The downloaded PavoHorizon release has no valid client version.")?;
     install_pavo_package(path, &release_tag)
