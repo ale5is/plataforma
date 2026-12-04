@@ -267,7 +267,7 @@ struct Launcher {
     pavo_installing_tag: Option<String>,
     import_error: Option<String>,
     /// Latest remote PavoHorizon client release and its install pipeline.
-    pavo_release: Load<Vec<build_import::RemoteRelease>>,
+    pavo_releases: Load<Vec<build_import::RemoteRelease>>,
     /// Native mods (`native_mods`, on the Mods page): the build's step while it runs, why it
     /// failed, and the warning before a build while it is open, with the mods it names.
     native_step: Option<String>,
@@ -541,8 +541,8 @@ impl Launcher {
             .filter(|tag| build_import::is_pavo(tag))
             .max_by(|a, b| {
                 backend::compare_versions(
-                    &build_import::pavo_release_tag(a).unwrap_or_default(),
-                    &build_import::pavo_release_tag(b).unwrap_or_default(),
+                    &build_import::pavo_releases_tag(a).unwrap_or_default(),
+                    &build_import::pavo_releases_tag(b).unwrap_or_default(),
                 )
             })
             .cloned();
@@ -592,7 +592,7 @@ impl Launcher {
             pavo_download_progress: None,
             pavo_installing_tag: None,
             import_error: None,
-            pavo_release: Load::Loading,
+            pavo_releases: Load::Loading,
             native_step: None,
             native_started: None,
             native_done: None,
@@ -1040,7 +1040,7 @@ impl Launcher {
     }
 
     fn fetch_startup_releases(&mut self) {
-        self.fetch_pavo_release();
+        self.fetch_pavo_releases();
         self.checked = Some(Instant::now());
         let tx = self.tx.clone();
         std::thread::spawn(move || {
@@ -1051,8 +1051,8 @@ impl Launcher {
         });
     }
 
-    fn fetch_pavo_release(&mut self) {
-        self.pavo_release = Load::Loading;
+    fn fetch_pavo_releases(&mut self) {
+        self.pavo_releases = Load::Loading;
         let tx = self.tx.clone();
         std::thread::spawn(move || {
             let _ = tx.send(Msg::PavoReleases(build_import::remote_releases()));
@@ -1095,7 +1095,7 @@ impl Launcher {
             changed = true;
             match msg {
                 Msg::PavoReleases(result) => {
-                    self.pavo_release = result.map_or_else(Load::Failed, Load::Ready);
+                    self.pavo_releases = result.map_or_else(Load::Failed, Load::Ready);
                     // A clean launcher gets the official PavoHorizon client automatically.
                     // External builds are not used as a base or prerequisite.
                     if !self.importing_build
@@ -1113,8 +1113,8 @@ impl Launcher {
                             .filter(|tag| build_import::is_pavo(tag))
                             .max_by(|a, b| {
                                 backend::compare_versions(
-                                    &build_import::pavo_release_tag(a).unwrap_or_default(),
-                                    &build_import::pavo_release_tag(b).unwrap_or_default(),
+                                    &build_import::pavo_releases_tag(a).unwrap_or_default(),
+                                    &build_import::pavo_releases_tag(b).unwrap_or_default(),
                                 )
                             })
                             .cloned();
@@ -1130,7 +1130,7 @@ impl Launcher {
                             }
                             self.prepare_version(tag, backend::MinecraftFrom::Mojang);
                         } else if !self.installed.iter().any(|tag| build_import::is_pavo(tag)) {
-                            if let Load::Ready(releases) = &self.pavo_release {
+                            if let Load::Ready(releases) = &self.pavo_releases {
                                 if let Some(latest) = releases.first().cloned() {
                                     self.install_pavo_build(&latest, cx);
                                 }
@@ -1854,9 +1854,9 @@ impl Launcher {
             .installed
             .iter()
             .filter(|tag| build_import::is_pavo(tag))
-            .filter_map(|tag| build_import::pavo_release_tag(tag))
+            .filter_map(|tag| build_import::pavo_releases_tag(tag))
             .max_by(|a, b| backend::compare_versions(a, b));
-        let latest = match &self.pavo_release {
+        let latest = match &self.pavo_releases {
             Load::Ready(releases) => releases.first(),
             _ => None,
         };
@@ -1866,7 +1866,7 @@ impl Launcher {
                     backend::compare_versions(&release.tag, installed).is_gt()
                 })
         });
-        let details = match &self.pavo_release {
+        let details = match &self.pavo_releases {
             Load::Loading => text(theme::MICRO)
                 .text_color(t.muted)
                 .child("Checking PavoHorizon releases…"),
@@ -1934,10 +1934,10 @@ impl Launcher {
                     };
                     button.into_any_element()
                 }
-                None => match &self.pavo_release {
+                None => match &self.pavo_releases {
                     Load::Failed(_) => button("retry-pavohorizon", "Retry", Kind::Secondary, &t)
                         .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                            this.fetch_pavo_release();
+                            this.fetch_pavo_releases();
                             cx.notify();
                         }))
                         .into_any_element(),
