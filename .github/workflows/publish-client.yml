@@ -99,6 +99,9 @@ jobs:
 
       - name: Test resource preparer
         run: cargo test --locked -p horizon-prepare
+      - name: Test controller guide resolver
+        run: cargo test --locked -p horizon-client-input
+
 
       - name: Test upstream release signature verifier
         run: cargo test --locked -p horizon-release-sign

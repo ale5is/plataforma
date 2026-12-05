@@ -857,6 +857,50 @@ impl Game<'_> {
     /// The recipe book's buttons a controller can focus: the book button,
     /// recipes, page arrows, the craftable filter and the tabs (GUI pixels;
     /// the search box registers itself as a field).
+    /// What the controller guide should say under the recipe-book pointer:
+    /// Some(None) is a book control, Some(Some(alternatives)) a recipe, and
+    /// None means the pointer is elsewhere (or the book is closed).
+    pub(in crate::game) fn pad_recipe_guide_under_cursor(&mut self) -> Option<Option<bool>> {
+        let book_type = self.active_book()?;
+        if !self.book_open(book_type) || self.spectator() {
+            return None;
+        }
+        let batch = self.batch_for_size()?;
+        self.refresh_book_view(book_type);
+        let (xo, yo) = self.book_origin(&batch);
+        let cursor = self.cursor;
+
+        if let Some(overlay) = &self.recipe_ui.overlay {
+            let maxrow = if overlay.entries.len() <= 16 { 4 } else { 5 };
+            for n in 0..overlay.entries.len() {
+                let x = overlay.x + 4.0 + 25.0 * (n % maxrow) as f32;
+                let y = overlay.y + 5.0 + 25.0 * (n / maxrow) as f32;
+                if inside(cursor, x, y, 24.0, 24.0) {
+                    return Some(Some(false));
+                }
+            }
+            // The alternatives overlay captures clicks outside its buttons too.
+            return Some(None);
+        }
+
+        let first = self.recipe_ui.page * 20;
+        for n in 0..20 {
+            let Some(button) = self.recipe_ui.view.buttons.get(first + n) else {
+                break;
+            };
+            let (x, y) = Self::button_pos(xo, yo, n);
+            if inside(cursor, x, y, 25.0, 25.0) {
+                return Some(Some(button.entries.len() > 1));
+            }
+        }
+
+        let control = self.recipe_book_targets().iter().any(|target| {
+            let [x, y, w, h] = target.rect;
+            inside(cursor, x, y, w, h)
+        });
+        control.then_some(None)
+    }
+
     pub(super) fn recipe_book_targets(&self) -> Vec<horizon_client::widgets::Target> {
         use horizon_client::widgets::{Kind, Target};
         let (Some(book_type), Some(batch)) = (self.active_book(), self.batch_for_size()) else {

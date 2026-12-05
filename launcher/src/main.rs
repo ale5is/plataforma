@@ -1427,8 +1427,8 @@ impl Launcher {
                     self.pavo_download_progress = Some(progress.clamp(0.0, 1.0));
                 }
                 Msg::PavoDownloaded(result) => self.pavo_downloaded(result, cx),
-                Msg::ElySkinDownloaded(name, result) => {
-                    self.ely_skin_downloaded(&name, result);
+                Msg::ElySkinDownloaded(target, source, result) => {
+                    self.ely_skin_downloaded(&target, &source, result);
                 }
                 Msg::Pruned(gone) => {
                     if !gone.is_empty() {

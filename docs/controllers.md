@@ -91,6 +91,30 @@ picks one; by places unless it says otherwise (a build for the Switch itself
 goes by letters). Bindings name the part, so a rebinding means the same on
 either.
 
+## Gameplay guide
+
+When a controller is driving the player, PavoHorizon shows a contextual guide in the
+upper corners of the gameplay HUD. It uses the connected controller's glyph family and
+the current action bindings. The right column changes with the current target and held
+item, including distinct prompts for common block/container interactions, creatures,
+boats, minecarts, item frames, food and drink, bows and crossbows, throwable items,
+shields and equipment;
+the left column covers movement and player actions. Inventory and creative inventory
+screens show item handling hints along their lower corners, including recipe-book page
+and category navigation. Rows follow the configured button bindings and controller glyph
+style, and are placed around the HUD rather than over it. The guide is hidden when keyboard
+or mouse input takes over, when a screen or prompt covers gameplay, or while the HUD is hidden.
+
+The guide can be configured in `horizon-controller.txt`:
+
+- `hud:true|false` enables or hides the guide.
+- `guideDetail:full` shows movement/player actions and contextual actions.
+- `guideDetail:basic` shows only contextual actions.
+- `guideDetail:off` hides the guide.
+
+The default is `hud:true` and `guideDetail:full`. These settings do not change
+controller bindings or keyboard/mouse controls.
+
 ## Menus and inventories
 
 ### Adding a screen
