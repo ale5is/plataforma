@@ -414,6 +414,33 @@ impl GlyphStyle {
     }
 }
 
+/// How much contextual guidance the controller HUD shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum GuideDetail {
+    #[default]
+    Full,
+    /// Only actions that apply to the current target or menu selection.
+    Basic,
+    Off,
+}
+impl GuideDetail {
+    pub const ALL: [GuideDetail; 3] = [GuideDetail::Full, GuideDetail::Basic, GuideDetail::Off];
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Full => "full",
+            Self::Basic => "basic",
+            Self::Off => "off",
+        }
+    }
+    pub fn parse(value: &str) -> Self {
+        match value {
+            "basic" => Self::Basic,
+            "off" | "false" => Self::Off,
+            _ => Self::Full,
+        }
+    }
+}
+
 /// The on-screen keyboard A opens on a text field in focus mode.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum TextKeyboard {
@@ -462,6 +489,8 @@ pub struct PadSettings {
     pub enabled: bool,
     /// Show contextual button prompts in the in-game HUD while a pad is active.
     pub hud: bool,
+    /// Contextual controller guide detail (full, basic or off).
+    pub guide_detail: GuideDetail,
     pub vibration: bool,
     /// A DualSense's triggers push back (Horizon's; docs/controllers.md).
     pub adaptive_triggers: bool,
@@ -495,6 +524,7 @@ impl Default for PadSettings {
         Self {
             enabled: true,
             hud: true,
+            guide_detail: GuideDetail::Full,
             vibration: true,
             adaptive_triggers: true,
             lightbar: Lightbar::Health,
@@ -562,6 +592,7 @@ impl PadSettings {
             match key.trim() {
                 "enabled" => s.enabled = flag(s.enabled),
                 "hud" => s.hud = flag(s.hud),
+                "guideDetail" => s.guide_detail = GuideDetail::parse(value),
                 "vibration" => s.vibration = flag(s.vibration),
                 "adaptiveTriggers" => s.adaptive_triggers = flag(s.adaptive_triggers),
                 "lightbar" => s.lightbar = Lightbar::parse(value),
@@ -599,9 +630,10 @@ impl PadSettings {
     }
     pub fn serialize(&self) -> String {
         let mut text = format!(
-            "enabled:{}\nhud:{}\nvibration:{}\nadaptiveTriggers:{}\nlightbar:{}\nlookSensitivity:{}\ninvertX:{}\ninvertY:{}\nmoveDeadzone:{}\nlookDeadzone:{}\ntriggerThreshold:{}\ntoggleSneak:{}\nglyphs:{}\nnintendoLetters:{}\nkeyboard:{}\n",
+            "enabled:{}\nhud:{}\nguideDetail:{}\nvibration:{}\nadaptiveTriggers:{}\nlightbar:{}\nlookSensitivity:{}\ninvertX:{}\ninvertY:{}\nmoveDeadzone:{}\nlookDeadzone:{}\ntriggerThreshold:{}\ntoggleSneak:{}\nglyphs:{}\nnintendoLetters:{}\nkeyboard:{}\n",
             bool_text(self.enabled),
             bool_text(self.hud),
+            self.guide_detail.name(),
             bool_text(self.vibration),
             bool_text(self.adaptive_triggers),
             self.lightbar.name(),
@@ -2073,6 +2105,19 @@ mod tests {
                 .contains("hud:false\n")
         );
         assert!(!s.conflicts("key.jump"));
+        assert_eq!(
+            PadSettings::parse("guideDetail:basic\n").guide_detail,
+            GuideDetail::Basic
+        );
+        assert_eq!(
+            PadSettings::parse("guideDetail:off\n").guide_detail,
+            GuideDetail::Off
+        );
+        assert!(
+            PadSettings::default()
+                .serialize()
+                .contains("guideDetail:full\n")
+        );
         s.bind("key.drop", Some(Button::South));
         assert!(s.conflicts("key.jump") && s.conflicts("key.drop"));
         assert!(!s.is_default("key.drop") && s.is_default("key.jump"));

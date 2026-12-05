@@ -5,10 +5,6 @@ on:
     branches:
       - main
     types: [opened, synchronize, reopened, ready_for_review]
-  workflow_dispatch:
-  push:
-    branches:
-      - main
     paths:
       - ".github/workflows/build-client-package.yml"
       - ".github/scripts/package-pavohorizon-windows.ps1"
@@ -17,7 +13,27 @@ on:
       - "Cargo.lock"
       - "LICENSE"
       - "THIRD_PARTY_NOTICES.md"
-      - "launcher/**"
+      - "crates/**"
+      - "mods/horizon/src/**"
+      - "native-hooks.json"
+      - "research-lock.json"
+      - "tools/ci/prepare-pavohorizon-exporters.py"
+      - "tools/ci/verify-pavohorizon-exporters.py"
+      - "tools/ci/reference-client-release-key.txt"
+      - "tools/prepare_native_client.py"
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+      - feat/controller-gameplay-guide
+    paths:
+      - ".github/workflows/build-client-package.yml"
+      - ".github/scripts/package-pavohorizon-windows.ps1"
+      - "tools/ci/download-reference-client.sh"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "LICENSE"
+      - "THIRD_PARTY_NOTICES.md"
       - "crates/**"
       - "mods/horizon/src/**"
       - "native-hooks.json"
@@ -42,25 +58,37 @@ jobs:
     timeout-minutes: 180
     env:
       RUSTFLAGS: -C target-feature=+crt-static
-      CLIENT_VERSION: 0.0.0
     steps:
       - uses: actions/checkout@v4
 
-      - name: Determine next client channel version
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+      - name: Determine valid client package version
         id: client_version
         shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          $release = Invoke-RestMethod -Headers @{ "User-Agent" = "PavoHorizon-CI" } -Uri "https://api.github.com/repos/ale5is/plataforma/releases/tags/client"
+          $headers = @{
+            "User-Agent" = "PavoHorizon-CI"
+            "Accept" = "application/vnd.github+json"
+            "X-GitHub-Api-Version" = "2022-11-28"
+            "Authorization" = "Bearer $env:GH_TOKEN"
+          }
+          $release = Invoke-RestMethod -Headers $headers -Uri "https://api.github.com/repos/ale5is/plataforma/releases/tags/client"
           if ($release.tag_name -ne "client" -or $release.draft -or $release.prerelease) { throw "Current client channel release is not a published stable release at tag client" }
           if ($release.name -notmatch '^PavoHorizon client@(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$') { throw "Current client release title has an invalid SemVer version: $($release.name)" }
           $major = [uint64]$Matches[1]
           $minor = [uint64]$Matches[2]
           $patch = [uint64]$Matches[3]
           if ($major -ge 1000 -or $patch -eq [uint64]::MaxValue) { throw "Cannot safely increment the current client version" }
-          $next = "$major.$minor.$($patch + 1)"
-          "CLIENT_VERSION=$next" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-          "version=$next" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          if ($env:GITHUB_EVENT_NAME -eq "push" -and $env:GITHUB_REF -eq "refs/heads/main") {
+            $version = "$major.$minor.$($patch + 1)"
+          } else {
+            # Pull-request and manual builds retain the current stable channel version.
+            # The validated package remains downloadable even if release publication fails.
+            $version = "$major.$minor.$patch"
+          }
+          "CLIENT_VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
 
       - name: Install stable Rust
         uses: dtolnay/rust-toolchain@stable
@@ -84,6 +112,9 @@ jobs:
 
       - name: Test resource preparer
         run: cargo test --locked -p horizon-prepare -p horizon-release-sign
+      - name: Test controller guide resolver
+        run: cargo test --locked -p horizon-client-input
+
 
       - name: Test launcher install and import flows
         run: cargo test --manifest-path launcher/Cargo.toml --locked
@@ -108,13 +139,43 @@ jobs:
         run: |
           & ".github/scripts/package-pavohorizon-windows.ps1" -Version $env:CLIENT_VERSION -Commit $env:GITHUB_SHA -BaseArchive $env:PAVOHORIZON_BASE_ARCHIVE
 
+      - name: Validate stable package and prepare manual-publish checksum
+        shell: pwsh
+        env:
+          CLIENT_VERSION: ${{ steps.client_version.outputs.version }}
+          CLIENT_COMMIT: ${{ github.sha }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          $archive = Join-Path $PWD "dist/PavoHorizon-client-windows-x64.zip"
+          if (!(Test-Path -LiteralPath $archive -PathType Leaf)) { throw "Client ZIP was not generated" }
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $zip = [System.IO.Compression.ZipFile]::OpenRead($archive)
+          try {
+            $entry = $zip.GetEntry("PavoHorizon-BUILD.json")
+            if ($null -eq $entry) { throw "PavoHorizon-BUILD.json is missing" }
+            $reader = [System.IO.StreamReader]::new($entry.Open())
+            try { $metadata = $reader.ReadToEnd() | ConvertFrom-Json } finally { $reader.Dispose() }
+            if ($metadata.product -ne "PavoHorizon") { throw "Wrong package product" }
+            if ($metadata.version -ne $env:CLIENT_VERSION) { throw "Package version mismatch" }
+            if ($metadata.platform -ne "windows") { throw "Wrong package platform" }
+            if ($metadata.architecture -ne "x86_64") { throw "Wrong package architecture" }
+            if ($metadata.minecraft_version -ne "26.3") { throw "Wrong Minecraft version" }
+            if ($metadata.commit -ne $env:CLIENT_COMMIT) { throw "Package commit mismatch" }
+            if ($zip.Entries | Where-Object { $_.FullName -match '\.jar$' }) { throw "Minecraft JAR files must not be bundled" }
+          } finally { $zip.Dispose() }
+          $hash = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  PavoHorizon-client-windows-x64.zip" | Set-Content -LiteralPath "dist/SHA256SUMS" -Encoding ascii
+          if (!(Test-Path -LiteralPath "dist/SHA256SUMS" -PathType Leaf)) { throw "Checksum file was not created" }
+
       - name: Upload compiled PavoHorizon package
         uses: actions/upload-artifact@v4
         with:
           name: PavoHorizon-client-windows-x64-package
-          path: dist/PavoHorizon-client-windows-x64.zip
+          path: |
+            dist/PavoHorizon-client-windows-x64.zip
+            dist/SHA256SUMS
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 90
 
   publish:
     needs: build

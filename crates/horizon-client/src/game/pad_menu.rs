@@ -1064,7 +1064,7 @@ impl Game<'_> {
 
     /// An inventory with its recipe book open and nothing over it: the book's tabs are targets
     /// only then (`recipe_book_targets`).
-    fn pad_recipe_book_showing(&self) -> bool {
+    pub(in crate::game) fn pad_recipe_book_showing(&self) -> bool {
         self.title.is_none()
             && self.screen == Screen::Inventory
             && self
