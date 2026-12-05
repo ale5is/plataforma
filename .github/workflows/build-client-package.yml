@@ -246,8 +246,9 @@ jobs:
           CLIENT_VERSION: ${{ needs.build.outputs.client_version }}
         run: |
           set -euo pipefail
-          if git ls-remote --exit-code --tags origin "refs/tags/client@$CLIENT_VERSION" >/dev/null 2>&1; then
-            echo "::error::Immutable client tag client@$CLIENT_VERSION already exists."
+          existing_tag="$(git ls-remote --tags origin "refs/tags/client@$CLIENT_VERSION" "refs/tags/client@$CLIENT_VERSION^{}" | awk 'END {print $1}' || true)"
+          if [[ -n "$existing_tag" && "$existing_tag" != "$GITHUB_SHA" ]]; then
+            echo "::error::Immutable client tag client@$CLIENT_VERSION already points to a different commit."
             exit 1
           fi
           releases="$(mktemp)"
