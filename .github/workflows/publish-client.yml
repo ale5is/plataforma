@@ -128,13 +128,21 @@ jobs:
         run: |
           & ".github/scripts/package-pavohorizon-windows.ps1" -Version $env:CLIENT_VERSION -Commit $env:GITHUB_SHA -BaseArchive $env:PAVOHORIZON_BASE_ARCHIVE
 
+      - name: Generate and verify manual-recovery SHA256SUMS
+        shell: bash
+        run: |
+          set -euo pipefail
+          (cd dist && sha256sum PavoHorizon-client-windows-x64.zip > SHA256SUMS && sha256sum --check --strict SHA256SUMS)
+
       - name: Upload unsigned client package artifact
         uses: actions/upload-artifact@v4
         with:
           name: PavoHorizon-client-windows-x64
-          path: dist/PavoHorizon-client-windows-x64.zip
+          path: |
+            dist/PavoHorizon-client-windows-x64.zip
+            dist/SHA256SUMS
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 90
 
   publish:
     needs: build
