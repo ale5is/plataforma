@@ -1454,8 +1454,12 @@ impl HudAtlas {
                 }
                 reduced_names.extend(reduced);
                 images.sort_by(|a, b| b.2.cmp(&a.2).then(b.1.cmp(&a.1)));
-                layout =
-                    Self::layout_leaving_out(&mut images, &mut animated, &cit_names, MAX_ATLAS_SIZE);
+                layout = Self::layout_leaving_out(
+                    &mut images,
+                    &mut animated,
+                    &cit_names,
+                    MAX_ATLAS_SIZE,
+                );
             }
         }
         let (width, placements, glyph_region) = layout?;
@@ -3020,7 +3024,10 @@ mod tests {
             (0..128 * 64).flat_map(|i| [i as u8, 2, 3, 255]).collect(),
         );
         assert!(shrink_packed_image(&mut image, 64, false));
-        assert_eq!((&image.0, image.1, image.2), (&"server:entity/dragon/skin".to_owned(), 102, 64));
+        assert_eq!(
+            (&image.0, image.1, image.2),
+            (&"server:entity/dragon/skin".to_owned(), 102, 64)
+        );
         assert_eq!(image.3.len(), 102 * 64 * 4);
         assert_eq!(&image.3[..4], &[0, 2, 3, 255]);
         assert!(!shrink_packed_image(&mut image, 64));
