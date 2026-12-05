@@ -104,8 +104,8 @@ jobs:
       - name: Validate stable package and prepare manual-publish checksum
         shell: pwsh
         env:
-          CLIENT_VERSION: \${{ steps.client_version.outputs.version }}
-          CLIENT_COMMIT: \${{ github.sha }}
+          CLIENT_VERSION: ${{ steps.client_version.outputs.version }}
+          CLIENT_COMMIT: ${{ github.sha }}
         run: |
           $ErrorActionPreference = "Stop"
           $archive = Join-Path $PWD "dist/PavoHorizon-client-windows-x64.zip"
@@ -133,9 +133,11 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: PavoHorizon-client-windows-x64-package
-          path: dist/PavoHorizon-client-windows-x64.zip
+          path: |
+            dist/PavoHorizon-client-windows-x64.zip
+            dist/SHA256SUMS
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 90
 
   publish:
     needs: build
