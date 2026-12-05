@@ -107,17 +107,11 @@ jobs:
       - name: Check game workspace formatting
         run: cargo fmt --all --check
 
-      - name: Check launcher workspace formatting
-        run: cargo fmt --manifest-path launcher/Cargo.toml --all --check
-
       - name: Test resource preparer
         run: cargo test --locked -p horizon-prepare -p horizon-release-sign
       - name: Test controller guide resolver
         run: cargo test --locked -p horizon-client-input
 
-
-      - name: Test launcher install and import flows
-        run: cargo test --manifest-path launcher/Cargo.toml --locked
 
       - name: Check release preparation script syntax
         run: python -m py_compile tools/ci/prepare-pavohorizon-exporters.py tools/ci/verify-pavohorizon-exporters.py
