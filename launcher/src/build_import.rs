@@ -66,9 +66,9 @@ fn parse_remote_releases(releases: &serde_json::Value) -> Result<Vec<RemoteRelea
     let mut parsed: Vec<_> = list
         .iter()
         .filter(|release| {
-            release["tag_name"].as_str().is_some_and(|tag| {
-                tag == "client" || tag.starts_with("client@")
-            })
+            release["tag_name"]
+                .as_str()
+                .is_some_and(|tag| tag == "client" || tag.starts_with("client@"))
         })
         .filter_map(|release| parse_remote_release(release).ok())
         .collect();
@@ -128,9 +128,8 @@ fn parse_remote_release(release: &serde_json::Value) -> Result<RemoteRelease, St
             "The client release contains more than one {REMOTE_ASSET} asset."
         ));
     }
-    let expected_url = format!(
-        "https://github.com/{REMOTE_REPO}/releases/download/{release_tag}/{REMOTE_ASSET}"
-    );
+    let expected_url =
+        format!("https://github.com/{REMOTE_REPO}/releases/download/{release_tag}/{REMOTE_ASSET}");
     let url = asset["browser_download_url"]
         .as_str()
         .filter(|url| *url == expected_url.as_str())
@@ -1293,7 +1292,10 @@ mod tests {
         ]))
         .unwrap();
         assert_eq!(
-            releases.iter().map(|release| release.tag.as_str()).collect::<Vec<_>>(),
+            releases
+                .iter()
+                .map(|release| release.tag.as_str())
+                .collect::<Vec<_>>(),
             ["client@1.0.3", "client@1.0.0"]
         );
         assert!(releases[0].url.contains("/download/client@1.0.3/"));
