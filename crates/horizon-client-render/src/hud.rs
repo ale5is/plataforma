@@ -370,7 +370,7 @@ fn shrink_packed_image(image: &mut PackedImage, min_side: u32, bordered: bool) -
         return false;
     }
     let (old_width, old_height) = (*width, *height);
-    let border = u32::from(bordered);
+    let border = if bordered { 1 } else { 0 };
     let content_width = old_width.saturating_sub(2 * border).max(1);
     let content_height = old_height.saturating_sub(2 * border).max(1);
     if content_width.max(content_height) <= min_side.saturating_sub(2 * border) {
