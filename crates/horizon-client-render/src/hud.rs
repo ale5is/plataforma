@@ -3030,7 +3030,7 @@ mod tests {
         );
         assert_eq!(image.3.len(), 102 * 64 * 4);
         assert_eq!(&image.3[..4], &[0, 2, 3, 255]);
-        assert!(!shrink_packed_image(&mut image, 64));
+        assert!(!shrink_packed_image(&mut image, 64, false));
     }
 
     #[test]
@@ -3067,7 +3067,7 @@ mod tests {
     #[test]
     fn runtime_atlas_slots_are_not_downscaled() {
         let mut image = ("horizon/map0".to_owned(), 128, 128, vec![7; 128 * 128 * 4]);
-        assert!(!shrink_packed_image(&mut image, 64));
+        assert!(!shrink_packed_image(&mut image, 64, false));
         assert_eq!((image.1, image.2), (128, 128));
     }
 
