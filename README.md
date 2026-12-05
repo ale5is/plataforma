@@ -56,7 +56,7 @@ Currently, automated downloadable builds are provided for Windows. Linux and mac
 
 ## First run
 
-1. **Open PavoHorizon.** On a clean installation, the Home page reads the PavoHorizon release at the newest stable versioned `client@MAJOR.MINOR.PATCH` release, with the original `client` release retained as a compatibility fallback and installs its latest version (shown in the release title) as the complete, unsigned Windows x64 client. You do not need to open Versions, choose an external build, or install Horizon Nightly.
+1. **Open PavoHorizon.** On a clean installation, the Home page selects the newest stable versioned `client@MAJOR.MINOR.PATCH` release (falling back to the original `client` release for compatibility) and installs it as the complete, unsigned Windows x64 client. The version is shown in the release title. You do not need to open Versions, choose an external build, or install Horizon Nightly.
 2. **Wait for automatic preparation.** After the client package is installed, the launcher downloads the pinned Minecraft 26.3 files and Java 25 runtime from Mojang, verifies the files, and prepares the resources, textures and sounds. The client package already includes the verified original exporter classes, so a JDK or `javac` is not required. This download does not require Microsoft sign-in. If you already have a compatible Minecraft installation, you can select it later in Settings instead.
 3. **Press "Play".** If you close the launcher during preparation, reopening it resumes setup automatically. The game starts from the installed PavoHorizon folder. Nightly and other external distributions are not used as a base, runtime dependency, or automatic update source.
 
