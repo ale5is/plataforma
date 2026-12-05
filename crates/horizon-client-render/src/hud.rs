@@ -355,6 +355,47 @@ fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
 }
 /// A packed atlas image: sprite name, size and RGBA pixels.
 type PackedImage = (String, u32, u32, Vec<u8>);
+/// Maximum GPU allocation for the shared HUD atlas. The block sprite arrays
+/// are separate GPU resources, so keeping this atlas bounded leaves room for
+/// them and the renderer's targets on integrated GPUs.
+const MAX_HUD_ATLAS_BYTES: u64 = 128 * 1024 * 1024;
+
+/// Downscale one oversized packed sprite without removing its name or entry.
+/// The atlas is re-laid out afterwards, so every sprite keeps its own gutter
+/// and UVs are rebuilt from the resized dimensions. Runtime-owned slots stay
+/// at their requested size.
+fn shrink_packed_image(image: &mut PackedImage, min_side: u32) -> bool {
+    let (name, width, height, pixels) = image;
+    if name.starts_with("horizon/") || (*width).max(*height) <= min_side {
+        return false;
+    }
+    let (old_width, old_height) = (*width, *height);
+    let new_width = ((old_width as f32 * 0.8).floor() as u32)
+        .max(min_side.min(old_width))
+        .max(1);
+    let new_height = ((old_height as f32 * 0.8).floor() as u32)
+        .max(min_side.min(old_height))
+        .max(1);
+    if (new_width, new_height) == (old_width, old_height) {
+        return false;
+    }
+    let mut resized = vec![0; (new_width as usize) * (new_height as usize) * 4];
+    for y in 0..new_height {
+        let source_y = (u64::from(y) * u64::from(old_height) / u64::from(new_height)) as u32;
+        for x in 0..new_width {
+            let source_x =
+                (u64::from(x) * u64::from(old_width) / u64::from(new_width)) as u32;
+            let source = ((source_y * old_width + source_x) * 4) as usize;
+            let target = ((y * new_width + x) * 4) as usize;
+            resized[target..target + 4].copy_from_slice(&pixels[source..source + 4]);
+        }
+    }
+    *width = new_width;
+    *height = new_height;
+    *pixels = resized;
+    true
+}
+
 /// A frame of an animated strip at `x, y`, nearest-resampled to the longer
 /// side of the frame: array layers are square, as `Sprites::load` keeps them
 /// for the world's sprite arrays.
@@ -1348,11 +1389,57 @@ impl HudAtlas {
             }
         }
         images.sort_by(|a, b| b.2.cmp(&a.2).then(b.1.cmp(&a.1)));
-        let (width, placements, glyph_region) =
-            Self::layout_leaving_out(&mut images, &mut animated, &cit_names, MAX_ATLAS_SIZE)?;
+        // A dimensions-only limit is not a memory budget: a legal 8192x11264
+        // atlas still needs 352 MiB for one RGBA8 allocation. On integrated GPUs
+        // that can fail alongside the block sprite arrays. First preserve detail
+        // down to 64px, then use 32px only if the combined atlas still exceeds
+        // the budget. Re-layout after every pass so sprites retain separate
+        // gutters and all resource names remain available.
+        let mut layout =
+            Self::layout_leaving_out(&mut images, &mut animated, &cit_names, MAX_ATLAS_SIZE);
+        let exceeds_budget = |layout: &Result<(u32, Vec<(u32, u32)>, u32)>| match layout {
+            Ok((width, _, glyph_region)) => {
+                let height = (*glyph_region + GLYPH_ROWS).next_multiple_of(1024);
+                u64::from(*width) * u64::from(height) * 4 > MAX_HUD_ATLAS_BYTES
+            }
+            Err(_) => true,
+        };
+        let mut reduced_names = HashSet::new();
+        for min_side in [64, 32] {
+            while exceeds_budget(&layout) {
+                let reduced: HashSet<String> = images
+                    .iter_mut()
+                    .filter_map(|image| {
+                        shrink_packed_image(image, min_side).then(|| image.0.clone())
+                    })
+                    .collect();
+                if reduced.is_empty() {
+                    break;
+                }
+                reduced_names.extend(reduced);
+                layout =
+                    Self::layout_leaving_out(&mut images, &mut animated, &cit_names, MAX_ATLAS_SIZE);
+            }
+        }
+        let (width, placements, glyph_region) = layout?;
+        let height = (glyph_region + GLYPH_ROWS).next_multiple_of(1024);
+        let atlas_bytes = u64::from(width) * u64::from(height) * 4;
+        if atlas_bytes > MAX_HUD_ATLAS_BYTES {
+            return Err(format!(
+                "the shared atlas needs {atlas_bytes} bytes, over its {} MiB GPU memory budget",
+                MAX_HUD_ATLAS_BYTES / (1024 * 1024)
+            )
+            .into());
+        }
+        if !reduced_names.is_empty() {
+            log::warn!(
+                "downscaled {} high-resolution resource-pack sprites to keep the shared atlas within {} MiB; no sprite entries were removed",
+                reduced_names.len(),
+                MAX_HUD_ATLAS_BYTES / (1024 * 1024)
+            );
+        }
         // A multiple of 1024 rather than a power of two: the default resources
         // need 4096x5120 (8192 rows before), Faithful 32x 4096x12288 (16384).
-        let height = (glyph_region + GLYPH_ROWS).next_multiple_of(1024);
         let mut pixels = vec![0u8; (width * height * 4) as usize];
         let mut sprites = HashMap::new();
         let mut translucent = HashSet::new();
@@ -2893,6 +2980,28 @@ impl HudRenderer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn oversized_pack_sprites_are_scaled_without_dropping_their_identity() {
+        let mut image = (
+            "server:entity/dragon/skin".to_owned(),
+            128,
+            64,
+            (0..128 * 64).flat_map(|i| [i as u8, 2, 3, 255]).collect(),
+        );
+        assert!(shrink_packed_image(&mut image, 64));
+        assert_eq!((&image.0, image.1, image.2), (&"server:entity/dragon/skin".to_owned(), 102, 64));
+        assert_eq!(image.3.len(), 102 * 64 * 4);
+        assert_eq!(&image.3[..4], &[0, 2, 3, 255]);
+        assert!(!shrink_packed_image(&mut image, 64));
+    }
+
+    #[test]
+    fn runtime_atlas_slots_are_not_downscaled() {
+        let mut image = ("horizon/map0".to_owned(), 128, 128, vec![7; 128 * 128 * 4]);
+        assert!(!shrink_packed_image(&mut image, 64));
+        assert_eq!((image.1, image.2), (128, 128));
+    }
 
     /// The mod image slot is paid only by a game with a native mod loaded.
     #[test]
