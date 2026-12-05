@@ -49,34 +49,39 @@ jobs:
           PY
 
 
-      - name: Require a newer client version before spending time on the build
+      - name: Require a newer immutable client version before spending time on the build
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           CLIENT_VERSION: ${{ inputs.version }}
         run: |
           set -euo pipefail
-          current_release="$(mktemp)"
-          trap 'rm -f "$current_release"' EXIT
-          gh api repos/ale5is/plataforma/releases/tags/client > "$current_release"
-          python - "$current_release" "$CLIENT_VERSION" <<'PY'
+          releases="$(mktemp)"
+          trap 'rm -f "$releases"' EXIT
+          gh api 'repos/ale5is/plataforma/releases?per_page=100' > "$releases"
+          python - "$releases" "$CLIENT_VERSION" <<'PY'
           import json, re, sys
           with open(sys.argv[1], encoding="utf-8") as f:
-              release = json.load(f)
-          if release.get("tag_name") != "client" or release.get("draft") or release.get("prerelease"):
-              raise SystemExit("The current client channel must be the published stable release at the exact client tag.")
-          def version(title):
-              match = re.fullmatch(r"PavoHorizon client@((0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))", title or "")
+              releases = json.load(f)
+          pattern = re.compile(r"PavoHorizon client@((0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))")
+          versions = []
+          for release in releases:
+              if release.get("draft") or release.get("prerelease"):
+                  continue
+              match = pattern.fullmatch(release.get("name") or "")
               if not match:
-                  raise SystemExit(f"Existing client release title is invalid: {title!r}")
-              parts = tuple(map(int, match.group(1).split(".")))
-              if parts[0] >= 1000 or any(part > 2**64 - 1 for part in parts):
-                  raise SystemExit("Client version components are outside the launcher's supported SemVer range.")
-              return parts
-          current = version(release.get("name"))
-          requested = version("PavoHorizon client@" + sys.argv[2])
-          if requested <= current:
-              raise SystemExit(f"New client version {sys.argv[2]} must be greater than current {release['name']}")
+                  continue
+              version = match.group(1)
+              if release.get("tag_name") not in ("client", "client@" + version):
+                  continue
+              parts = tuple(map(int, version.split(".")))
+              if parts[0] < 1000 and all(part <= 2**64 - 1 for part in parts):
+                  versions.append(parts)
+          requested = tuple(map(int, sys.argv[2].split(".")))
+          if not versions or requested <= max(versions):
+              raise SystemExit(f"New client version {sys.argv[2]} must be greater than every published stable client release.")
+          if any(release.get("tag_name") == "client@" + sys.argv[2] for release in releases):
+              raise SystemExit(f"Immutable client tag client@{sys.argv[2]} already exists.")
           PY
 
       - name: Install stable Rust
@@ -123,18 +128,29 @@ jobs:
         run: |
           & ".github/scripts/package-pavohorizon-windows.ps1" -Version $env:CLIENT_VERSION -Commit $env:GITHUB_SHA -BaseArchive $env:PAVOHORIZON_BASE_ARCHIVE
 
+      - name: Generate and verify manual-recovery SHA256SUMS
+        shell: bash
+        run: |
+          set -euo pipefail
+          (cd dist && sha256sum PavoHorizon-client-windows-x64.zip > SHA256SUMS && sha256sum --check --strict SHA256SUMS)
+
       - name: Upload unsigned client package artifact
         uses: actions/upload-artifact@v4
         with:
           name: PavoHorizon-client-windows-x64
-          path: dist/PavoHorizon-client-windows-x64.zip
+          path: |
+            dist/PavoHorizon-client-windows-x64.zip
+            dist/SHA256SUMS
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 90
 
   publish:
     needs: build
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    concurrency:
+      group: pavohorizon-client-release
+      cancel-in-progress: false
     permissions:
       contents: write
     steps:
@@ -176,63 +192,64 @@ jobs:
             echo "::error::Minecraft JAR files must not be bundled."
             exit 1
           fi
-          sha256sum "$archive"
+          (cd dist && sha256sum PavoHorizon-client-windows-x64.zip > SHA256SUMS && sha256sum --check --strict SHA256SUMS)
 
-      - name: Require a strictly newer client version
+      - name: Require a strictly newer immutable client release
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           CLIENT_VERSION: ${{ inputs.version }}
         run: |
           set -euo pipefail
-          current_release="$(mktemp)"
-          trap 'rm -f "$current_release"' EXIT
-          gh api repos/ale5is/plataforma/releases/tags/client > "$current_release"
-          python3 - "$current_release" "$CLIENT_VERSION" <<'PY'
+          existing_tag="$(git ls-remote --tags origin "refs/tags/client@$CLIENT_VERSION" "refs/tags/client@$CLIENT_VERSION^{}" | awk 'END {print $1}' || true)"
+          if [[ -n "$existing_tag" && "$existing_tag" != "$GITHUB_SHA" ]]; then
+            echo "::error::Immutable client tag client@$CLIENT_VERSION already points to a different commit."
+            exit 1
+          fi
+          releases="$(mktemp)"
+          trap 'rm -f "$releases"' EXIT
+          gh api 'repos/ale5is/plataforma/releases?per_page=100' > "$releases"
+          python3 - "$releases" "$CLIENT_VERSION" <<'PY'
           import json, re, sys
           with open(sys.argv[1], encoding="utf-8") as f:
-              release = json.load(f)
-          if release.get("tag_name") != "client" or release.get("draft") or release.get("prerelease"):
-              raise SystemExit("The current client channel must be the published stable release at the exact client tag.")
-          def version(title):
-              match = re.fullmatch(r"PavoHorizon client@((0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))", title or "")
+              releases = json.load(f)
+          pattern = re.compile(r"PavoHorizon client@((0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))")
+          versions = []
+          for release in releases:
+              if release.get("draft") or release.get("prerelease"):
+                  continue
+              match = pattern.fullmatch(release.get("name") or "")
               if not match:
-                  raise SystemExit(f"Existing client release title is invalid: {title!r}")
-              parts = tuple(map(int, match.group(1).split(".")))
-              if parts[0] >= 1000:
-                  raise SystemExit("Client major version must be below 1000.")
-              if any(part > 2**64 - 1 for part in parts):
-                  raise SystemExit("Each client version component must fit the launcher's SemVer parser.")
-              return parts
-          current = version(release.get("name"))
-          requested = version("PavoHorizon client@" + sys.argv[2])
-          if requested <= current:
-              raise SystemExit(f"New client version {sys.argv[2]} must be greater than current {release['name']}")
+                  continue
+              version = match.group(1)
+              if release.get("tag_name") not in ("client", "client@" + version):
+                  continue
+              parts = tuple(map(int, version.split(".")))
+              if parts[0] < 1000 and all(part <= 2**64 - 1 for part in parts):
+                  versions.append(parts)
+          requested = tuple(map(int, sys.argv[2].split(".")))
+          if not versions or requested <= max(versions):
+              raise SystemExit(f"New client version {sys.argv[2]} must be greater than every published stable client release.")
+          if any(release.get("tag_name") == "client@" + sys.argv[2] for release in releases):
+              raise SystemExit(f"Immutable client tag client@{sys.argv[2]} already exists.")
           PY
 
-      - name: Move the mutable client tag to this build
-        shell: bash
-        run: |
-          set -euo pipefail
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git tag -f client "$GITHUB_SHA"
-          git push origin refs/tags/client --force
-
-      - name: Publish or replace the single client-channel release
+      - name: Publish a new immutable versioned client release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: client
+          tag_name: client@${{ inputs.version }}
           target_commitish: ${{ github.sha }}
           name: PavoHorizon client@${{ inputs.version }}
           body: |
-            Official PavoHorizon Windows x64 client channel.
+            Official PavoHorizon Windows x64 client release.
 
-            This mutable channel contains the latest complete client package.
+            This version has its own immutable tag; earlier client releases remain available for rollback.
             The ZIP is unsigned. GitHub's asset SHA-256 digest is used only to detect accidental corruption.
             Minecraft JAR files are not bundled; required game files are prepared from the player's own Minecraft installation.
-          files: dist/PavoHorizon-client-windows-x64.zip
-          overwrite_files: true
+          files: |
+            dist/PavoHorizon-client-windows-x64.zip
+            dist/SHA256SUMS
+          overwrite_files: false
           fail_on_unmatched_files: true
           draft: false
           prerelease: false

@@ -118,6 +118,10 @@ jobs:
       - name: Test texture atlas source handling
         run: "cargo test --locked -p horizon-client-render atlas_sources::"
 
+      - name: Test adaptive shared-atlas memory budget and sprite preservation
+        run: cargo test --locked -p horizon-client-render --lib hud::tests
+
+
       - name: Build Windows game executable
         env:
           RUSTFLAGS: -C target-feature=+crt-static

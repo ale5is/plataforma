@@ -28,10 +28,11 @@ const REMOTE_ASSET: &str = "PavoHorizon-client-windows-x64.zip";
 const MAX_PACKAGE_BYTES: u64 = 4 << 30;
 const MAX_PACKAGE_ENTRIES: usize = 100_000;
 
-/// The single mutable PavoHorizon client channel published at the `client` release tag.
+/// An immutable, versioned PavoHorizon client release. The legacy `client` tag is
+/// still read for compatibility, but new packages use `client@MAJOR.MINOR.PATCH`.
 #[derive(Clone, Debug)]
 pub struct RemoteRelease {
-    /// Version encoded in the release name (for example `client@1.0.0`).
+    /// Version encoded in the release name (for example `client@1.0.3`).
     pub tag: String,
     pub name: String,
     pub date: String,
@@ -42,24 +43,54 @@ pub struct RemoteRelease {
     pub sha256: String,
 }
 
-/// Reads only the release whose Git tag is exactly `client`.
-/// Publishing a newer package replaces the asset in this one mutable channel.
+/// Reads the published stable client releases and returns them newest first.
+/// Versioned tags are immutable; the original `client` release remains a fallback.
 pub fn remote_releases() -> Result<Vec<RemoteRelease>, String> {
     if !cfg!(all(target_os = "windows", target_arch = "x86_64")) {
         return Err("The published PavoHorizon client is currently for Windows x64.".into());
     }
     let response = backend::get(&format!(
-        "https://api.github.com/repos/{REMOTE_REPO}/releases/tags/client"
+        "https://api.github.com/repos/{REMOTE_REPO}/releases?per_page=100"
     ))?;
     let body = response.into_string().map_err(|e| e.to_string())?;
-    let release: serde_json::Value =
+    let releases: serde_json::Value =
         serde_json::from_str(&body).map_err(|e| format!("GitHub release data: {e}"))?;
-    Ok(vec![parse_remote_release(&release)?])
+    parse_remote_releases(&releases)
 }
 
-/// Validates the exact stable channel release and the only asset the launcher may install.
+/// Keeps valid stable client releases, including the original mutable tag for old installs.
+fn parse_remote_releases(releases: &serde_json::Value) -> Result<Vec<RemoteRelease>, String> {
+    let list = releases
+        .as_array()
+        .ok_or_else(|| "GitHub returned an invalid PavoHorizon client release list.".to_string())?;
+    let mut parsed: Vec<_> = list
+        .iter()
+        .filter(|release| {
+            release["tag_name"]
+                .as_str()
+                .is_some_and(|tag| tag == "client" || tag.starts_with("client@"))
+        })
+        .filter_map(|release| parse_remote_release(release).ok())
+        .collect();
+    parsed.sort_by(|a, b| {
+        let version = |release: &RemoteRelease| {
+            semver::Version::parse(release.tag.strip_prefix("client@").unwrap_or_default())
+                .expect("parse_remote_release validated the client version")
+        };
+        version(b).cmp(&version(a))
+    });
+    if parsed.is_empty() {
+        return Err("No published stable PavoHorizon client release is available.".into());
+    }
+    Ok(parsed)
+}
+
+/// Validates a stable versioned release (or the original `client` tag) and its only installable asset.
 fn parse_remote_release(release: &serde_json::Value) -> Result<RemoteRelease, String> {
-    if release["tag_name"].as_str() != Some("client")
+    let release_tag = release["tag_name"]
+        .as_str()
+        .ok_or_else(|| "The PavoHorizon client release has no Git tag.".to_string())?;
+    if (release_tag != "client" && !release_tag.starts_with("client@"))
         || release["draft"].as_bool() != Some(false)
         || release["prerelease"].as_bool() != Some(false)
     {
@@ -80,6 +111,9 @@ fn parse_remote_release(release: &serde_json::Value) -> Result<RemoteRelease, St
                 .to_string()
         })?;
     let tag = format!("client@{version}");
+    if release_tag != "client" && release_tag != tag {
+        return Err("The client release tag does not match its stable version.".into());
+    }
     let assets = release["assets"]
         .as_array()
         .ok_or_else(|| "The client release has no valid asset list.".to_string())?;
@@ -95,7 +129,7 @@ fn parse_remote_release(release: &serde_json::Value) -> Result<RemoteRelease, St
         ));
     }
     let expected_url =
-        format!("https://github.com/{REMOTE_REPO}/releases/download/client/{REMOTE_ASSET}");
+        format!("https://github.com/{REMOTE_REPO}/releases/download/{release_tag}/{REMOTE_ASSET}");
     let url = asset["browser_download_url"]
         .as_str()
         .filter(|url| *url == expected_url.as_str())
@@ -1237,6 +1271,35 @@ mod tests {
             release.sha256,
             "41e3600bb2c4c5695693a0666ad238a2b48325a401a164c5dd3e97e496dd23f6"
         );
+    }
+
+    #[test]
+    fn immutable_client_tags_are_sorted_by_semver_and_keep_the_legacy_release() {
+        let mut newest = client_release_fixture();
+        newest["tag_name"] = serde_json::json!("client@1.0.3");
+        newest["name"] = serde_json::json!("PavoHorizon client@1.0.3");
+        newest["assets"][0]["browser_download_url"] = serde_json::json!(
+            "https://github.com/ale5is/plataforma/releases/download/client@1.0.3/PavoHorizon-client-windows-x64.zip"
+        );
+        let mut prerelease = newest.clone();
+        prerelease["tag_name"] = serde_json::json!("client@1.0.4-rc.1");
+        prerelease["name"] = serde_json::json!("PavoHorizon client@1.0.4-rc.1");
+        prerelease["prerelease"] = serde_json::json!(true);
+        let releases = parse_remote_releases(&serde_json::json!([
+            client_release_fixture(),
+            prerelease,
+            newest
+        ]))
+        .unwrap();
+        assert_eq!(
+            releases
+                .iter()
+                .map(|release| release.tag.as_str())
+                .collect::<Vec<_>>(),
+            ["client@1.0.3", "client@1.0.0"]
+        );
+        assert!(releases[0].url.contains("/download/client@1.0.3/"));
+        assert!(releases[1].url.contains("/download/client/"));
     }
 
     #[test]
