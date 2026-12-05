@@ -1420,6 +1420,18 @@ impl HudAtlas {
         // gutters and all resource names remain available.
         let mut layout =
             Self::layout_leaving_out(&mut images, &mut animated, &cit_names, MAX_ATLAS_SIZE);
+        // Decide the translucent render layer from original pixels, before a
+        // memory fallback can skip a sparse partial-alpha texel while sampling.
+        let mut translucent: HashSet<String> = images
+            .iter()
+            .filter(|(_, _, _, data)| {
+                data.as_chunks::<4>()
+                    .0
+                    .iter()
+                    .any(|pixel| pixel[3] != 0 && pixel[3] != 255)
+            })
+            .map(|(name, _, _, _)| name.clone())
+            .collect();
         let exceeds_budget = |layout: &Result<(u32, Vec<(u32, u32)>, u32)>| match layout {
             Ok((width, _, glyph_region)) => {
                 let height = (*glyph_region + GLYPH_ROWS).next_multiple_of(1024);
@@ -1463,20 +1475,13 @@ impl HudAtlas {
                 MAX_HUD_ATLAS_BYTES / (1024 * 1024)
             );
         }
+        let present_names: HashSet<_> = images.iter().map(|image| image.0.as_str()).collect();
+        translucent.retain(|name| present_names.contains(name.as_str()));
         // A multiple of 1024 rather than a power of two: the default resources
         // need 4096x5120 (8192 rows before), Faithful 32x 4096x12288 (16384).
         let mut pixels = vec![0u8; (width * height * 4) as usize];
         let mut sprites = HashMap::new();
-        let mut translucent = HashSet::new();
         for ((name, w, h, data), (px, py)) in images.iter().zip(placements) {
-            if data
-                .as_chunks::<4>()
-                .0
-                .iter()
-                .any(|p| p[3] != 0 && p[3] != 255)
-            {
-                translucent.insert(name.clone());
-            }
             for row in 0..*h {
                 let src = &data[(row * w * 4) as usize..((row + 1) * w * 4) as usize];
                 let dst = (((py + row) * width + px) * 4) as usize;
