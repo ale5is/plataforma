@@ -364,27 +364,50 @@ const MAX_HUD_ATLAS_BYTES: u64 = 128 * 1024 * 1024;
 /// The atlas is re-laid out afterwards, so every sprite keeps its own gutter
 /// and UVs are rebuilt from the resized dimensions. Runtime-owned slots stay
 /// at their requested size.
-fn shrink_packed_image(image: &mut PackedImage, min_side: u32) -> bool {
+fn shrink_packed_image(image: &mut PackedImage, min_side: u32, bordered: bool) -> bool {
     let (name, width, height, pixels) = image;
-    if name.starts_with("horizon/") || (*width).max(*height) <= min_side {
+    if name.starts_with("horizon/") {
         return false;
     }
     let (old_width, old_height) = (*width, *height);
-    let new_width = ((old_width as f32 * 0.8).floor() as u32)
-        .max(min_side.min(old_width))
+    let border = u32::from(bordered);
+    let content_width = old_width.saturating_sub(2 * border).max(1);
+    let content_height = old_height.saturating_sub(2 * border).max(1);
+    if content_width.max(content_height) <= min_side.saturating_sub(2 * border) {
+        return false;
+    }
+    let new_content_width = ((content_width as f32 * 0.8).floor() as u32)
+        .max(min_side.saturating_sub(2 * border).min(content_width))
         .max(1);
-    let new_height = ((old_height as f32 * 0.8).floor() as u32)
-        .max(min_side.min(old_height))
+    let new_content_height = ((content_height as f32 * 0.8).floor() as u32)
+        .max(min_side.saturating_sub(2 * border).min(content_height))
         .max(1);
+    let new_width = new_content_width + 2 * border;
+    let new_height = new_content_height + 2 * border;
     if (new_width, new_height) == (old_width, old_height) {
         return false;
     }
     let mut resized = vec![0; (new_width as usize) * (new_height as usize) * 4];
     for y in 0..new_height {
-        let source_y = (u64::from(y) * u64::from(old_height) / u64::from(new_height)) as u32;
+        let source_y = if border != 0 && y == 0 {
+            0
+        } else if border != 0 && y == new_height - 1 {
+            old_height - 1
+        } else {
+            border
+                + (u64::from(y - border) * u64::from(content_height)
+                    / u64::from(new_content_height)) as u32
+        };
         for x in 0..new_width {
-            let source_x =
-                (u64::from(x) * u64::from(old_width) / u64::from(new_width)) as u32;
+            let source_x = if border != 0 && x == 0 {
+                0
+            } else if border != 0 && x == new_width - 1 {
+                old_width - 1
+            } else {
+                border
+                    + (u64::from(x - border) * u64::from(content_width)
+                        / u64::from(new_content_width)) as u32
+            };
             let source = ((source_y * old_width + source_x) * 4) as usize;
             let target = ((y * new_width + x) * 4) as usize;
             resized[target..target + 4].copy_from_slice(&pixels[source..source + 4]);
@@ -1410,13 +1433,15 @@ impl HudAtlas {
                 let reduced: HashSet<String> = images
                     .iter_mut()
                     .filter_map(|image| {
-                        shrink_packed_image(image, min_side).then(|| image.0.clone())
+                        let has_border = bordered.contains(&image.0);
+                        shrink_packed_image(image, min_side, has_border).then(|| image.0.clone())
                     })
                     .collect();
                 if reduced.is_empty() {
                     break;
                 }
                 reduced_names.extend(reduced);
+                images.sort_by(|a, b| b.2.cmp(&a.2).then(b.1.cmp(&a.1)));
                 layout =
                     Self::layout_leaving_out(&mut images, &mut animated, &cit_names, MAX_ATLAS_SIZE);
             }
@@ -2989,7 +3014,7 @@ mod tests {
             64,
             (0..128 * 64).flat_map(|i| [i as u8, 2, 3, 255]).collect(),
         );
-        assert!(shrink_packed_image(&mut image, 64));
+        assert!(shrink_packed_image(&mut image, 64, false));
         assert_eq!((&image.0, image.1, image.2), (&"server:entity/dragon/skin".to_owned(), 102, 64));
         assert_eq!(image.3.len(), 102 * 64 * 4);
         assert_eq!(&image.3[..4], &[0, 2, 3, 255]);
