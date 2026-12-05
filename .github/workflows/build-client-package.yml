@@ -193,6 +193,9 @@ jobs:
     needs: build
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.build.result == 'success'
     runs-on: ubuntu-latest
+    concurrency:
+      group: pavohorizon-client-release
+      cancel-in-progress: false
     permissions:
       contents: write
     steps:
@@ -243,6 +246,10 @@ jobs:
           CLIENT_VERSION: ${{ needs.build.outputs.client_version }}
         run: |
           set -euo pipefail
+          if git ls-remote --exit-code --tags origin "refs/tags/client@$CLIENT_VERSION" >/dev/null 2>&1; then
+            echo "::error::Immutable client tag client@$CLIENT_VERSION already exists."
+            exit 1
+          fi
           releases="$(mktemp)"
           trap 'rm -f "$releases"' EXIT
           gh api 'repos/ale5is/plataforma/releases?per_page=100' > "$releases"
