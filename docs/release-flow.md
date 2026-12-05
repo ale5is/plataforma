@@ -4,8 +4,8 @@ How a change gets from a pull request to players: the checks a pull request pass
 automatic releases that follow. The upstream Horizon release policy below is documented for context only.
 
 **PavoHorizon does not ship, mirror, install or update to Nightly.** Its official game distribution is the
-complete, unsigned Windows x64 package attached to the single mutable GitHub Release tag `client`; the
-release title carries its SemVer as `PavoHorizon client@X.Y.Z`. Nightly can enter this launcher only
+complete, unsigned Windows x64 package attached to immutable GitHub Release tags `client@X.Y.Z`; the
+original mutable `client` release remains available for older launchers. Nightly can enter this launcher only
 through an external/manual import and remains in Imported. See [PavoHorizon client releases](#pavohorizon-client-releases).
 
 Since 2026-10-28 upstream Horizon ships only the **Nightly** (Ludovic's decision; the Team proposed it): the batch train builds
@@ -443,7 +443,7 @@ launcher and the website read: both then look the newest launcher tags up one by
 ## PavoHorizon client releases
 
 Run `.github/workflows/publish-client.yml` manually from the protected `main` branch and supply a stable
-`MAJOR.MINOR.PATCH` version greater than the version currently in the `client` release. The workflow
+`MAJOR.MINOR.PATCH` version greater than every published PavoHorizon client release. The workflow
 builds `horizon-client.exe` and `horizon-prepare.exe` from this repository for Windows x64, downloads
 and verifies the pinned upstream reference distribution, and packages the PavoHorizon binaries with
 `research-lock.json`, the complete `crates/horizon-prepare` sources, the parity source files used to
@@ -452,15 +452,17 @@ package deliberately excludes Minecraft JARs and proprietary Minecraft assets; t
 from the player's own Minecraft installation or downloaded from Mojang by the launcher.
 
 The package is inspected after extraction, both executables are checked as x64 PE files, and its
-metadata is checked against the requested version and build commit. The publish job moves the mutable
-Git tag `client` to the built commit and creates or updates the release at that exact tag with title
-`PavoHorizon client@X.Y.Z` and asset `PavoHorizon-client-windows-x64.zip`. Only the publish job has
-`contents: write`. No client signing key, `SHA256SUMS` signature or client Ed25519 signature is
-required.
+metadata is checked against the requested version and build commit. The publish job creates a new
+immutable Git tag `client@X.Y.Z` and a release with that exact tag, title `PavoHorizon client@X.Y.Z`,
+and asset `PavoHorizon-client-windows-x64.zip`; it never moves or replaces the original `client` tag
+or any earlier versioned release. The automatic `build-client-package.yml` workflow follows the same
+versioning rule after a successful client build on `main`. Only the publish job has `contents: write`.
+No client signing key, `SHA256SUMS` signature or client Ed25519 signature is required.
 
-The launcher requests only `/releases/tags/client`, rejects drafts and prereleases, requires the exact
-asset name and release-title format, and checks the GitHub asset SHA-256 digest after download and
-again at the installation boundary before extracting the ZIP. This digest detects accidental
+The launcher requests the published release list, selects the newest stable `client@X.Y.Z` tag, and
+retains the original `/releases/tags/client` release as a compatibility fallback. It rejects drafts
+and prereleases, requires the exact asset name and release-title/tag format, and checks the GitHub
+asset SHA-256 digest after download and again at the installation boundary before extracting the ZIP. This digest detects accidental
 corruption; because GitHub supplies it alongside the asset, it is not cryptographic authentication
 against a compromised repository or release. Each version is installed into its own complete
 PavoHorizon folder, so previous versions remain available for rollback. No Horizon Nightly archive or
