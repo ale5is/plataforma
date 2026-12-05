@@ -3022,6 +3022,37 @@ mod tests {
     }
 
     #[test]
+    fn blur_gutters_survive_atlas_downscaling() {
+        let (width, height) = (130_u32, 66_u32);
+        let mut pixels = vec![0; (width * height * 4) as usize];
+        for y in 0..height {
+            for x in 0..width {
+                let value = if y == 0 {
+                    1
+                } else if y == height - 1 {
+                    2
+                } else if x == 0 {
+                    3
+                } else if x == width - 1 {
+                    4
+                } else {
+                    5
+                };
+                let at = ((y * width + x) * 4) as usize;
+                pixels[at..at + 4].copy_from_slice(&[value, 0, 0, 255]);
+            }
+        }
+        let mut image = ("server:gui/blurred".to_owned(), width, height, pixels);
+        assert!(shrink_packed_image(&mut image, 64, true));
+        assert_eq!((image.1, image.2), (104, 64));
+        assert_eq!(&image.3[..4], &[1, 0, 0, 255]);
+        let left = ((32 * image.1) * 4) as usize;
+        let right = ((32 * image.1 + image.1 - 1) * 4) as usize;
+        assert_eq!(&image.3[left..left + 4], &[3, 0, 0, 255]);
+        assert_eq!(&image.3[right..right + 4], &[4, 0, 0, 255]);
+    }
+
+    #[test]
     fn runtime_atlas_slots_are_not_downscaled() {
         let mut image = ("horizon/map0".to_owned(), 128, 128, vec![7; 128 * 128 * 4]);
         assert!(!shrink_packed_image(&mut image, 64));
