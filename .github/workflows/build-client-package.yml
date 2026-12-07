@@ -4,7 +4,7 @@ on:
   pull_request:
     branches:
       - main
-    types: [opened, synchronize, reopened, ready_for_review]
+    types: [opened, synchronize, reopened, ready_for_review, closed]
     paths:
       - ".github/workflows/build-client-package.yml"
       - ".github/scripts/package-pavohorizon-windows.ps1"
@@ -71,6 +71,8 @@ jobs:
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
+          EVENT_ACTION: ${{ github.event.action }}
+          PULL_REQUEST_MERGED: ${{ github.event.pull_request.merged }}
         run: |
           $headers = @{
             "User-Agent" = "PavoHorizon-CI"
@@ -102,13 +104,13 @@ jobs:
           if not versions:
               raise SystemExit("No valid published PavoHorizon client release was found.")
           major, minor, patch = max(versions)
-          if sys.argv[2] == "push" and sys.argv[3] == "refs/heads/main":
+          if ((sys.argv[2] == "push" and sys.argv[3] == "refs/heads/main") or\n    (sys.argv[2] == "pull_request" and sys.argv[4] == "closed" and sys.argv[5] == "true")):
               if patch == 2**64 - 1:
                   raise SystemExit("Cannot safely increment the current client patch version.")
               patch += 1
           print(f"{major}.{minor}.{patch}")
           '@
-          $version = python -c $script $releaseFile $env:GITHUB_EVENT_NAME $env:GITHUB_REF
+          $version = python -c $script $releaseFile $env:GITHUB_EVENT_NAME $env:GITHUB_REF $env:EVENT_ACTION $env:PULL_REQUEST_MERGED
           if ($LASTEXITCODE -ne 0 -or !$version) { throw "Could not determine the next stable PavoHorizon client version" }
           "CLIENT_VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
@@ -191,7 +193,7 @@ jobs:
 
   publish:
     needs: build
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.build.result == 'success'
+    if: >-\n      needs.build.result == 'success' &&\n      ((github.event_name == 'push' && github.ref == 'refs/heads/main') ||\n       (github.event_name == 'pull_request' && github.event.action == 'closed' &&\n        github.event.pull_request.merged == true && github.event.pull_request.base.ref == 'main'))
     runs-on: ubuntu-latest
     concurrency:
       group: pavohorizon-client-release
