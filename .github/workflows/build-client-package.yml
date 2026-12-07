@@ -52,6 +52,7 @@ concurrency:
 
 jobs:
   build:
+    if: github.event_name != 'pull_request' || github.event.action == 'closed'
     outputs:
       client_version: ${{ steps.client_version.outputs.version }}
     runs-on: windows-latest
