@@ -82,7 +82,6 @@ jobs:
   build:
     needs: preflight
     if: needs.preflight.outputs.should_build == 'true' && (github.event_name != 'pull_request' || github.event.action == 'closed')
-    if: github.event_name != 'pull_request' || github.event.action == 'closed'
     outputs:
       client_version: ${{ steps.client_version.outputs.version }}
     runs-on: windows-latest
