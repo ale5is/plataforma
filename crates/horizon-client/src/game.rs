@@ -8718,6 +8718,7 @@ impl Game<'_> {
     }
     fn hud_layers(&mut self, size: [u32; 2]) -> HudBatch {
         let mut batch = HudBatch::new(size);
+        let guide_from = batch.vertices.len();
         batch.glint_colour = self.settings.extras.pvp.tweaks.glint_texel();
         // GlobalSettingsUniform's GameTime, for a resource pack's text shader.
         batch.game_time = ((self.world.game_time.rem_euclid(24000)) as f32
@@ -9043,42 +9044,6 @@ impl Game<'_> {
             let tw = HudBatch::text_width(atlas, text);
             batch.text(atlas, text, (w - tw) / 2.0, h - 59.0, u32::MAX, true);
         }
-        // Bedrock-like controller hints: a short, unobtrusive stack in the upper-left corner.
-        // Keep the prompts tied to the active pad's resolved glyph family and actual bindings.
-        // Keyboard/mouse input yields control in poll_pads, so the hints disappear on handoff.
-        if show_hud
-            && self.screen == Screen::Playing
-            && self.title.is_none()
-            && !self.pause
-            && self.settings.controller.enabled
-            && self.settings.controller.hud
-            && self.pad.in_use
-        {
-            const PROMPTS: [&str; 4] = ["key.jump", "key.sneak", "key.sprint", "key.inventory"];
-            let style = self.settings.controller.glyphs.resolve(self.pad.style);
-            let mut y = 6.0;
-            for action in PROMPTS {
-                let Some(button) = self.settings.controller.binding(action) else {
-                    continue;
-                };
-                let button = horizon_client_render::pad_glyph::display_button(
-                    button,
-                    style,
-                    self.settings.controller.nintendo_letters,
-                );
-                let label = horizon_client_render::text::Text::translate(action, &[]);
-                horizon_client_render::pad_glyph::draw(
-                    &mut batch,
-                    atlas,
-                    button,
-                    style,
-                    8.0,
-                    y + 2.0,
-                );
-                batch.text_styled(atlas, &label, 30.0, y + 2.0, u32::MAX, true);
-                y += 20.0;
-            }
-        }
         // The chat screen draws the focused chat itself; F1 hides the rest.
         if show_hud && self.screen != Screen::Chat {
             self.gui_layer("minecraft:chat", &mut batch, |g, batch| g.draw_chat(batch));
@@ -9132,11 +9097,15 @@ impl Game<'_> {
             Screen::BlockEditor => self.draw_block_editor(&mut batch),
             Screen::DebugOptions => self.draw_debug_options(&mut batch),
             Screen::Inventory => {
+                let from = batch.vertices.len();
                 self.draw_inventory(&mut batch);
                 self.draw_mod_browser(&mut batch);
+                self.draw_pad_menu_guide(&mut batch, from);
             }
             Screen::Creative => {
+                let from = batch.vertices.len();
                 self.draw_creative(&mut batch);
+                self.draw_pad_menu_guide(&mut batch, from);
             }
             Screen::Chat => self.draw_chat_screen(&mut batch),
             Screen::Playing | Screen::Options | Screen::Win => {}
@@ -9156,6 +9125,9 @@ impl Game<'_> {
             self.remote_hud(&mut batch);
             self.draw_sign_editor(&mut batch);
             self.draw_book(&mut batch);
+        }
+        if show_hud {
+            self.draw_pad_guide(&mut batch, guide_from);
         }
         batch
     }
