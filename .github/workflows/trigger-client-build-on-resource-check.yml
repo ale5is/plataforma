@@ -3,7 +3,7 @@ name: One-time client build dispatch bridge
 on:
   workflow_run:
     workflows:
-      - Check PavoHorizon resource-pack texture safety
+      - Build and publish PavoHorizon Windows x64 client
     types: [completed]
     branches: [main]
 
@@ -13,7 +13,7 @@ permissions:
 
 jobs:
   dispatch-client:
-    if: github.event.workflow_run.id == 47583535689 && github.event.workflow_run.conclusion == 'success'
+    if: github.event.workflow_run.id == 47583535621 && github.event.workflow_run.run_attempt > 1 && github.event.workflow_run.conclusion == 'failure'
     runs-on: ubuntu-latest
     steps:
       - name: Dispatch the current main client package build
