@@ -22,6 +22,8 @@ on:
       - "tools/ci/reference-client-release-key.txt"
       - "tools/prepare_native_client.py"
   workflow_dispatch:
+  schedule:
+    - cron: '*/5 * * * *'
   push:
     branches:
       - main
@@ -48,10 +50,38 @@ permissions:
 
 concurrency:
   group: pavohorizon-client-package-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    outputs:
+      should_build: ${{ steps.check.outputs.should_build }}
+    steps:
+      - name: Skip scheduled builds for an already-published commit
+        id: check
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT_NAME" != "schedule" ]]; then
+            echo "should_build=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          tags="$(git ls-remote --tags https://github.com/ale5is/plataforma.git 'refs/tags/client@*' 'refs/tags/client@*^{}')"
+          if printf '%s\\n' "$tags" | awk -v sha="$HEAD_SHA" '$1 == sha { found=1 } END { exit !found }'; then
+            echo "Client commit $HEAD_SHA is already published; skipping scheduled build."
+            echo "should_build=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "Unpublished client commit $HEAD_SHA found; building."
+            echo "should_build=true" >> "$GITHUB_OUTPUT"
+          fi
+
   build:
+    needs: preflight
+    if: needs.preflight.outputs.should_build == 'true' && (github.event_name != 'pull_request' || github.event.action == 'closed')
     if: github.event_name != 'pull_request' || github.event.action == 'closed'
     outputs:
       client_version: ${{ steps.client_version.outputs.version }}
@@ -106,6 +136,7 @@ jobs:
               raise SystemExit("No valid published PavoHorizon client release was found.")
           major, minor, patch = max(versions)
           if ((sys.argv[2] == "push" and sys.argv[3] == "refs/heads/main") or
+              (sys.argv[2] == "schedule") or
               (sys.argv[2] == "pull_request" and sys.argv[4] == "closed" and sys.argv[5] == "true")):
               if patch == 2**64 - 1:
                   raise SystemExit("Cannot safely increment the current client patch version.")
@@ -199,7 +230,8 @@ jobs:
       needs.build.result == 'success' &&
       ((github.event_name == 'push' && github.ref == 'refs/heads/main') ||
        (github.event_name == 'pull_request' && github.event.action == 'closed' &&
-        github.event.pull_request.merged == true && github.event.pull_request.base.ref == 'main'))
+        github.event.pull_request.merged == true && github.event.pull_request.base.ref == 'main') ||
+       (github.event_name == 'schedule' && github.ref == 'refs/heads/main'))
     runs-on: ubuntu-latest
     concurrency:
       group: pavohorizon-client-release
