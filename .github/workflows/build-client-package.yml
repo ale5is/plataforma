@@ -104,7 +104,8 @@ jobs:
           if not versions:
               raise SystemExit("No valid published PavoHorizon client release was found.")
           major, minor, patch = max(versions)
-          if ((sys.argv[2] == "push" and sys.argv[3] == "refs/heads/main") or\n    (sys.argv[2] == "pull_request" and sys.argv[4] == "closed" and sys.argv[5] == "true")):
+          if ((sys.argv[2] == "push" and sys.argv[3] == "refs/heads/main") or
+              (sys.argv[2] == "pull_request" and sys.argv[4] == "closed" and sys.argv[5] == "true")):
               if patch == 2**64 - 1:
                   raise SystemExit("Cannot safely increment the current client patch version.")
               patch += 1
@@ -193,7 +194,11 @@ jobs:
 
   publish:
     needs: build
-    if: >-\n      needs.build.result == 'success' &&\n      ((github.event_name == 'push' && github.ref == 'refs/heads/main') ||\n       (github.event_name == 'pull_request' && github.event.action == 'closed' &&\n        github.event.pull_request.merged == true && github.event.pull_request.base.ref == 'main'))
+    if: >-
+      needs.build.result == 'success' &&
+      ((github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+       (github.event_name == 'pull_request' && github.event.action == 'closed' &&
+        github.event.pull_request.merged == true && github.event.pull_request.base.ref == 'main'))
     runs-on: ubuntu-latest
     concurrency:
       group: pavohorizon-client-release
