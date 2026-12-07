@@ -71,7 +71,7 @@ jobs:
             exit 0
           fi
           tags="$(git ls-remote --tags https://github.com/ale5is/plataforma.git 'refs/tags/client@*' 'refs/tags/client@*^{}')"
-          if printf '%s\\n' "$tags" | awk -v sha="$HEAD_SHA" '$1 == sha { found=1 } END { exit !found }'; then
+          if printf '%s\n' "$tags" | awk -v sha="$HEAD_SHA" '$1 == sha { found=1 } END { exit !found }'; then
             echo "Client commit $HEAD_SHA is already published; skipping scheduled build."
             echo "should_build=false" >> "$GITHUB_OUTPUT"
           else
