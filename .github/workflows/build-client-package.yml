@@ -49,7 +49,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: pavohorizon-client-package-${{ github.ref }}
+  group: pavohorizon-client-package-v2-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
