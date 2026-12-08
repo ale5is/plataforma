@@ -1,0 +1,469 @@
+//! Native provider transports for Pavo Chat.
+//! The client connects directly from the mod; no PavoTTS process or local relay is used.
+
+use crate::{chat::ChatMessage, runtime, settings::{self, ProviderSettings, Settings}};
+use futures_util::{SinkExt, StreamExt};
+use serde_json::{json, Value};
+use std::{
+    sync::Once,
+    time::{Duration, Instant},
+};
+use tokio_tungstenite::{connect_async, tungstenite::Message};
+
+static START: Once = Once::new();
+
+pub fn start_once() {
+    START.call_once(|| {
+        let _ = std::thread::Builder::new()
+            .name("pavo-chat-providers".into())
+            .spawn(|| {
+                let runtime = tokio::runtime::Builder::new_multi_thread()
+                    .worker_threads(3)
+                    .enable_all()
+                    .thread_name("pavo-chat-net")
+                    .build();
+                match runtime {
+                    Ok(runtime) => runtime.block_on(async {
+                        tokio::join!(twitch_loop(), kick_loop(), youtube_loop());
+                    }),
+                    Err(error) => log::error!("Pavo Chat: could not start provider runtime: {error}"),
+                }
+            })
+            .map_err(|error| log::error!("Pavo Chat: could not spawn provider runtime: {error}"));
+    });
+}
+
+fn active(provider: &ProviderSettings, global: &Settings) -> bool {
+    global.chat.enabled && provider.enabled && !provider.channel.trim().is_empty()
+}
+
+fn unchanged(platform: &str, initial: &ProviderSettings) -> bool {
+    let current = settings::current();
+    let provider = match platform {
+        "twitch" => &current.twitch,
+        "kick" => &current.kick,
+        "youtube" => &current.youtube,
+        _ => return false,
+    };
+    current.chat.enabled && provider.enabled && provider.channel == initial.channel
+}
+
+fn emit(platform: &str, event_id: String, user_id: String, display_name: String, body: String) {
+    let message = ChatMessage {
+        platform: platform.to_owned(),
+        event_id,
+        user_id,
+        display_name,
+        body,
+        is_bot: false,
+        is_owner: false,
+    };
+    let _ = runtime::ingest(message, "", Instant::now());
+}
+
+async fn pause_or_changed(platform: &str, initial: &ProviderSettings, duration: Duration) -> bool {
+    tokio::select! {
+        _ = tokio::time::sleep(duration) => unchanged(platform, initial),
+    }
+}
+
+async fn twitch_loop() {
+    loop {
+        let config = settings::current();
+        let provider = config.twitch.clone();
+        if !active(&provider, &config) {
+            tokio::time::sleep(Duration::from_secs(3)).await;
+            continue;
+        }
+        let channel = provider.channel.trim().trim_start_matches('#').to_ascii_lowercase();
+        log::info!("Pavo Chat: connecting to Twitch chat for #{channel}");
+        match connect_async("wss://irc-ws.chat.twitch.tv:443").await {
+            Ok((socket, _)) => {
+                let (mut write, mut read) = socket.split();
+                let nick = format!("justinfan{}", 100_000_000u32 + (std::process::id() % 899_999_999));
+                let commands = [
+                    "PASS SCHMOOPIIE\r\n".to_owned(),
+                    format!("NICK {nick}\r\n"),
+                    "CAP REQ :twitch.tv/tags twitch.tv/commands\r\n".to_owned(),
+                    format!("JOIN #{channel}\r\n"),
+                ];
+                let mut failed = false;
+                for command in commands {
+                    if write.send(Message::Text(command.into())).await.is_err() {
+                        failed = true;
+                        break;
+                    }
+                }
+                if !failed {
+                    log::info!("Pavo Chat: Twitch IRC connected to #{channel}");
+                    loop {
+                        tokio::select! {
+                            incoming = read.next() => {
+                                let Some(Ok(frame)) = incoming else { break; };
+                                match frame {
+                                    Message::Text(text) => {
+                                        for line in text.lines() {
+                                            if line.starts_with("PING ") {
+                                                let pong = line.replacen("PING", "PONG", 1) + "\r\n";
+                                                let _ = write.send(Message::Text(pong.into())).await;
+                                                continue;
+                                            }
+                                            if let Some(parsed) = parse_twitch_privmsg(line) {
+                                                emit("twitch", parsed.0, parsed.1, parsed.2, parsed.3);
+                                            }
+                                        }
+                                    }
+                                    Message::Ping(payload) => { let _ = write.send(Message::Pong(payload)).await; }
+                                    Message::Close(_) => break,
+                                    _ => {}
+                                }
+                            }
+                            _ = tokio::time::sleep(Duration::from_secs(2)) => {
+                                if !unchanged("twitch", &provider) { break; }
+                            }
+                        }
+                    }
+                }
+            }
+            Err(error) => log::warn!("Pavo Chat: Twitch connection failed: {error}"),
+        }
+        let _ = pause_or_changed("twitch", &provider, Duration::from_secs(4)).await;
+    }
+}
+
+fn parse_twitch_privmsg(line: &str) -> Option<(String, String, String, String)> {
+    if !line.contains(" PRIVMSG ") { return None; }
+    let mut event_id = String::new();
+    let mut user_id = String::new();
+    let mut display_name = String::new();
+    let mut rest = line;
+    if let Some(after_at) = rest.strip_prefix('@') {
+        let (tags, tail) = after_at.split_once(' ')?;
+        rest = tail;
+        for tag in tags.split(';') {
+            if let Some(value) = tag.strip_prefix("id=") { event_id = value.to_owned(); }
+            if let Some(value) = tag.strip_prefix("user-id=") { user_id = value.to_owned(); }
+            if let Some(value) = tag.strip_prefix("display-name=") { display_name = value.replace("\\s", " "); }
+        }
+    }
+    let marker = rest.find(" PRIVMSG ")?;
+    let prefix = rest.strip_prefix(':')?.get(..marker.saturating_sub(1))?;
+    let nick = prefix.split('!').next().unwrap_or(prefix);
+    let body = rest.get(marker..)?.split_once(" :")?.1.trim_end_matches('\r').to_owned();
+    if display_name.is_empty() { display_name = nick.to_owned(); }
+    if user_id.is_empty() { user_id = nick.to_ascii_lowercase(); }
+    if event_id.is_empty() { event_id = format!("{}:{}:{}", user_id, body, line.len()); }
+    if body.trim().is_empty() { return None; }
+    Some((event_id, user_id, display_name, body))
+}
+
+async fn kick_loop() {
+    let client = match reqwest::Client::builder()
+        .user_agent("Mozilla/5.0 (compatible; PavoHorizon/1.0)")
+        .timeout(Duration::from_secs(20))
+        .build() {
+        Ok(client) => client,
+        Err(error) => { log::error!("Pavo Chat: could not create Kick HTTP client: {error}"); return; }
+    };
+    loop {
+        let config = settings::current();
+        let provider = config.kick.clone();
+        if !active(&provider, &config) {
+            tokio::time::sleep(Duration::from_secs(3)).await;
+            continue;
+        }
+        let slug = provider.channel.trim().trim_start_matches('@').trim_matches('/');
+        let url = format!("https://kick.com/api/v2/channels/{slug}/chatroom");
+        let room = match client.get(&url)
+            .header("Accept", "application/json")
+            .header("Origin", "https://kick.com")
+            .header("Referer", "https://kick.com/")
+            .send().await {
+            Ok(response) if response.status().is_success() => response.json::<Value>().await.ok(),
+            Ok(response) => { log::warn!("Pavo Chat: Kick chatroom lookup returned HTTP {}", response.status()); None }
+            Err(error) => { log::warn!("Pavo Chat: Kick chatroom lookup failed: {error}"); None }
+        };
+        let Some(room) = room else {
+            let _ = pause_or_changed("kick", &provider, Duration::from_secs(10)).await;
+            continue;
+        };
+        let room_id = room.get("id").and_then(Value::as_u64)
+            .or_else(|| room.get("chatroom").and_then(|v| v.get("id")).and_then(Value::as_u64))
+            .or_else(|| room.get("chatroom_id").and_then(Value::as_u64));
+        let Some(room_id) = room_id else {
+            log::warn!("Pavo Chat: Kick response did not contain a chatroom ID");
+            let _ = pause_or_changed("kick", &provider, Duration::from_secs(15)).await;
+            continue;
+        };
+
+        // This is the same public-channel Pusher transport used by PavoTTS Native.
+        // Kick's documented Events API is webhook-only and requires a public callback.
+        let ws_url = format!("wss://ws-us2.pusher.com/app/34bf7a0ff419a2a775b9?protocol=7&client=js&version=8.5.0&flash=false");
+        match connect_async(&ws_url).await {
+            Ok((socket, _)) => {
+                let (mut write, mut read) = socket.split();
+                let mut subscribed = false;
+                loop {
+                    tokio::select! {
+                        incoming = read.next() => {
+                            let Some(Ok(frame)) = incoming else { break; };
+                            match frame {
+                                Message::Text(text) => {
+                                    if let Ok(value) = serde_json::from_str::<Value>(&text) {
+                                        let event = value.get("event").and_then(Value::as_str).unwrap_or("");
+                                        let data = parse_embedded_json(value.get("data"));
+                                        if event == "pusher:connection_established" {
+                                            let subscribe = json!({
+                                                "event": "pusher:subscribe",
+                                                "data": { "auth": "", "channel": format!("chatrooms.{room_id}.v2") }
+                                            });
+                                            let _ = write.send(Message::Text(subscribe.to_string().into())).await;
+                                        } else if event == "pusher_internal:subscription_succeeded" {
+                                            subscribed = true;
+                                            log::info!("Pavo Chat: Kick chat connected for {slug}");
+                                        } else if event == "pusher:ping" {
+                                            let pong = json!({"event":"pusher:pong","data":{}});
+                                            let _ = write.send(Message::Text(pong.to_string().into())).await;
+                                        } else if event.to_ascii_lowercase().contains("chatmessage") && subscribed {
+                                            if let Some(parsed) = parse_kick_message(&data, &text) {
+                                                emit("kick", parsed.0, parsed.1, parsed.2, parsed.3);
+                                            }
+                                        }
+                                    }
+                                }
+                                Message::Ping(payload) => { let _ = write.send(Message::Pong(payload)).await; }
+                                Message::Close(_) => break,
+                                _ => {}
+                            }
+                        }
+                        _ = tokio::time::sleep(Duration::from_secs(2)) => {
+                            if !unchanged("kick", &provider) { break; }
+                        }
+                    }
+                }
+            }
+            Err(error) => log::warn!("Pavo Chat: Kick WebSocket failed: {error}"),
+        }
+        let _ = pause_or_changed("kick", &provider, Duration::from_secs(5)).await;
+    }
+}
+
+fn parse_embedded_json(value: Option<&Value>) -> Value {
+    match value {
+        Some(Value::String(text)) => serde_json::from_str(text).unwrap_or(Value::Null),
+        Some(value) => value.clone(),
+        None => Value::Null,
+    }
+}
+
+fn parse_kick_message(data: &Value, raw: &str) -> Option<(String, String, String, String)> {
+    let sender = data.get("sender")?;
+    let name = sender.get("username").and_then(Value::as_str)
+        .or_else(|| sender.get("slug").and_then(Value::as_str))?.to_owned();
+    let body = data.get("content").and_then(Value::as_str)?.trim().to_owned();
+    if body.is_empty() { return None; }
+    let user_id = sender.get("id").and_then(Value::as_u64).map(|v| v.to_string())
+        .unwrap_or_else(|| name.to_ascii_lowercase());
+    let event_id = data.get("id").and_then(Value::as_str)
+        .map(str::to_owned).unwrap_or_else(|| format!("{user_id}:{}:{}", body, raw.len()));
+    Some((event_id, user_id, name, body))
+}
+
+async fn youtube_loop() {
+    let client = match reqwest::Client::builder()
+        .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131 Safari/537.36")
+        .timeout(Duration::from_secs(25))
+        .redirect(reqwest::redirect::Policy::limited(10))
+        .build() {
+        Ok(client) => client,
+        Err(error) => { log::error!("Pavo Chat: could not create YouTube HTTP client: {error}"); return; }
+    };
+    loop {
+        let config = settings::current();
+        let provider = config.youtube.clone();
+        if !active(&provider, &config) {
+            tokio::time::sleep(Duration::from_secs(3)).await;
+            continue;
+        }
+        match youtube_session(&client, &provider.channel).await {
+            Ok((mut context, api_key, mut continuation)) => {
+                log::info!("Pavo Chat: YouTube live chat session opened for {}", provider.channel);
+                let mut baseline = true;
+                let mut seen = std::collections::HashSet::new();
+                loop {
+                    if !unchanged("youtube", &provider) { break; }
+                    let url = format!("https://www.youtube.com/youtubei/v1/live_chat/get_live_chat?key={api_key}&prettyPrint=false");
+                    let response = client.post(url).header("Content-Type", "application/json")
+                        .header("Origin", "https://www.youtube.com")
+                        .json(&json!({"context": context, "continuation": continuation}))
+                        .send().await;
+                    let value = match response {
+                        Ok(response) if response.status().is_success() => match response.json::<Value>().await {
+                            Ok(value) => value,
+                            Err(error) => { log::warn!("Pavo Chat: YouTube returned invalid JSON: {error}"); break; }
+                        },
+                        Ok(response) => { log::warn!("Pavo Chat: YouTube chat returned HTTP {}", response.status()); break; }
+                        Err(error) => { log::warn!("Pavo Chat: YouTube chat request failed: {error}"); break; }
+                    };
+                    let mut found = Vec::new();
+                    collect_youtube_messages(&value, &mut found);
+                    for (id, user_id, name, body) in found {
+                        if id.is_empty() || !seen.insert(id.clone()) { continue; }
+                        if seen.len() > 2048 { seen.clear(); seen.insert(id.clone()); }
+                        if !baseline { emit("youtube", id, user_id, name, body); }
+                    }
+                    baseline = false;
+                    let Some(next) = find_continuation(&value) else {
+                        log::warn!("Pavo Chat: YouTube response did not include a continuation; reconnecting");
+                        break;
+                    };
+                    continuation = next;
+                    tokio::time::sleep(Duration::from_secs(3)).await;
+                }
+            }
+            Err(error) => log::warn!("Pavo Chat: YouTube discovery failed: {error}"),
+        }
+        let _ = pause_or_changed("youtube", &provider, Duration::from_secs(12)).await;
+    }
+}
+
+async fn youtube_session(client: &reqwest::Client, channel: &str) -> Result<(Value, String, String), String> {
+    let channel = normalize_youtube_channel(channel)?;
+    let page = client.get(format!("https://www.youtube.com/{channel}/live"))
+        .header("Accept-Language", "es-AR,es;q=0.9,en;q=0.8")
+        .send().await.map_err(|e| e.to_string())?;
+    let final_url = page.url().clone();
+    let html = page.text().await.map_err(|e| e.to_string())?;
+    let video_id = final_url.query_pairs().find(|(k, _)| k == "v").map(|(_, v)| v.into_owned());
+    let mut initial = extract_embedded_json(&html, &["var ytInitialData = ", "ytInitialData = ", "window.ytInitialData = "])
+        .ok_or_else(|| "could not locate ytInitialData on the live page".to_owned())?;
+    if initial.is_null() && video_id.is_none() {
+        return Err("channel has no active live broadcast".into());
+    }
+    let ytcfg = extract_embedded_json(&html, &["ytcfg.set(", "ytcfg.set (", "ytcfg.data_ = "])
+        .ok_or_else(|| "could not locate YouTube client configuration".to_owned())?;
+    let api_key = ytcfg.get("INNERTUBE_API_KEY").and_then(Value::as_str)
+        .ok_or_else(|| "YouTube did not expose its InnerTube API key".to_owned())?.to_owned();
+    let context = ytcfg.get("INNERTUBE_CONTEXT").cloned()
+        .ok_or_else(|| "YouTube did not expose its InnerTube context".to_owned())?;
+    if find_live_chat_renderer(&initial).is_none() {
+        let id = video_id.ok_or_else(|| "active stream URL was not resolved".to_owned())?;
+        let next = client.post(format!("https://www.youtube.com/youtubei/v1/next?key={api_key}"))
+            .header("Content-Type", "application/json")
+            .json(&json!({"context": context, "videoId": id}))
+            .send().await.map_err(|e| e.to_string())?;
+        initial = next.json::<Value>().await.map_err(|e| e.to_string())?;
+    }
+    let renderer = find_live_chat_renderer(&initial)
+        .ok_or_else(|| "YouTube did not expose an active live chat renderer".to_owned())?;
+    let continuation = find_continuation(&renderer)
+        .ok_or_else(|| "YouTube live chat has no continuation token".to_owned())?;
+    Ok((context, api_key, continuation))
+}
+
+fn normalize_youtube_channel(value: &str) -> Result<String, String> {
+    let mut value = value.trim().trim_end_matches('/').to_owned();
+    if value.starts_with("https://") || value.starts_with("http://") {
+        let url = reqwest::Url::parse(&value).map_err(|e| e.to_string())?;
+        value = url.path().trim_matches('/').to_owned();
+        if let Some(index) = value.find('/') { value.truncate(index); }
+    }
+    if value.is_empty() { return Err("configure a YouTube channel handle or channel ID".into()); }
+    if value.starts_with("UC") { Ok(format!("channel/{value}")) }
+    else if value.starts_with('@') { Ok(value) }
+    else { Ok(format!("@{value}")) }
+}
+
+fn extract_embedded_json(html: &str, markers: &[&str]) -> Option<Value> {
+    for marker in markers {
+        let Some(start) = html.find(marker).map(|i| i + marker.len()) else { continue; };
+        let tail = html[start..].trim_start();
+        let Some(open) = tail.find('{') else { continue; };
+        let bytes = tail.as_bytes();
+        let mut depth = 0i32;
+        let mut quoted = false;
+        let mut escaped = false;
+        for (i, byte) in bytes.iter().enumerate().skip(open) {
+            let ch = *byte as char;
+            if quoted {
+                if escaped { escaped = false; }
+                else if ch == '\\' { escaped = true; }
+                else if ch == '"' { quoted = false; }
+            } else if ch == '"' { quoted = true; }
+            else if ch == '{' { depth += 1; }
+            else if ch == '}' {
+                depth -= 1;
+                if depth == 0 { return serde_json::from_slice(&bytes[open..=i]).ok(); }
+            }
+        }
+    }
+    None
+}
+
+fn find_live_chat_renderer(value: &Value) -> Option<Value> {
+    match value {
+        Value::Object(object) => {
+            if let Some(renderer) = object.get("liveChatRenderer") {
+                if renderer.get("continuations").is_some() && renderer.get("isReplay").and_then(Value::as_bool) != Some(true) {
+                    return Some(renderer.clone());
+                }
+            }
+            for child in object.values() {
+                if let Some(found) = find_live_chat_renderer(child) { return Some(found); }
+            }
+            None
+        }
+        Value::Array(array) => array.iter().find_map(find_live_chat_renderer),
+        _ => None,
+    }
+}
+
+fn find_continuation(value: &Value) -> Option<String> {
+    match value {
+        Value::Object(object) => {
+            if let Some(continuations) = object.get("continuations").and_then(Value::as_array) {
+                for preferred in ["reloadContinuationData", "timedContinuationData", "invalidationContinuationData"] {
+                    for item in continuations {
+                        if let Some(token) = item.get(preferred).and_then(|v| v.get("continuation")).and_then(Value::as_str) {
+                            if !token.is_empty() { return Some(token.to_owned()); }
+                        }
+                    }
+                }
+            }
+            for child in object.values() {
+                if let Some(found) = find_continuation(child) { return Some(found); }
+            }
+            None
+        }
+        Value::Array(array) => array.iter().find_map(find_continuation),
+        _ => None,
+    }
+}
+
+fn collect_youtube_messages(value: &Value, out: &mut Vec<(String, String, String, String)>) {
+    const TYPES: &[&str] = &["liveChatTextMessageRenderer", "liveChatPaidMessageRenderer",
+        "liveChatMembershipItemRenderer", "liveChatPaidStickerRenderer"];
+    match value {
+        Value::Object(object) => {
+            for kind in TYPES {
+                if let Some(renderer) = object.get(*kind) {
+                    let id = renderer.get("id").and_then(Value::as_str).unwrap_or("").to_owned();
+                    let author = renderer.pointer("/authorName/simpleText").and_then(Value::as_str).unwrap_or("YouTube").to_owned();
+                    let body = renderer.pointer("/message/runs").and_then(Value::as_array)
+                        .map(|runs| runs.iter().filter_map(|r| r.get("text").and_then(Value::as_str)).collect::<String>())
+                        .filter(|s| !s.is_empty())
+                        .or_else(|| renderer.pointer("/headerSubtext/simpleText").and_then(Value::as_str).map(str::to_owned))
+                        .unwrap_or_default();
+                    let user_id = renderer.pointer("/authorExternalChannelId").and_then(Value::as_str)
+                        .unwrap_or(&author).to_owned();
+                    if !id.is_empty() && !body.trim().is_empty() {
+                        out.push((id, user_id, author, body));
+                    }
+                }
+            }
+            for child in object.values() { collect_youtube_messages(child, out); }
+        }
+        Value::Array(array) => for child in array { collect_youtube_messages(child, out); },
+        _ => {}
+    }
+}
