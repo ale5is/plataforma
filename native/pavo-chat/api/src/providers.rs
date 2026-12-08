@@ -319,9 +319,16 @@ async fn youtube_loop() {
                 loop {
                     if !unchanged("youtube", &provider) { break; }
                     let url = format!("https://www.youtube.com/youtubei/v1/live_chat/get_live_chat?key={api_key}&prettyPrint=false");
-                    let response = client.post(url).header("Content-Type", "application/json")
+                    let mut request = client.post(url).header("Content-Type", "application/json")
                         .header("Origin", "https://www.youtube.com")
-                        .json(&json!({"context": context, "continuation": continuation}))
+                        .header("X-YouTube-Client-Name", "1");
+                    if let Some(version) = context.pointer("/client/clientVersion").and_then(Value::as_str) {
+                        request = request.header("X-YouTube-Client-Version", version);
+                    }
+                    if let Some(visitor) = context.pointer("/client/visitorData").and_then(Value::as_str) {
+                        request = request.header("X-Goog-Visitor-Id", visitor);
+                    }
+                    let response = request.json(&json!({"context": context, "continuation": continuation}))
                         .send().await;
                     let value = match response {
                         Ok(response) if response.status().is_success() => match response.json::<Value>().await {
@@ -374,9 +381,17 @@ async fn youtube_session(client: &reqwest::Client, channel: &str) -> Result<(Val
         .ok_or_else(|| "YouTube did not expose its InnerTube context".to_owned())?;
     if find_live_chat_renderer(&initial).is_none() {
         let id = video_id.ok_or_else(|| "active stream URL was not resolved".to_owned())?;
-        let next = client.post(format!("https://www.youtube.com/youtubei/v1/next?key={api_key}"))
+        let mut request = client.post(format!("https://www.youtube.com/youtubei/v1/next?key={api_key}"))
             .header("Content-Type", "application/json")
-            .json(&json!({"context": context, "videoId": id}))
+            .header("Origin", "https://www.youtube.com")
+            .header("X-YouTube-Client-Name", "1");
+        if let Some(version) = context.pointer("/client/clientVersion").and_then(Value::as_str) {
+            request = request.header("X-YouTube-Client-Version", version);
+        }
+        if let Some(visitor) = context.pointer("/client/visitorData").and_then(Value::as_str) {
+            request = request.header("X-Goog-Visitor-Id", visitor);
+        }
+        let next = request.json(&json!({"context": context, "videoId": id}))
             .send().await.map_err(|e| e.to_string())?;
         initial = next.json::<Value>().await.map_err(|e| e.to_string())?;
     }
@@ -392,10 +407,13 @@ fn normalize_youtube_channel(value: &str) -> Result<String, String> {
     if value.starts_with("https://") || value.starts_with("http://") {
         let url = reqwest::Url::parse(&value).map_err(|e| e.to_string())?;
         value = url.path().trim_matches('/').to_owned();
-        if let Some(index) = value.find('/') { value.truncate(index); }
+        if !value.starts_with("channel/") {
+            if let Some(index) = value.find('/') { value.truncate(index); }
+        }
     }
     if value.is_empty() { return Err("configure a YouTube channel handle or channel ID".into()); }
-    if value.starts_with("UC") { Ok(format!("channel/{value}")) }
+    if value.starts_with("channel/UC") { Ok(value) }
+    else if value.starts_with("UC") { Ok(format!("channel/{value}")) }
     else if value.starts_with('@') { Ok(value) }
     else { Ok(format!("@{value}")) }
 }
