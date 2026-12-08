@@ -24,6 +24,9 @@ still need completion.
   !redeem <id> decision logic.
 - Reward catalogue validation and ordered command sequences. Viewer input
   selects only a reward ID; it cannot inject commands.
+- Two-phase redemption API: reserve commands without charging, then call
+  runtime::complete_redemption only after the host confirms every server command
+  succeeded; call runtime::cancel_redemption on failure.
 - Automatic PavoCoins ledger load on first accepted provider event and atomic
   save after each interval award or successful redemption. The filename is
   configurable as a safe local filename in the client config.
@@ -54,7 +57,7 @@ still need completion.
 - api/src/commands.rs: local /pavochat state command.
 - api/src/economy.rs: rewards, balance ledger, validation and persistence.
 - api/src/runtime.rs: normalized event ingestion, viewer commands, filtered
-  message snapshots, pending chat queue, and explicit ledger load/save API.
+  message snapshots, pending chat queue, two-phase redemption and ledger APIs.
 - api/src/lib.rs: native Horizon hook registration and config handling.
 
 ## Provider architecture requirements
@@ -84,7 +87,7 @@ still need completion.
 5. Ignore bot and channel-owner awards when configured.
 6. Execute only owner-defined reward commands; never evaluate viewer-provided
    command text.
-7. Persist the ledger before dispatching a reward command. Refund if dispatch
-   fails.
+7. Charge only after the host confirms the complete command sequence succeeded;
+   cancel the reservation without charging if dispatch fails.
 8. Do not advertise this mod as installable until a native .hnmod bundle is
    built against the target client and verified in-game.
