@@ -33,13 +33,15 @@ impl Reward {
             if command.is_empty() || command.len() > 256 { return Err("invalid command"); }
             if command.contains([';', '\n', '\r', '\0']) || command.starts_with('/') || command.contains("..") { return Err("command contains forbidden syntax"); }
             if !command.contains("{player}") { return Err("every command must target {player}"); }
-            if command.matches("{player}").count() != 1 || (command.contains('{') && !command.contains("{player}")) { return Err("unsupported command placeholder"); }
+            let without_player = command.replace("{player}", "");
+            if command.matches("{player}").count() != 1 || without_player.contains(['{', '}']) { return Err("unsupported command placeholder"); }
             if command.contains("{viewer}") { return Err("viewer-controlled names are not allowed in commands"); }
         }
         Ok(())
     }
 
     pub fn parse_catalogue(input: &str) -> Vec<Self> {
+        let mut seen = std::collections::HashSet::new();
         input.lines().filter_map(|line| {
             let line = line.trim();
             if line.is_empty() || line.starts_with('#') { return None; }
@@ -50,10 +52,12 @@ impl Reward {
                 cost: parts.next()?.trim().parse().ok()?,
                 commands: parts.next()?.split(";;").map(|command| command.trim().to_owned()).collect(),
             };
-            reward.validate().ok().map(|_| reward)
+            if reward.validate().is_err() || !seen.insert(reward.id.clone()) {
+                return None;
+            }
+            Some(reward)
         }).collect()
-    }
-}
+    }}
 
 #[derive(Default)]
 pub struct Economy {
@@ -108,20 +112,53 @@ impl Economy {
     /// Load persistent balances. Invalid or unreadable files are reported, never silently reset.
     pub fn load(path: &Path) -> Result<Self, String> {
         let bytes = std::fs::read(path).map_err(|e| format!("read ledger: {e}"))?;
-        let value: horizon_client::mod_api::serde_json::Value = horizon_client::mod_api::serde_json::from_slice(&bytes).map_err(|e| format!("parse ledger: {e}"))?;
+        let value: horizon_client::mod_api::serde_json::Value =
+            horizon_client::mod_api::serde_json::from_slice(&bytes)
+                .map_err(|e| format!("parse ledger: {e}"))?;
         let object = value.as_object().ok_or("ledger root must be an object")?;
         let mut economy = Self::default();
+
+        // Version 2 stores nested platform/user objects, avoiding ambiguous
+        // "platform:user-id" keys when provider IDs contain a colon.
         if let Some(balances) = object.get("balances").and_then(|v| v.as_object()) {
-            for (key, value) in balances {
-                if let (Some(balance), Some((platform, user_id))) = (value.as_u64(), key.split_once(':')) {
-                    if !platform.is_empty() && !user_id.is_empty() && key.len() <= 300 && balance <= 9_000_000_000_000_000 { economy.balances.insert((platform.to_owned(), user_id.to_owned()), balance); }
+            for (platform, users) in balances {
+                if let Some(users) = users.as_object() {
+                    for (user_id, value) in users {
+                        if let Some(balance) = value.as_u64() {
+                            if !platform.is_empty() && !user_id.is_empty()
+                                && platform.len() <= 32 && user_id.len() <= 256
+                                && balance <= 9_000_000_000_000_000 {
+                                economy.balances.insert((platform.to_ascii_lowercase(), user_id.clone()), balance);
+                            }
+                        }
+                    }
+                } else if let Some(balance) = users.as_u64() {
+                    // Read version-1 ledgers for backwards compatibility.
+                    if let Some((platform, user_id)) = platform.split_once(':') {
+                        if !platform.is_empty() && !user_id.is_empty() && user_id.len() <= 256 {
+                            economy.balances.insert((platform.to_ascii_lowercase(), user_id.to_owned()), balance);
+                        }
+                    }
                 }
             }
         }
         if let Some(awards) = object.get("last_award_epoch").and_then(|v| v.as_object()) {
-            for (key, value) in awards {
-                if let (Some(epoch), Some((platform, user_id))) = (value.as_u64(), key.split_once(':')) {
-                    if !platform.is_empty() && !user_id.is_empty() { economy.last_award_epoch.insert((platform.to_owned(), user_id.to_owned()), epoch); }
+            for (platform, users) in awards {
+                if let Some(users) = users.as_object() {
+                    for (user_id, value) in users {
+                        if let Some(epoch) = value.as_u64() {
+                            if !platform.is_empty() && !user_id.is_empty()
+                                && platform.len() <= 32 && user_id.len() <= 256 {
+                                economy.last_award_epoch.insert((platform.to_ascii_lowercase(), user_id.clone()), epoch);
+                            }
+                        }
+                    }
+                } else if let Some(epoch) = users.as_u64() {
+                    if let Some((provider, user_id)) = platform.split_once(':') {
+                        if !provider.is_empty() && !user_id.is_empty() && user_id.len() <= 256 {
+                            economy.last_award_epoch.insert((provider.to_ascii_lowercase(), user_id.to_owned()), epoch);
+                        }
+                    }
                 }
             }
         }
@@ -130,17 +167,63 @@ impl Economy {
 
     /// Atomic snapshot: write a sibling temporary file then rename it.
     pub fn save_atomic(&self, path: &Path) -> Result<(), String> {
-        let mut balances = horizon_client::mod_api::serde_json::Map::new();
-        for ((platform, user_id), balance) in &self.balances { balances.insert(format!("{platform}:{user_id}"), (*balance).into()); }
-        let mut awards = horizon_client::mod_api::serde_json::Map::new();
-        for ((platform, user_id), epoch) in &self.last_award_epoch { awards.insert(format!("{platform}:{user_id}"), (*epoch).into()); }
-        let value = horizon_client::mod_api::serde_json::json!({"version": 1, "balances": balances, "last_award_epoch": awards});
-        let bytes = horizon_client::mod_api::serde_json::to_vec_pretty(&value).map_err(|e| format!("encode ledger: {e}"))?;
-        if let Some(parent) = path.parent() { std::fs::create_dir_all(parent).map_err(|e| format!("create ledger directory: {e}"))?; }
-        let mut temp = path.as_os_str().to_owned(); temp.push(".tmp");
-        let temp = std::path::PathBuf::from(temp);
+        use horizon_client::mod_api::serde_json::{Map, Value};
+
+        fn nested_snapshot<T: Copy + Into<Value>>(
+            values: &HashMap<(String, String), T>,
+        ) -> Map<String, Value> {
+            let mut outer = Map::new();
+            for ((platform, user_id), value) in values {
+                let users = outer.entry(platform.clone())
+                    .or_insert_with(|| Value::Object(Map::new()));
+                if let Some(users) = users.as_object_mut() {
+                    users.insert(user_id.clone(), (*value).into());
+                }
+            }
+            outer
+        }
+
+        let value = horizon_client::mod_api::serde_json::json!({
+            "version": 2,
+            "balances": nested_snapshot(&self.balances),
+            "last_award_epoch": nested_snapshot(&self.last_award_epoch)
+        });
+        let bytes = horizon_client::mod_api::serde_json::to_vec_pretty(&value)
+            .map_err(|e| format!("encode ledger: {e}"))?;
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)
+                .map_err(|e| format!("create ledger directory: {e}"))?;
+        }
+
+        let mut temp_name = path.as_os_str().to_owned();
+        temp_name.push(".tmp");
+        let temp = std::path::PathBuf::from(temp_name);
         std::fs::write(&temp, bytes).map_err(|e| format!("write ledger: {e}"))?;
-        std::fs::rename(&temp, path).map_err(|e| format!("replace ledger: {e}"))?;
+
+        // std::fs::rename does not replace an existing destination on Windows.
+        // Preserve the previous snapshot as a backup and restore it on failure.
+        let mut backup_name = path.as_os_str().to_owned();
+        backup_name.push(".bak");
+        let backup = std::path::PathBuf::from(backup_name);
+        let had_previous = path.exists();
+        if had_previous {
+            let _ = std::fs::remove_file(&backup);
+            std::fs::rename(path, &backup)
+                .map_err(|e| {
+                    let _ = std::fs::remove_file(&temp);
+                    format!("backup previous ledger: {e}")
+                })?;
+        }
+        if let Err(error) = std::fs::rename(&temp, path) {
+            if had_previous {
+                let _ = std::fs::rename(&backup, path);
+            }
+            let _ = std::fs::remove_file(&temp);
+            return Err(format!("replace ledger: {error}"));
+        }
+        if had_previous {
+            let _ = std::fs::remove_file(backup);
+        }
         Ok(())
     }
 
