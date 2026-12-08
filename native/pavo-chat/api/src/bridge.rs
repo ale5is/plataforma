@@ -1,7 +1,7 @@
 use crate::{chat::ChatMessage, runtime};
 use serde::Deserialize;
 use std::{
-    io::{BufRead, BufReader},
+    io::{BufRead, BufReader, Read},
     net::{TcpListener, TcpStream},
     sync::Once,
     time::Instant,
@@ -28,7 +28,6 @@ pub fn start_once() {
             .spawn(run)
             .unwrap_or_else(|error| {
                 log::error!("Pavo Chat: could not start local chat bridge: {error}");
-                panic!("Pavo Chat local bridge thread failed");
             });
     });
 }
