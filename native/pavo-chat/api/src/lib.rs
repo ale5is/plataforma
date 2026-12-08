@@ -56,7 +56,7 @@ impl Hooks for PavoChat {
             if action.commands.is_empty() { continue; }
             let mut sent_all = true;
             for command in &action.commands {
-                if host.client_send_chat(&format!("/{command}")).is_err() {
+                if host.send_chat(&format!("/{command}")).is_err() {
                     sent_all = false;
                     break;
                 }
