@@ -152,7 +152,11 @@ fn parse_twitch_privmsg(line: &str) -> Option<(String, String, String, String)> 
     let body = rest.get(marker..)?.split_once(" :")?.1.trim_end_matches('\r').to_owned();
     if display_name.is_empty() { display_name = nick.to_owned(); }
     if user_id.is_empty() { user_id = nick.to_ascii_lowercase(); }
-    if event_id.is_empty() { event_id = format!("{}:{}:{}", user_id, body, line.len()); }
+    if event_id.is_empty() {
+        let nonce = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+            .map(|duration| duration.as_nanos()).unwrap_or_default();
+        event_id = format!("{user_id}:{nonce}");
+    }
     if body.trim().is_empty() { return None; }
     Some((event_id, user_id, display_name, body))
 }
@@ -173,26 +177,8 @@ async fn kick_loop() {
             continue;
         }
         let slug = provider.channel.trim().trim_start_matches('@').trim_matches('/');
-        let url = format!("https://kick.com/api/v2/channels/{slug}/chatroom");
-        let room = match client.get(&url)
-            .header("Accept", "application/json")
-            .header("Origin", "https://kick.com")
-            .header("Referer", "https://kick.com/")
-            .send().await {
-            Ok(response) if response.status().is_success() => response.json::<Value>().await.ok(),
-            Ok(response) => { log::warn!("Pavo Chat: Kick chatroom lookup returned HTTP {}", response.status()); None }
-            Err(error) => { log::warn!("Pavo Chat: Kick chatroom lookup failed: {error}"); None }
-        };
-        let Some(room) = room else {
+        let Some(room_id) = lookup_kick_chatroom(&client, slug).await else {
             let _ = pause_or_changed("kick", &provider, Duration::from_secs(10)).await;
-            continue;
-        };
-        let room_id = room.get("id").and_then(Value::as_u64)
-            .or_else(|| room.get("chatroom").and_then(|v| v.get("id")).and_then(Value::as_u64))
-            .or_else(|| room.get("chatroom_id").and_then(Value::as_u64));
-        let Some(room_id) = room_id else {
-            log::warn!("Pavo Chat: Kick response did not contain a chatroom ID");
-            let _ = pause_or_changed("kick", &provider, Duration::from_secs(15)).await;
             continue;
         };
 
@@ -248,6 +234,41 @@ async fn kick_loop() {
     }
 }
 
+async fn lookup_kick_chatroom(client: &reqwest::Client, slug: &str) -> Option<u64> {
+    // Keep the same compatibility fallback order as the working PavoTTS Native client.
+    let paths = [
+        format!("/api/v2/channels/{slug}/chatroom"),
+        format!("/api/v2/channels/{slug}"),
+        format!("/api/v1/channels/{slug}"),
+    ];
+    for path in paths {
+        let url = format!("https://kick.com{path}");
+        let response = match client.get(url)
+            .header("Accept", "application/json")
+            .header("Origin", "https://kick.com")
+            .header("Referer", "https://kick.com/")
+            .send().await {
+            Ok(response) if response.status().is_success() => response,
+            Ok(response) => {
+                log::debug!("Pavo Chat: Kick lookup {path} returned HTTP {}", response.status());
+                continue;
+            }
+            Err(error) => {
+                log::debug!("Pavo Chat: Kick lookup {path} failed: {error}");
+                continue;
+            }
+        };
+        let Ok(value) = response.json::<Value>().await else { continue; };
+        let room = value.get("chatroom").unwrap_or(&value);
+        if let Some(id) = room.get("id").and_then(Value::as_u64)
+            .or_else(|| value.get("chatroom_id").and_then(Value::as_u64)) {
+            return Some(id);
+        }
+    }
+    log::warn!("Pavo Chat: Kick did not return a usable chatroom ID for {slug}");
+    None
+}
+
 fn parse_embedded_json(value: Option<&Value>) -> Value {
     match value {
         Some(Value::String(text)) => serde_json::from_str(text).unwrap_or(Value::Null),
@@ -264,8 +285,13 @@ fn parse_kick_message(data: &Value, raw: &str) -> Option<(String, String, String
     if body.is_empty() { return None; }
     let user_id = sender.get("id").and_then(Value::as_u64).map(|v| v.to_string())
         .unwrap_or_else(|| name.to_ascii_lowercase());
-    let event_id = data.get("id").and_then(Value::as_str)
-        .map(str::to_owned).unwrap_or_else(|| format!("{user_id}:{}:{}", body, raw.len()));
+    let event_id = data.get("id").map(|id| {
+        id.as_str().map(str::to_owned).unwrap_or_else(|| id.to_string())
+    }).filter(|id| !id.is_empty()).unwrap_or_else(|| {
+        let nonce = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+            .map(|duration| duration.as_nanos()).unwrap_or(raw.len() as u128);
+        format!("{user_id}:{nonce}")
+    });
     Some((event_id, user_id, name, body))
 }
 
