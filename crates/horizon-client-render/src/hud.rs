@@ -370,10 +370,7 @@ fn shrink_packed_image(image: &mut PackedImage, min_side: u32, bordered: bool) -
     // FontSet caches glyph UVs and advances against the source sheet. Resizing
     // the packed sheet independently makes every GUI glyph sample the wrong
     // texels, producing corrupted menu labels and HUD text.
-    if name.starts_with("horizon/")
-        || name.starts_with("font/")
-        || name.contains(":font/")
-    {
+    if name.starts_with("horizon/") || name.starts_with("font/") || name.contains(":font/") {
         return false;
     }
     let (old_width, old_height) = (*width, *height);

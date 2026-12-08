@@ -164,6 +164,8 @@ jobs:
       - name: Test controller guide resolver
         run: cargo test --locked -p horizon-client-input
 
+      - name: Test HUD atlas font preservation
+        run: cargo test --locked -p horizon-client-render --lib hud::tests
 
       - name: Check release preparation script syntax
         run: python -m py_compile tools/ci/prepare-pavohorizon-exporters.py tools/ci/verify-pavohorizon-exporters.py
