@@ -25,7 +25,11 @@ impl Reward {
         if self.id.is_empty() || self.id.len() > 32 || !self.id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-') {
             return Err("invalid reward id");
         }
-        if self.name.trim().is_empty() || self.name.len() > 64 { return Err("invalid reward name"); }
+        if self.name.trim().is_empty() || self.name.len() > 64
+            || self.name.contains(['|', '\\n', '\\r'])
+            || self.name.chars().any(char::is_control) {
+            return Err("invalid reward name");
+        }
         if self.cost == 0 { return Err("reward cost must be positive"); }
         if self.commands.is_empty() || self.commands.len() > 12 { return Err("a reward needs 1 to 12 commands"); }
         for command in &self.commands {
@@ -38,6 +42,20 @@ impl Reward {
             if command.contains("{viewer}") { return Err("viewer-controlled names are not allowed in commands"); }
         }
         Ok(())
+    }
+
+    pub fn serialize_catalogue(rewards: &[Self]) -> String {
+        let mut output = String::from(
+            "# PavoCoins reward catalogue\\n# id|name|cost|command 1 ;; command 2\\n# The streamer confirms each server-side result with /pavochat confirm.\\n"
+        );
+        for reward in rewards {
+            if reward.validate().is_err() { continue; }
+            output.push_str(&format!(
+                "{}|{}|{}|{}\\n",
+                reward.id, reward.name, reward.cost, reward.commands.join(" ;; ")
+            ));
+        }
+        output
     }
 
     pub fn parse_catalogue(input: &str) -> Vec<Self> {
