@@ -16,8 +16,8 @@ pub struct Reward {
     pub id: String,
     pub name: String,
     pub cost: u64,
-    /// Local allowlisted command; viewer input is never parsed as a command.
-    pub command: String,
+    /// Ordered allowlisted commands executed by one reward redemption.
+    pub commands: Vec<String>,
 }
 
 impl Reward {
@@ -27,15 +27,15 @@ impl Reward {
         }
         if self.name.trim().is_empty() || self.name.len() > 64 { return Err("invalid reward name"); }
         if self.cost == 0 { return Err("reward cost must be positive"); }
-        if self.command.trim().is_empty() || self.command.len() > 256 { return Err("invalid command"); }
-        if self.command.contains([';', '\n', '\r', '\0']) || self.command.starts_with('/') || self.command.contains("..") {
-            return Err("command contains forbidden syntax");
+        if self.commands.is_empty() || self.commands.len() > 12 { return Err("a reward needs 1 to 12 commands"); }
+        for command in &self.commands {
+            let command = command.trim();
+            if command.is_empty() || command.len() > 256 { return Err("invalid command"); }
+            if command.contains([';', '\n', '\r', '\0']) || command.starts_with('/') || command.contains("..") { return Err("command contains forbidden syntax"); }
+            if !command.contains("{player}") { return Err("every command must target {player}"); }
+            if command.matches("{player}").count() != 1 || (command.contains('{') && !command.contains("{player}")) { return Err("unsupported command placeholder"); }
+            if command.contains("{viewer}") { return Err("viewer-controlled names are not allowed in commands"); }
         }
-        if !self.command.contains("{player}") { return Err("command must explicitly target {player}"); }
-        if self.command.matches("{player}").count() != 1 || self.command.contains('{') && !self.command.contains("{player}") {
-            return Err("unsupported command placeholder");
-        }
-        if self.command.contains("{viewer}") { return Err("viewer-controlled names are not allowed in commands"); }
         Ok(())
     }
 
@@ -48,7 +48,7 @@ impl Reward {
                 id: parts.next()?.trim().to_owned(),
                 name: parts.next()?.trim().to_owned(),
                 cost: parts.next()?.trim().parse().ok()?,
-                command: parts.next()?.trim().to_owned(),
+                commands: parts.next()?.split(";;").map(|command| command.trim().to_owned()).collect(),
             };
             reward.validate().ok().map(|_| reward)
         }).collect()
@@ -89,7 +89,7 @@ impl Economy {
 
     /// Deducts before returning the allowlisted command for dispatch. A caller
     /// must persist the ledger before executing the command and refund on failure.
-    pub fn redeem(&mut self, platform: &str, user_id: &str, reward: &Reward, player: &str, now: Instant) -> Result<String, &'static str> {
+    pub fn redeem(&mut self, platform: &str, user_id: &str, reward: &Reward, player: &str, now: Instant) -> Result<Vec<String>, &'static str> {
         reward.validate()?;
         if player.is_empty() || !player.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' ) { return Err("invalid player name"); }
         let platform = platform.to_ascii_lowercase();
@@ -102,7 +102,7 @@ impl Economy {
         if *balance < reward.cost { return Err("not enough points"); }
         *balance -= reward.cost;
         self.redeemed.insert(redemption_key, now);
-        Ok(reward.command.replace("{player}", player))
+        Ok(reward.commands.iter().map(|command| command.replace("{player}", player)).collect())
     }
 
     /// Load persistent balances. Invalid or unreadable files are reported, never silently reset.
@@ -145,7 +145,9 @@ impl Economy {
     }
 
     pub fn refund(&mut self, platform: &str, user_id: &str, reward: &Reward) {
-        let balance = self.balances.entry((platform.to_ascii_lowercase(), user_id.to_owned())).or_default();
+        let platform = platform.to_ascii_lowercase();
+        let balance = self.balances.entry((platform.clone(), user_id.to_owned())).or_default();
         *balance = balance.saturating_add(reward.cost);
+        self.redeemed.remove(&(platform, user_id.to_owned(), reward.id.clone()));
     }
 }
