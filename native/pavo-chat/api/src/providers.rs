@@ -362,46 +362,151 @@ async fn youtube_loop() {
 
 async fn youtube_session(client: &reqwest::Client, channel: &str) -> Result<(Value, String, String), String> {
     let channel = normalize_youtube_channel(channel)?;
-    let page = client.get(format!("https://www.youtube.com/{channel}/live"))
+    let page = client.get(format!("https://www.youtube.com/{channel}"))
         .header("Accept-Language", "es-AR,es;q=0.9,en;q=0.8")
         .send().await.map_err(|e| e.to_string())?
         .error_for_status().map_err(|e| e.to_string())?;
-    let final_url = page.url().clone();
     let html = page.text().await.map_err(|e| e.to_string())?;
-    let video_id = final_url.query_pairs().find(|(k, _)| k == "v").map(|(_, v)| v.into_owned());
-    let mut initial = extract_embedded_json(&html, &["var ytInitialData = ", "ytInitialData = ", "window.ytInitialData = "])
-        .ok_or_else(|| "could not locate ytInitialData on the live page".to_owned())?;
-    if initial.is_null() && video_id.is_none() {
-        return Err("channel has no active live broadcast".into());
-    }
+    let initial = extract_embedded_json(&html, &[
+        "var ytInitialData = ", "ytInitialData = ",
+        "window[\"ytInitialData\"] = ", "window.ytInitialData = "
+    ]).ok_or_else(|| "could not locate ytInitialData on the channel page".to_owned())?;
     let ytcfg = extract_merged_embedded_objects(&html, &["ytcfg.set(", "ytcfg.set (", "ytcfg.data_ = "])
         .ok_or_else(|| "could not locate YouTube client configuration".to_owned())?;
     let api_key = ytcfg.get("INNERTUBE_API_KEY").and_then(Value::as_str)
         .ok_or_else(|| "YouTube did not expose its InnerTube API key".to_owned())?.to_owned();
     let context = ytcfg.get("INNERTUBE_CONTEXT").cloned()
         .ok_or_else(|| "YouTube did not expose its InnerTube context".to_owned())?;
-    if find_live_chat_renderer(&initial).is_none() {
-        let id = video_id.ok_or_else(|| "active stream URL was not resolved".to_owned())?;
-        let mut request = client.post(format!("https://www.youtube.com/youtubei/v1/next?key={api_key}"))
-            .header("Content-Type", "application/json")
-            .header("Origin", "https://www.youtube.com")
-            .header("X-YouTube-Client-Name", "1");
-        if let Some(version) = context.pointer("/client/clientVersion").and_then(Value::as_str) {
-            request = request.header("X-YouTube-Client-Version", version);
-        }
-        if let Some(visitor) = context.pointer("/client/visitorData").and_then(Value::as_str) {
-            request = request.header("X-Goog-Visitor-Id", visitor);
-        }
-        let next = request.json(&json!({"context": context, "videoId": id}))
-            .send().await.map_err(|e| e.to_string())?
+
+    let channel_id = if let Some(id) = channel.strip_prefix("channel/") {
+        id.to_owned()
+    } else if let Some(id) = find_youtube_channel_id(&initial) {
+        id
+    } else {
+        let handle = channel.trim_start_matches('@');
+        let body = json!({
+            "context": context,
+            "url": format!("https://www.youtube.com/@{handle}")
+        });
+        let response = youtube_post(client, &context,
+            format!("https://www.youtube.com/youtubei/v1/navigation/resolve_url?key={api_key}&prettyPrint=false"))
+            .json(&body).send().await.map_err(|e| e.to_string())?
             .error_for_status().map_err(|e| e.to_string())?;
-        initial = next.json::<Value>().await.map_err(|e| e.to_string())?;
+        let resolved = response.json::<Value>().await.map_err(|e| e.to_string())?;
+        resolved.pointer("/endpoint/browseEndpoint/browseId").and_then(Value::as_str)
+            .filter(|id| id.starts_with("UC") && id.len() == 24)
+            .ok_or_else(|| "YouTube could not resolve the configured channel handle".to_owned())?.to_owned()
+    };
+    if !channel_id.starts_with("UC") || channel_id.len() != 24 {
+        return Err("YouTube returned an invalid channel ID".into());
     }
-    let renderer = find_live_chat_renderer(&initial)
+
+    let browse_body = json!({
+        "context": context,
+        "browseId": channel_id,
+        "params": "EgdzdHJlYW1z8gYECgJ6AA%3D%3D"
+    });
+    let browse_response = youtube_post(client, &context,
+        format!("https://www.youtube.com/youtubei/v1/browse?key={api_key}&prettyPrint=false"))
+        .json(&browse_body).send().await.map_err(|e| e.to_string())?
+        .error_for_status().map_err(|e| e.to_string())?;
+    let browse = browse_response.json::<Value>().await.map_err(|e| e.to_string())?;
+    let video_id = find_live_video_id(&browse)
+        .ok_or_else(|| "the configured YouTube channel has no LIVE broadcast".to_owned())?;
+
+    let next_body = json!({"context": context, "videoId": video_id});
+    let next_response = youtube_post(client, &context,
+        format!("https://www.youtube.com/youtubei/v1/next?key={api_key}&prettyPrint=false"))
+        .json(&next_body).send().await.map_err(|e| e.to_string())?
+        .error_for_status().map_err(|e| e.to_string())?;
+    let next = next_response.json::<Value>().await.map_err(|e| e.to_string())?;
+    if let Some(owner_id) = find_youtube_video_owner_channel_id(&next) {
+        if owner_id != channel_id {
+            return Err("YouTube returned a live video owned by a different channel".into());
+        }
+    } else {
+        return Err("YouTube could not verify the owner of the live video".into());
+    }
+    let renderer = find_live_chat_renderer(&next)
         .ok_or_else(|| "YouTube did not expose an active live chat renderer".to_owned())?;
     let continuation = find_continuation(&renderer)
         .ok_or_else(|| "YouTube live chat has no continuation token".to_owned())?;
     Ok((context, api_key, continuation))
+}
+
+fn youtube_post(client: &reqwest::Client, context: &Value, url: String) -> reqwest::RequestBuilder {
+    let mut request = client.post(url)
+        .header("Content-Type", "application/json")
+        .header("Origin", "https://www.youtube.com")
+        .header("X-YouTube-Client-Name", "1");
+    if let Some(version) = context.pointer("/client/clientVersion").and_then(Value::as_str) {
+        request = request.header("X-YouTube-Client-Version", version);
+    }
+    if let Some(visitor) = context.pointer("/client/visitorData").and_then(Value::as_str) {
+        request = request.header("X-Goog-Visitor-Id", visitor);
+    }
+    request
+}
+
+fn find_youtube_channel_id(value: &Value) -> Option<String> {
+    match value {
+        Value::Object(object) => {
+            let candidates = [
+                object.pointer("/channelMetadataRenderer/externalId").and_then(Value::as_str),
+                object.pointer("/c4TabbedHeaderRenderer/channelId").and_then(Value::as_str),
+                object.get("browseId").and_then(Value::as_str),
+            ];
+            if let Some(id) = candidates.into_iter().flatten().find(|id| id.starts_with("UC") && id.len() == 24) {
+                return Some(id.to_owned());
+            }
+            object.values().find_map(find_youtube_channel_id)
+        }
+        Value::Array(array) => array.iter().find_map(find_youtube_channel_id),
+        _ => None,
+    }
+}
+
+fn find_youtube_video_owner_channel_id(value: &Value) -> Option<String> {
+    match value {
+        Value::Object(object) => {
+            let details = object.pointer("/videoDetails/channelId").and_then(Value::as_str);
+            let owner = object.pointer("/videoOwnerRenderer/navigationEndpoint/browseEndpoint/browseId")
+                .and_then(Value::as_str);
+            if let Some(id) = details.or(owner).filter(|id| id.starts_with("UC") && id.len() == 24) {
+                return Some(id.to_owned());
+            }
+            object.values().find_map(find_youtube_video_owner_channel_id)
+        }
+        Value::Array(array) => array.iter().find_map(find_youtube_video_owner_channel_id),
+        _ => None,
+    }
+}
+
+fn find_live_video_id(value: &Value) -> Option<String> {
+    match value {
+        Value::Object(object) => {
+            if let Some(id) = object.get("videoId").and_then(Value::as_str) {
+                let live = object.get("thumbnailOverlays").and_then(Value::as_array)
+                    .is_some_and(|overlays| overlays.iter().any(|overlay|
+                        overlay.pointer("/thumbnailOverlayTimeStatusRenderer/style").and_then(Value::as_str) == Some("LIVE")));
+                if id.len() == 11 && live { return Some(id.to_owned()); }
+            }
+            if object.get("contentType").and_then(Value::as_str) == Some("LOCKUP_CONTENT_TYPE_VIDEO") {
+                if let Some(id) = object.get("contentId").and_then(Value::as_str) {
+                    let live = object.pointer("/contentImage/thumbnailViewModel/overlays")
+                        .and_then(Value::as_array).is_some_and(|overlays| overlays.iter().any(|overlay|
+                            overlay.pointer("/thumbnailBottomOverlayViewModel/badges")
+                                .and_then(Value::as_array).is_some_and(|badges| badges.iter().any(|badge|
+                                    badge.pointer("/thumbnailBadgeViewModel/badgeStyle").and_then(Value::as_str)
+                                        == Some("THUMBNAIL_OVERLAY_BADGE_STYLE_LIVE")))));
+                    if id.len() == 11 && live { return Some(id.to_owned()); }
+                }
+            }
+            object.values().find_map(find_live_video_id)
+        }
+        Value::Array(array) => array.iter().find_map(find_live_video_id),
+        _ => None,
+    }
 }
 
 fn normalize_youtube_channel(value: &str) -> Result<String, String> {
