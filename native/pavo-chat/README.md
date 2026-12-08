@@ -1,11 +1,16 @@
 # Pavo Chat + PavoCoins (native mod)
 
 This is the native Rust implementation for the PavoHorizon Pavo Chat mod.
-The current branch contains the native core and the bridge that inserts accepted
-provider messages into Horizon's real chat history. It is **not yet a complete
-or installable mod**: live provider transports, reward command dispatch,
-graphical reward editing, automatic persistence and native bundle packaging
-still need completion.
+The current branch connects PavoTTS Native to the PavoHorizon client. PavoTTS
+continues to own the existing Twitch, Kick and YouTube connections; this mod
+does not duplicate those providers. It accepts newline-delimited JSON over
+loopback TCP (127.0.0.1:38642) and inserts accepted messages into Horizon's
+actual chat history. The mod does not provide TTS, a floating bubble, a
+horizontal ticker or a separate chat HUD.
+
+The branch still needs a final native bundle build and in-game installation
+test before it can be called installable. PavoCoins reward command dispatch and
+the graphical reward editor are separate unfinished work.
 
 ## Implemented
 
@@ -14,10 +19,14 @@ still need completion.
 - /pavochat on|off|toggle|status with action-bar feedback.
 - Validated message model and bounded event-deduplicated feed.
 - Public runtime::ingest entry point for trusted provider adapters.
+- PavoTTS Native forwarding from its existing Twitch, Kick and YouTube
+  message pipeline to the local PavoHorizon bridge.
+- A loopback TCP receiver that supports multiple newline-delimited messages
+  per connection, rejects non-loopback peers and bounds each JSON frame.
 - Pending messages are drained on the client render thread and inserted with
   Horizon's native chat-line helper. They use the game's actual chat history,
   wrapping, scrollback, fading, focused chat screen and chat logging; no
-  separate HUD, horizontal overlay, floating bubble or TTS is used.
+  separate HUD, horizontal overlay, floating bubble or TTS is added by the mod.
 - Provider enable/disable checks and independent display filters.
 - PavoCoins balances keyed by provider + stable provider user ID.
 - Configurable interval awards, bot/owner exclusions, and !coins, !shop,
@@ -38,9 +47,10 @@ still need completion.
 
 | Area | Status |
 |---|---|
-| Twitch EventSub WebSocket OAuth/session/subscription | Pending |
-| YouTube Live chat stream/API-key or OAuth flow | Pending |
-| Kick official webhook integration and public relay | Pending |
+| Twitch message ingestion | Reused from PavoTTS Native |
+| YouTube Live message ingestion | Reused from PavoTTS Native |
+| Kick message ingestion | Reused from PavoTTS Native |
+| PavoTTS-to-game loopback bridge | Implemented; CI validation pending |
 | Normal in-game chat history insertion | Implemented |
 | Dispatching reward command sequences to active server | Pending |
 | Automatic ledger load and save after awards/redemptions | Implemented |
