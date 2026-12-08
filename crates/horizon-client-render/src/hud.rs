@@ -1378,13 +1378,6 @@ impl HudAtlas {
             )
             .into());
         }
-        if !reduced_names.is_empty() {
-            log::warn!(
-                "downscaled {} high-resolution resource-pack sprites to keep the shared atlas within {} MiB; no sprite entries were removed",
-                reduced_names.len(),
-                MAX_HUD_ATLAS_BYTES / (1024 * 1024)
-            );
-        }
         let present_names: HashSet<_> = images.iter().map(|image| image.0.as_str()).collect();
         translucent.retain(|name| present_names.contains(name.as_str()));
         // A multiple of 1024 rather than a power of two: the default resources
