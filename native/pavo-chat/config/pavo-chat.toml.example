@@ -1,6 +1,7 @@
 # Pavo Chat settings. This file mirrors the fields currently parsed by the native mod.
-# Provider credentials are not stored here; use environment variables or a secure
-# local secret store when provider transports are added.
+# Provider transports run directly inside the native mod. No PavoTTS process or
+# loopback relay is required. Twitch uses anonymous IRC, Kick uses its public
+# channel chat transport, and YouTube uses its public live-chat page data.
 
 [chat]
 enabled = true
@@ -20,7 +21,7 @@ channel = "ale5is"
 
 [youtube]
 enabled = true
-channel = ""
+channel = "@ale5is"
 
 [pavocoins]
 enabled = true
