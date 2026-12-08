@@ -26,7 +26,7 @@ impl Reward {
             return Err("invalid reward id");
         }
         if self.name.trim().is_empty() || self.name.len() > 64
-            || self.name.contains(['|', '\\n', '\\r'])
+            || self.name.contains(['|', '\n', '\r'])
             || self.name.chars().any(char::is_control) {
             return Err("invalid reward name");
         }
@@ -35,7 +35,7 @@ impl Reward {
         for command in &self.commands {
             let command = command.trim();
             if command.is_empty() || command.len() > 256 { return Err("invalid command"); }
-            if command.contains([';', '\n', '\r', '\0']) || command.starts_with('/') || command.contains("..") { return Err("command contains forbidden syntax"); }
+            if command.contains([';', '|', '\n', '\r', '\0']) || command.starts_with('/') || command.contains("..") { return Err("command contains forbidden syntax"); }
             if !command.contains("{player}") { return Err("every command must target {player}"); }
             let without_player = command.replace("{player}", "");
             if command.matches("{player}").count() != 1 || without_player.contains(['{', '}']) { return Err("unsupported command placeholder"); }
@@ -46,12 +46,12 @@ impl Reward {
 
     pub fn serialize_catalogue(rewards: &[Self]) -> String {
         let mut output = String::from(
-            "# PavoCoins reward catalogue\\n# id|name|cost|command 1 ;; command 2\\n# The streamer confirms each server-side result with /pavochat confirm.\\n"
+            "# PavoCoins reward catalogue\n# id|name|cost|command 1 ;; command 2\n# The streamer confirms each server-side result with /pavochat confirm.\n"
         );
         for reward in rewards {
             if reward.validate().is_err() { continue; }
             output.push_str(&format!(
-                "{}|{}|{}|{}\\n",
+                "{}|{}|{}|{}\n",
                 reward.id, reward.name, reward.cost, reward.commands.join(" ;; ")
             ));
         }
