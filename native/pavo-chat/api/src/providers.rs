@@ -1,7 +1,7 @@
 //! Native provider transports for Pavo Chat.
 //! The client connects directly from the mod; no PavoTTS process or local relay is used.
 
-use crate::{chat::ChatMessage, runtime, settings::{self, ProviderSettings, Settings}};
+use crate::{chat::ChatMessage, commands, runtime, settings::{self, ProviderSettings, Settings}};
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{json, Value};
 use std::{
@@ -34,7 +34,7 @@ pub fn start_once() {
 }
 
 fn active(provider: &ProviderSettings, global: &Settings) -> bool {
-    global.chat.enabled && provider.enabled && !provider.channel.trim().is_empty()
+    commands::enabled() && global.chat.enabled && provider.enabled && !provider.channel.trim().is_empty()
 }
 
 fn unchanged(platform: &str, initial: &ProviderSettings) -> bool {
@@ -45,7 +45,7 @@ fn unchanged(platform: &str, initial: &ProviderSettings) -> bool {
         "youtube" => &current.youtube,
         _ => return false,
     };
-    current.chat.enabled && provider.enabled && provider.channel == initial.channel
+    commands::enabled() && current.chat.enabled && provider.enabled && provider.channel == initial.channel
 }
 
 fn emit(platform: &str, event_id: String, user_id: String, display_name: String, body: String) {
@@ -77,7 +77,7 @@ async fn twitch_loop() {
         }
         let channel = provider.channel.trim().trim_start_matches('#').to_ascii_lowercase();
         log::info!("Pavo Chat: connecting to Twitch chat for #{channel}");
-        match connect_async("wss://irc-ws.chat.twitch.tv:443").await {
+        match tokio::time::timeout(Duration::from_secs(15), connect_async("wss://irc-ws.chat.twitch.tv:443")).await.unwrap_or_else(|_| Err(tokio_tungstenite::tungstenite::Error::Io(std::io::Error::new(std::io::ErrorKind::TimedOut, "Twitch connect timeout")))) {
             Ok((socket, _)) => {
                 let (mut write, mut read) = socket.split();
                 let nick = format!("justinfan{}", 100_000_000u32 + (std::process::id() % 899_999_999));
@@ -185,7 +185,7 @@ async fn kick_loop() {
         // This is the same public-channel Pusher transport used by PavoTTS Native.
         // Kick's documented Events API is webhook-only and requires a public callback.
         let ws_url = format!("wss://ws-us2.pusher.com/app/34bf7a0ff419a2a775b9?protocol=7&client=js&version=8.5.0&flash=false");
-        match connect_async(&ws_url).await {
+        match tokio::time::timeout(Duration::from_secs(15), connect_async(&ws_url)).await.unwrap_or_else(|_| Err(tokio_tungstenite::tungstenite::Error::Io(std::io::Error::new(std::io::ErrorKind::TimedOut, "Kick connect timeout")))) {
             Ok((socket, _)) => {
                 let (mut write, mut read) = socket.split();
                 let mut subscribed = false;
@@ -502,5 +502,68 @@ fn collect_youtube_messages(value: &Value, out: &mut Vec<(String, String, String
         }
         Value::Array(array) => for child in array { collect_youtube_messages(child, out); },
         _ => {}
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn twitch_irc_tags_produce_normalized_chat_message() {
+        let line = r#"@badge-info=;badges=;display-name=Ale\\sS;id=evt-1;user-id=42 :ale!ale@ale.tmi.twitch.tv PRIVMSG #ale :hola desde Twitch"#;
+        let parsed = parse_twitch_privmsg(line).unwrap();
+        assert_eq!(parsed.0, "evt-1");
+        assert_eq!(parsed.1, "42");
+        assert_eq!(parsed.2, "Ale S");
+        assert_eq!(parsed.3, "hola desde Twitch");
+    }
+
+    #[test]
+    fn twitch_ignores_non_chat_irc_frames() {
+        assert!(parse_twitch_privmsg("PING :tmi.twitch.tv").is_none());
+    }
+
+    #[test]
+    fn kick_chat_event_extracts_sender_and_message() {
+        let data = json!({
+            "id": "kick-event-9",
+            "sender": {"id": 123, "username": "viewer"},
+            "content": "hola Kick"
+        });
+        let parsed = parse_kick_message(&data, "{}").unwrap();
+        assert_eq!(parsed.0, "kick-event-9");
+        assert_eq!(parsed.1, "123");
+        assert_eq!(parsed.2, "viewer");
+        assert_eq!(parsed.3, "hola Kick");
+    }
+
+    #[test]
+    fn youtube_renderer_extracts_text_and_author_id() {
+        let value = json!({
+            "liveChatTextMessageRenderer": {
+                "id": "yt-event-1",
+                "authorExternalChannelId": "UCviewer",
+                "authorName": {"simpleText": "Viewer"},
+                "message": {"runs": [{"text": "hola "}, {"text": "YouTube"}]}
+            }
+        });
+        let mut messages = Vec::new();
+        collect_youtube_messages(&value, &mut messages);
+        assert_eq!(messages, vec![("yt-event-1".into(), "UCviewer".into(), "Viewer".into(), "hola YouTube".into())]);
+    }
+
+    #[test]
+    fn youtube_continuation_uses_server_poll_interval() {
+        let value = json!({
+            "continuations": [{
+                "timedContinuationData": {
+                    "continuation": "next-page",
+                    "timeoutMs": 5000
+                }
+            }]
+        });
+        let (token, delay) = find_continuation_with_delay(&value).unwrap();
+        assert_eq!(token, "next-page");
+        assert_eq!(delay, Duration::from_secs(5));
     }
 }
