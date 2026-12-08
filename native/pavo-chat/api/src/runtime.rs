@@ -1,0 +1,152 @@
+use crate::{chat::{ChatMessage, MessageFeed}, commands, economy::{Economy, rewards}, settings};
+use std::sync::{Mutex, OnceLock};
+use std::time::Instant;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum IngestResult {
+    Disabled,
+    ProviderDisabled,
+    DuplicateOrInvalid,
+    MessageAccepted,
+    Reply(String),
+    Redeem { reply: String, commands: Vec<String> },
+}
+
+#[derive(Default)]
+struct Runtime {
+    feed: MessageFeed,
+    economy: Economy,
+}
+
+impl Default for MessageFeed {
+    fn default() -> Self { Self::new(8) }
+}
+
+static RUNTIME: OnceLock<Mutex<Runtime>> = OnceLock::new();
+
+/// Accept one normalized provider message. The provider adapter must authenticate
+/// the source and supply the provider's stable user ID and unique event ID.
+pub fn ingest(message: ChatMessage, streamer_player: &str, now: Instant) -> IngestResult {
+    if !commands::enabled() { return IngestResult::Disabled; }
+    let config = settings::current();
+    if !config.chat.enabled { return IngestResult::Disabled; }
+
+    let provider = match message.platform.as_str() {
+        "twitch" => &config.twitch,
+        "kick" => &config.kick,
+        "youtube" => &config.youtube,
+        _ => return IngestResult::ProviderDisabled,
+    };
+    if !provider.enabled { return IngestResult::ProviderDisabled; }
+
+    let show = match message.platform.as_str() {
+        "twitch" => config.chat.show_twitch,
+        "kick" => config.chat.show_kick,
+        "youtube" => config.chat.show_youtube,
+        _ => false,
+    };
+
+    let runtime = RUNTIME.get_or_init(|| Mutex::new(Runtime::default()));
+    let Ok(mut runtime) = runtime.lock() else { return IngestResult::DuplicateOrInvalid; };
+    runtime.feed.set_capacity(config.chat.max_visible_messages);
+    if show && !runtime.feed.push(message.clone()) {
+        return IngestResult::DuplicateOrInvalid;
+    }
+
+    if config.pavocoins.enabled {
+        runtime.economy.award(
+            &message.platform,
+            &message.user_id,
+            &message.display_name,
+            config.pavocoins.points_per_interval,
+            std::time::Duration::from_secs(config.pavocoins.award_interval_minutes.saturating_mul(60)),
+            now,
+        );
+    }
+
+    let mut words = message.body.split_whitespace();
+    let Some(command) = words.next() else { return IngestResult::MessageAccepted; };
+    match command.to_ascii_lowercase().as_str() {
+        "!coins" if config.pavocoins.enabled => {
+            let balance = runtime.economy.balance(&message.platform, &message.user_id);
+            IngestResult::Reply(format!("{} de {}: {}", config.pavocoins.display_name, message.display_name, balance))
+        }
+        "!shop" if config.pavocoins.enabled => {
+            let catalogue = rewards();
+            if catalogue.is_empty() {
+                IngestResult::Reply("La tienda no tiene recompensas configuradas.".into())
+            } else {
+                let entries = catalogue.iter().map(|r| format!("{}: {} ({} {})", r.id, r.name, r.cost, config.pavocoins.display_name)).collect::<Vec<_>>().join(" | ");
+                IngestResult::Reply(entries)
+            }
+        }
+        "!redeem" if config.pavocoins.enabled => {
+            let Some(id) = words.next() else {
+                return IngestResult::Reply("Uso: !redeem <id>".into());
+            };
+            if words.next().is_some() {
+                return IngestResult::Reply("Uso: !redeem <id>".into());
+            }
+            let Some(reward) = rewards().into_iter().find(|reward| reward.id == id) else {
+                return IngestResult::Reply("Recompensa no encontrada.".into());
+            };
+            match runtime.economy.redeem(&message.platform, &message.user_id, &reward, streamer_player, now) {
+                Ok(commands) => IngestResult::Redeem {
+                    reply: format!("{} canjeó {}.", message.display_name, reward.name),
+                    commands,
+                },
+                Err("not enough points") => IngestResult::Reply(format!("No tienes suficientes {}.", config.pavocoins.display_name)),
+                Err("redemption cooldown") => IngestResult::Reply("Espera antes de volver a canjear.".into()),
+                Err(_) => IngestResult::Reply("No se pudo completar el canje.".into()),
+            }
+        }
+        _ => IngestResult::MessageAccepted,
+    }
+}
+
+/// Snapshot for the future in-game renderer. Messages are newest-last.
+pub fn visible_messages() -> Vec<ChatMessage> {
+    RUNTIME.get_or_init(|| Mutex::new(Runtime::default()))
+        .lock().map(|runtime| runtime.feed.messages().cloned().collect()).unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::settings::{replace, Settings};
+
+    fn message(id: &str, body: &str) -> ChatMessage {
+        ChatMessage {
+            platform: "twitch".into(), event_id: id.into(), user_id: "viewer-42".into(),
+            display_name: "Viewer".into(), body: body.into(),
+        }
+    }
+
+    #[test]
+    fn ingest_filters_disabled_provider_and_deduplicates_events() {
+        let mut config = Settings::default();
+        config.twitch.enabled = true;
+        config.chat.enabled = true;
+        replace(config);
+        commands::handle("pavochat on");
+        assert_eq!(ingest(message("runtime-1", "hello"), "Streamer", Instant::now()), IngestResult::MessageAccepted);
+        assert_eq!(ingest(message("runtime-1", "hello again"), "Streamer", Instant::now()), IngestResult::DuplicateOrInvalid);
+        let mut config = Settings::default();
+        config.twitch.enabled = false;
+        replace(config);
+        assert_eq!(ingest(message("runtime-2", "hello"), "Streamer", Instant::now()), IngestResult::ProviderDisabled);
+    }
+
+    #[test]
+    fn viewer_commands_return_shop_balance_and_allowlisted_redemption() {
+        let mut config = Settings::default();
+        config.twitch.enabled = true;
+        config.pavocoins.points_per_interval = 1000;
+        replace(config);
+        let now = Instant::now();
+        let _ = ingest(message("runtime-3", "hello"), "Streamer", now);
+        assert!(matches!(ingest(message("runtime-4", "!coins"), "Streamer", now), IngestResult::Reply(text) if text.contains("1000")));
+        assert!(matches!(ingest(message("runtime-5", "!shop"), "Streamer", now), IngestResult::Reply(text) if text.contains("diamond")));
+        assert!(matches!(ingest(message("runtime-6", "!redeem diamond"), "Streamer", now), IngestResult::Redeem { commands, .. } if commands[0].contains("Streamer")));
+    }
+}
