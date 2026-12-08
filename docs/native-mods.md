@@ -1708,6 +1708,8 @@ API 410 adds `native_gui_render_post(batch, gui_hidden, focused)` draws after th
 
 API 411 adds Client-only Host snapshots of the window, connection, entities, interpolated model heads and profile skins; visual rays and block occlusion facts; atlas GUI painting, nine-slice widgets and tooltips; persisted mod key changes and a local action bar. client_start runs before connecting (a window need not exist yet), client_disconnecting before a real connection is discarded (not dimension travel), client_stopping once before final save/exit. menu_background can change a normal menu blur request (None disables it; finite 1..64 only). Bundles need "hooks": 411.
 
+API 412 adds `Host::client_chat_line(message)`: a client mod inserts a line into Horizon’s actual chat history, with the normal chat visibility rules, wrapping, scrolling, fading, focused chat screen and logging. It is intended for messages received from external chat providers; mods do not need to draw a second chat overlay. Bundles using it need "hooks": 412.
+
 ## What the launcher does
 
 **Developing a mod?** Run `horizon-launcher settings native-profile dev` once, or pick "Dev build" in the Mods page's
