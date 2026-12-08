@@ -339,12 +339,12 @@ async fn youtube_loop() {
                         if !baseline { emit("youtube", id, user_id, name, body); }
                     }
                     baseline = false;
-                    let Some(next) = find_continuation(&value) else {
+                    let Some((next, delay)) = find_continuation_with_delay(&value) else {
                         log::warn!("Pavo Chat: YouTube response did not include a continuation; reconnecting");
                         break;
                     };
                     continuation = next;
-                    tokio::time::sleep(Duration::from_secs(3)).await;
+                    tokio::time::sleep(delay).await;
                 }
             }
             Err(error) => log::warn!("Pavo Chat: YouTube discovery failed: {error}"),
@@ -445,23 +445,34 @@ fn find_live_chat_renderer(value: &Value) -> Option<Value> {
 }
 
 fn find_continuation(value: &Value) -> Option<String> {
+    find_continuation_with_delay(value).map(|(token, _)| token)
+}
+
+fn find_continuation_with_delay(value: &Value) -> Option<(String, Duration)> {
     match value {
         Value::Object(object) => {
             if let Some(continuations) = object.get("continuations").and_then(Value::as_array) {
                 for preferred in ["reloadContinuationData", "timedContinuationData", "invalidationContinuationData"] {
                     for item in continuations {
-                        if let Some(token) = item.get(preferred).and_then(|v| v.get("continuation")).and_then(Value::as_str) {
-                            if !token.is_empty() { return Some(token.to_owned()); }
+                        if let Some(data) = item.get(preferred) {
+                            if let Some(token) = data.get("continuation").and_then(Value::as_str) {
+                                if !token.is_empty() {
+                                    let milliseconds = data.get("timeoutMs").and_then(Value::as_u64)
+                                        .or_else(|| data.get("timeUntilLastMessageMsec").and_then(Value::as_u64))
+                                        .unwrap_or(3000).clamp(1000, 60000);
+                                    return Some((token.to_owned(), Duration::from_millis(milliseconds)));
+                                }
+                            }
                         }
                     }
                 }
             }
             for child in object.values() {
-                if let Some(found) = find_continuation(child) { return Some(found); }
+                if let Some(found) = find_continuation_with_delay(child) { return Some(found); }
             }
             None
         }
-        Value::Array(array) => array.iter().find_map(find_continuation),
+        Value::Array(array) => array.iter().find_map(find_continuation_with_delay),
         _ => None,
     }
 }
