@@ -6,7 +6,8 @@ mod economy;
 mod settings;
 
 use horizon_client::mod_api::{
-    Hooks, NativeConfig, NativeConfigFile, NativeConfigKind,
+    ConfigLoadingEvent, ConfigReloadingEvent, Hooks, Host, NativeConfig, NativeConfigKind,
+    RegisterConfigsEvent,
 };
 
 pub fn hooks() -> Box<dyn Hooks> {
@@ -16,19 +17,20 @@ pub fn hooks() -> Box<dyn Hooks> {
 struct PavoChat;
 
 impl Hooks for PavoChat {
-    fn register_configs(&self, configs: &mut Vec<NativeConfig>) {
-        configs.push(NativeConfig::new(
+    fn register_configs(&self, _host: &mut dyn Host, event: &mut RegisterConfigsEvent<'_>) {
+        event.configs.push(NativeConfig::new(
             "pavo_chat",
             NativeConfigKind::Client,
             settings::DEFAULT_CONFIG,
         ));
-        configs.push(
+        event.configs.push(
             NativeConfig::new("pavo_chat", NativeConfigKind::Client, economy::DEFAULT_REWARDS)
                 .file("pavo-chat/pavocoins-rewards.txt"),
         );
     }
 
-    fn config_loading(&self, config: &NativeConfigFile) {
+    fn config_loading(&self, _host: &mut dyn Host, event: &mut ConfigLoadingEvent<'_>) {
+        let config = event.config;
         if config.mod_id != "pavo_chat" {
             return;
         }
@@ -48,8 +50,25 @@ impl Hooks for PavoChat {
         }
     }
 
-    fn config_reloading(&self, config: &NativeConfigFile) {
-        self.config_loading(config);
+    fn config_reloading(&self, _host: &mut dyn Host, event: &mut ConfigReloadingEvent<'_>) {
+        let config = event.config;
+        if config.mod_id != "pavo_chat" {
+            return;
+        }
+        if config.file == "pavo-chat/pavocoins-rewards.txt" {
+            economy::replace_rewards(economy::Reward::parse_catalogue(&config.text));
+            log::info!("Pavo Chat: reloaded PavoCoins reward catalogue");
+            return;
+        }
+        match settings::Settings::parse(&config.text) {
+            Ok(settings) => {
+                settings::replace(settings);
+                log::info!("Pavo Chat: reloaded client configuration");
+            }
+            Err(error) => {
+                log::warn!("Pavo Chat: invalid config reload; keeping previous settings: {error}");
+            }
+        }
     }
 }
 
