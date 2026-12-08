@@ -18,9 +18,6 @@ struct Runtime {
     economy: Economy,
 }
 
-impl Default for MessageFeed {
-    fn default() -> Self { Self::new(8) }
-}
 
 static RUNTIME: OnceLock<Mutex<Runtime>> = OnceLock::new();
 
