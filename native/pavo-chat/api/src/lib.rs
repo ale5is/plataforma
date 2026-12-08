@@ -142,9 +142,12 @@ mod tests {
         economy.award("twitch", "user:with:colon", "Viewer", 75, Duration::ZERO, now);
         economy.award("kick", "user:with:colon", "Viewer", 25, Duration::ZERO, now);
         economy.save_atomic(&path).unwrap();
+        // A second snapshot must replace the existing file (notably on Windows).
+        economy.award("twitch", "user:with:colon", "Viewer", 25, Duration::ZERO, now + Duration::from_secs(1));
+        economy.save_atomic(&path).unwrap();
 
         let loaded = Economy::load(&path).unwrap();
-        assert_eq!(loaded.balance("twitch", "user:with:colon"), 75);
+        assert_eq!(loaded.balance("twitch", "user:with:colon"), 100);
         assert_eq!(loaded.balance("kick", "user:with:colon"), 25);
         std::fs::remove_file(&path).unwrap();
     }
