@@ -10,7 +10,7 @@ pub mod runtime;
 
 use horizon_client::mod_api::{
     CommandEvent, CommandsEvent, ConfigLoadingEvent, ConfigReloadingEvent, Flow, Hooks, Host,
-    NativeConfig, NativeConfigKind, RegisterConfigsEvent, Text,
+    GuiLayerPostEvent, NativeConfig, NativeConfigKind, RegisterConfigsEvent, Text,
 };
 
 pub fn hooks() -> Box<dyn Hooks> {
@@ -30,6 +30,27 @@ impl Hooks for PavoChat {
             Flow::Cancel
         } else {
             Flow::Continue
+        }
+    }
+
+    fn gui_layer_post(&self, host: &mut dyn Host, event: &mut GuiLayerPostEvent<'_>) {
+        if event.layer != "chat" {
+            return;
+        }
+        let config = settings::current();
+        for message in runtime::drain_chat_messages() {
+            let platform = if config.chat.show_platform_badge {
+                match message.platform.as_str() {
+                    "twitch" => "[Twitch] ",
+                    "kick" => "[Kick] ",
+                    "youtube" => "[YouTube] ",
+                    _ => "",
+                }
+            } else {
+                ""
+            };
+            let line = format!("{platform}{}: {}", message.display_name, message.body);
+            host.client_chat_line(Text::literal(line));
         }
     }
 
