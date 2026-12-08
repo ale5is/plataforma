@@ -1,0 +1,117 @@
+use serde::Deserialize;
+use std::sync::{OnceLock, RwLock};
+
+pub const DEFAULT_CONFIG: &str = r#"
+[chat]
+enabled = true
+show_twitch = true
+show_kick = true
+show_youtube = true
+show_platform_badge = true
+max_visible_messages = 8
+
+[twitch]
+enabled = true
+channel = "ale5is14"
+
+[kick]
+enabled = true
+channel = "ale5is"
+
+[youtube]
+enabled = true
+channel = ""
+
+[pavocoins]
+enabled = true
+display_name = "PavoCoins"
+award_interval_minutes = 5
+points_per_interval = 10
+ignore_bots = true
+ignore_owner = false
+"#;
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    pub chat: ChatSettings,
+    pub twitch: ProviderSettings,
+    pub kick: ProviderSettings,
+    pub youtube: ProviderSettings,
+    pub pavocoins: CoinsSettings,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(default)]
+pub struct ChatSettings {
+    pub enabled: bool,
+    pub show_twitch: bool,
+    pub show_kick: bool,
+    pub show_youtube: bool,
+    pub show_platform_badge: bool,
+    pub max_visible_messages: usize,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(default)]
+pub struct ProviderSettings {
+    pub enabled: bool,
+    pub channel: String,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(default)]
+pub struct CoinsSettings {
+    pub enabled: bool,
+    pub display_name: String,
+    pub award_interval_minutes: u64,
+    pub points_per_interval: u64,
+    pub ignore_bots: bool,
+    pub ignore_owner: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self::parse(DEFAULT_CONFIG).expect("built-in Pavo Chat config is valid")
+    }
+}
+impl Default for ChatSettings {
+    fn default() -> Self { Self { enabled: true, show_twitch: true, show_kick: true, show_youtube: true, show_platform_badge: true, max_visible_messages: 8 } }
+}
+impl Default for ProviderSettings {
+    fn default() -> Self { Self { enabled: false, channel: String::new() } }
+}
+impl Default for CoinsSettings {
+    fn default() -> Self { Self { enabled: true, display_name: "PavoCoins".into(), award_interval_minutes: 5, points_per_interval: 10, ignore_bots: true, ignore_owner: false } }
+}
+
+impl Settings {
+    pub fn parse(input: &str) -> Result<Self, toml::de::Error> {
+        let parsed: Self = toml::from_str(input)?;
+        Ok(parsed.sanitized())
+    }
+
+    fn sanitized(mut self) -> Self {
+        self.chat.max_visible_messages = self.chat.max_visible_messages.clamp(1, 20);
+        self.pavocoins.award_interval_minutes = self.pavocoins.award_interval_minutes.clamp(1, 1440);
+        self.pavocoins.points_per_interval = self.pavocoins.points_per_interval.clamp(1, 1_000_000);
+        self.pavocoins.display_name = self.pavocoins.display_name.chars().take(24).collect();
+        for provider in [&mut self.twitch, &mut self.kick, &mut self.youtube] {
+            provider.channel = provider.channel.trim().trim_start_matches('#').chars().take(100).collect();
+        }
+        self
+    }
+}
+
+static SETTINGS: OnceLock<RwLock<Settings>> = OnceLock::new();
+
+pub fn current() -> Settings {
+    SETTINGS.get_or_init(|| RwLock::new(Settings::default()))
+        .read().map(|s| s.clone()).unwrap_or_default()
+}
+
+pub fn replace(settings: Settings) {
+    if let Ok(mut current) = SETTINGS.get_or_init(|| RwLock::new(Settings::default())).write() {
+        *current = settings;
+    }
+}
