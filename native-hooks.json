@@ -719,6 +719,10 @@
       "target": "horizon_client::game::native_client_services::Game<'_>::native_client_action_bar"
     },
     {
+      "name": "client_chat_line",
+      "target": "horizon_client::game::native_hooks::Game<'_>::native_client_chat_line"
+    },
+    {
       "name": "text_width",
       "target": "horizon_client::game::native_hooks::Game<'_>::native_text_width"
     },
