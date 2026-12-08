@@ -33,7 +33,7 @@ jobs:
       - name: Cache Cargo
         uses: Swatinem/rust-cache@v2
       - name: Resolve Horizon lockfile dependencies for native mod transports
-        run: cargo check --locked -p horizon-client --no-default-features --lib
+        run: cargo check -p horizon-client --no-default-features --lib
       - name: Commit newly pinned native-mod dependencies to the feature branch
         if: github.event_name == 'push'
         shell: bash
