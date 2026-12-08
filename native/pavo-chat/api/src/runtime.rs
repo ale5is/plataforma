@@ -136,7 +136,7 @@ pub fn ingest(message: ChatMessage, streamer_player: &str, now: Instant) -> Inge
             if id.is_none() || words.next().is_some() {
                 IngestResult::Reply("Uso: !redeem <id>".into())
             } else if let Some(reward) = rewards().into_iter().find(|reward| Some(reward.id.as_str()) == id) {
-                runtime.pending_redemptions.retain(|_, created| now.saturating_duration_since(*created) < std::time::Duration::from_secs(30));
+                runtime.pending_redemptions.retain(|_, created| now.saturating_duration_since(*created) < std::time::Duration::from_secs(120));
                 let pending_key = (message.platform.clone(), message.user_id.clone(), reward.id.clone());
                 if !runtime.pending_redemptions.is_empty() {
                     IngestResult::Reply("Hay un canje pendiente de confirmación. El streamer debe usar /pavochat confirm o /pavochat cancel.".into())
@@ -191,7 +191,7 @@ pub fn complete_redemption(platform: &str, user_id: &str, reward_id: &str) -> Re
     let prepared_at = runtime.pending_redemptions.get(&key).copied()
         .ok_or_else(|| "redemption is not pending".to_owned())?;
     let now = Instant::now();
-    if now.saturating_duration_since(prepared_at) > std::time::Duration::from_secs(30) {
+    if now.saturating_duration_since(prepared_at) > std::time::Duration::from_secs(120) {
         runtime.pending_redemptions.remove(&key);
         return Err("redemption reservation expired".into());
     }
@@ -219,7 +219,7 @@ pub fn confirm_pending_redemption() -> Result<String, String> {
         .map(|(key, at)| (key.clone(), *at))
         .ok_or_else(|| "No hay ningún canje pendiente.".to_owned())?;
     let now = Instant::now();
-    if now.saturating_duration_since(prepared_at) > std::time::Duration::from_secs(30) {
+    if now.saturating_duration_since(prepared_at) > std::time::Duration::from_secs(120) {
         runtime.pending_redemptions.remove(&key);
         return Err("El canje expiró; no se descontaron puntos.".into());
     }
@@ -250,7 +250,6 @@ pub fn cancel_pending_redemption() -> Result<String, String> {
 }
 
 /// Cancel a reserved reward when command execution fails; no points were deducted.
-pub fn cancel_redemption(platform: &str, user_id: &str, reward_id: &str) {/// Cancel a reserved reward when command execution fails; no points were deducted.
 pub fn cancel_redemption(platform: &str, user_id: &str, reward_id: &str) {
     if let Some(runtime) = RUNTIME.get() {
         if let Ok(mut runtime) = runtime.lock() {
