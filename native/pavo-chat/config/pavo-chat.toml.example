@@ -1,6 +1,6 @@
 # Pavo Chat settings. This file mirrors the fields currently parsed by the native mod.
-# Provider transports run directly inside the native mod. No PavoTTS process or
-# loopback relay is required. Twitch uses anonymous IRC, Kick uses its public
+# Provider transports run directly inside the native mod. No external chat
+# bridge or loopback relay is required. Twitch uses anonymous IRC, Kick uses its public
 # channel chat transport, and YouTube uses its public live-chat page data.
 
 [chat]

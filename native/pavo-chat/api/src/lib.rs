@@ -83,7 +83,7 @@ fn draw_reward_editor(host: &dyn Host, event: &mut ScreenRenderPostEvent<'_>) {
     let Ok(state) = editor_state().lock() else { return; };
     let [origin_x, origin_y, screen_w, screen_h] = event.screen.rect;
     let panel_w = 640.0_f32.min((screen_w - 16.0).max(320.0));
-    let panel_h = 430.0_f32.min((screen_h - 16.0).max(280.0));
+    let panel_h = 448.0_f32.min((screen_h - 16.0).max(320.0));
     let left = origin_x + (screen_w - panel_w) * 0.5;
     let top = origin_y + (screen_h - panel_h) * 0.5;
     host.fill(event.batch, [left, top, panel_w, panel_h], 0xE5101724);
@@ -96,15 +96,15 @@ fn draw_reward_editor(host: &dyn Host, event: &mut ScreenRenderPostEvent<'_>) {
     let start = page * EDITOR_PAGE_SIZE;
     for slot in 0..EDITOR_PAGE_SIZE {
         let index = start + slot;
-        let row_y = top + 76.0 + slot as f32 * 78.0;
+        let row_y = top + 76.0 + slot as f32 * 86.0;
         let Some(reward) = state.rewards.get(index) else {
-            host.fill(event.batch, [left + 14.0, row_y, panel_w - 28.0, 70.0], 0x70202B3B);
+            host.fill(event.batch, [left + 14.0, row_y, panel_w - 28.0, 78.0], 0x70202B3B);
             continue;
         };
         let selected = index == state.selected;
         host.fill(
             event.batch,
-            [left + 14.0, row_y, panel_w - 28.0, 70.0],
+            [left + 14.0, row_y, panel_w - 28.0, 78.0],
             if selected { 0xD13A5878 } else { 0x90232F40 },
         );
         let heading = format!("{} — {} — {} PavoCoins", reward.id, reward.name, reward.cost);
@@ -113,37 +113,37 @@ fn draw_reward_editor(host: &dyn Host, event: &mut ScreenRenderPostEvent<'_>) {
             .map(|(i, command)| format!("{}: {}", i + 1, command))
             .collect::<Vec<_>>().join("  |  ");
         let lines = wrap_preview(&commands, 92);
-        for (line, content) in lines.iter().take(2).enumerate() {
+        for (line, content) in lines.iter().take(3).enumerate() {
             host.text(event.batch, content, [left + 24.0, row_y + 36.0 + line as f32 * 13.0], 0xC5D2E1, false);
         }
-        if lines.len() > 2 {
-            host.text(event.batch, "… secuencia larga; el catálogo conserva todos los comandos", [left + 24.0, row_y + 61.0], 0xA9BED4, false);
+        if lines.len() > 3 {
+            host.text(event.batch, "… secuencia larga; el catálogo conserva todos los comandos", [left + 24.0, row_y + 73.0], 0xA9BED4, false);
         }
     }
 
     let page_label = format!("Página {} de {}", page + 1, pages);
-    host.text(event.batch, &page_label, [left + 22.0, top + 318.0], 0xD6E2F0, false);
+    host.text(event.batch, &page_label, [left + 22.0, top + 338.0], 0xD6E2F0, false);
     let selected = state.rewards.get(state.selected);
     if let Some(reward) = selected {
-        host.text(event.batch, &format!("Precio seleccionado: {} PavoCoins", reward.cost), [left + 180.0, top + 318.0], 0xFFFFFF, true);
+        host.text(event.batch, &format!("Precio seleccionado: {} PavoCoins", reward.cost), [left + 180.0, top + 338.0], 0xFFFFFF, true);
     }
     let controls = [
         ("-100", left + 20.0), ("-10", left + 94.0), ("-1", left + 168.0),
         ("+1", left + 242.0), ("+10", left + 316.0), ("+100", left + 390.0),
     ];
     for (label, x) in controls {
-        host.fill(event.batch, [x, top + 340.0, 62.0, 28.0], 0xFF344B65);
-        host.text(event.batch, label, [x + 17.0, top + 358.0], 0xFFFFFF, true);
+        host.fill(event.batch, [x, top + 360.0, 62.0, 28.0], 0xFF344B65);
+        host.text(event.batch, label, [x + 17.0, top + 378.0], 0xFFFFFF, true);
     }
-    host.fill(event.batch, [left + panel_w - 186.0, top + 340.0, 72.0, 28.0], 0xFF344B65);
-    host.text(event.batch, "Anterior", [left + panel_w - 178.0, top + 358.0], 0xFFFFFF, false);
-    host.fill(event.batch, [left + panel_w - 106.0, top + 340.0, 88.0, 28.0], 0xFF344B65);
-    host.text(event.batch, "Siguiente", [left + panel_w - 100.0, top + 358.0], 0xFFFFFF, false);
-    host.fill(event.batch, [left + 20.0, top + 386.0, 100.0, 28.0], 0xFF276747);
-    host.text(event.batch, "Guardar", [left + 43.0, top + 404.0], 0xFFFFFF, true);
-    host.text(event.batch, "Escape: cerrar", [left + 132.0, top + 404.0], 0xA9BED4, false);
+    host.fill(event.batch, [left + panel_w - 186.0, top + 360.0, 72.0, 28.0], 0xFF344B65);
+    host.text(event.batch, "Anterior", [left + panel_w - 178.0, top + 378.0], 0xFFFFFF, false);
+    host.fill(event.batch, [left + panel_w - 106.0, top + 360.0, 88.0, 28.0], 0xFF344B65);
+    host.text(event.batch, "Siguiente", [left + panel_w - 100.0, top + 378.0], 0xFFFFFF, false);
+    host.fill(event.batch, [left + 20.0, top + 406.0, 100.0, 28.0], 0xFF276747);
+    host.text(event.batch, "Guardar", [left + 43.0, top + 424.0], 0xFFFFFF, true);
+    host.text(event.batch, "Escape: cerrar", [left + 132.0, top + 424.0], 0xA9BED4, false);
     if !state.status.is_empty() {
-        host.text(event.batch, &state.status, [left + 246.0, top + 404.0], 0xD6E2F0, false);
+        host.text(event.batch, &state.status, [left + 246.0, top + 424.0], 0xD6E2F0, false);
     }
 }
 
@@ -167,7 +167,7 @@ fn click_reward_editor(host: &dyn Host, event: &mut ScreenMouseButtonPressedPreE
     }
     let [origin_x, origin_y, screen_w, screen_h] = event.screen.rect;
     let panel_w = 640.0_f32.min((screen_w - 16.0).max(320.0));
-    let panel_h = 430.0_f32.min((screen_h - 16.0).max(280.0));
+    let panel_h = 448.0_f32.min((screen_h - 16.0).max(320.0));
     let left = origin_x + (screen_w - panel_w) * 0.5;
     let top = origin_y + (screen_h - panel_h) * 0.5;
     let [mouse_x, mouse_y] = event.screen.mouse;
@@ -178,21 +178,22 @@ fn click_reward_editor(host: &dyn Host, event: &mut ScreenMouseButtonPressedPreE
     let pages = state.rewards.len().div_ceil(EDITOR_PAGE_SIZE).max(1);
     let page = state.page.min(pages - 1);
     let start = page * EDITOR_PAGE_SIZE;
-    if (top + 76.0..top + 310.0).contains(&mouse_y) {
-        let slot = ((mouse_y - (top + 76.0)) / 78.0).floor() as usize;
+    if (top + 76.0..top + 334.0).contains(&mouse_y) {
+        let slot = ((mouse_y - (top + 76.0)) / 86.0).floor() as usize;
         if slot < EDITOR_PAGE_SIZE && start + slot < state.rewards.len() {
             state.selected = start + slot;
         }
         return Flow::Cancel;
     }
-    if (top + 340.0..top + 370.0).contains(&mouse_y) {
+    if (top + 360.0..top + 390.0).contains(&mouse_y) {
         let adjustments = [
             (left + 20.0, -100_i64), (left + 94.0, -10), (left + 168.0, -1),
             (left + 242.0, 1), (left + 316.0, 10), (left + 390.0, 100),
         ];
         for (x, delta) in adjustments {
             if (x..x + 62.0).contains(&mouse_x) {
-                if let Some(reward) = state.rewards.get_mut(state.selected) {
+                let selected = state.selected;
+                if let Some(reward) = state.rewards.get_mut(selected) {
                     reward.cost = if delta < 0 {
                         reward.cost.saturating_sub(delta.unsigned_abs()).max(1)
                     } else {
@@ -205,14 +206,16 @@ fn click_reward_editor(host: &dyn Host, event: &mut ScreenMouseButtonPressedPreE
         }
         if (left + panel_w - 186.0..left + panel_w - 114.0).contains(&mouse_x) {
             state.page = state.page.saturating_sub(1);
+            state.selected = (state.page * EDITOR_PAGE_SIZE).min(state.rewards.len().saturating_sub(1));
             return Flow::Cancel;
         }
         if (left + panel_w - 106.0..left + panel_w - 18.0).contains(&mouse_x) {
             state.page = (state.page + 1).min(pages.saturating_sub(1));
+            state.selected = (state.page * EDITOR_PAGE_SIZE).min(state.rewards.len().saturating_sub(1));
             return Flow::Cancel;
         }
     }
-    if (top + 386.0..top + 414.0).contains(&mouse_y)
+    if (top + 406.0..top + 434.0).contains(&mouse_y)
         && (left + 20.0..left + 120.0).contains(&mouse_x) {
         save_reward_editor(host, &mut state);
     }

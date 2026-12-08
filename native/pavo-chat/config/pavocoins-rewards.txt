@@ -1,7 +1,7 @@
 # PavoCoins reward catalogue
 # One reward per line: id|display name|cost|command 1 ;; command 2 ;; command 3
 # A viewer redeems the entire sequence with one command: !redeem <id>
-# You can change the name, price, and commands here; the in-game reward manager UI is planned.
+# Change names and command sequences here; Options > Mods lets you adjust prices in-game.
 # Only commands explicitly listed here may be dispatched.
 # {player} is replaced with the validated in-game streamer name.
 # Every command must target {player}; viewer text is never interpreted as a command.

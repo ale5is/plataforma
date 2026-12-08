@@ -1,9 +1,9 @@
 # Pavo Chat + PavoCoins (native mod)
 
 This is the native Rust implementation for the PavoHorizon Pavo Chat mod.
-All three chat transports now run inside the native PavoHorizon mod. The mod
-connects directly to Twitch, Kick and YouTube; PavoTTS Native and any local
-relay are not required. Received messages are inserted into Horizon's actual
+All three chat transports run directly inside the native PavoHorizon mod.
+The mod connects to Twitch, Kick and YouTube without an external chat bridge
+or local relay. Received messages are inserted into Horizon's actual
 chat history. The mod does not provide TTS, a floating bubble, a horizontal
 ticker or a separate chat HUD.
 
@@ -25,8 +25,8 @@ installation or live provider connectivity.
 - Validated message model and bounded event-deduplicated feed.
 - Native Twitch IRC-over-WebSocket reader with PING/PONG handling, display
   names, provider user IDs and message-event IDs.
-- Native Kick public chatroom discovery and Pusher WebSocket reader, following
-  the same direct-channel transport used by PavoTTS Native.
+- Native Kick public chatroom discovery and Pusher WebSocket reader using
+  Kick's public channel transport.
 - Native YouTube live-page discovery and InnerTube live-chat continuation
   polling, with baseline suppression and event-ID deduplication.
 - Provider reconnect loops and configurable channel names.
@@ -62,7 +62,6 @@ installation or live provider connectivity.
 | Twitch chat connection | Native anonymous IRC-over-WebSocket; may be limited by Twitch |
 | YouTube Live chat connection | Native public live-page/InnerTube polling |
 | Kick chat connection | Native public chatroom/Pusher transport; undocumented endpoint |
-| External PavoTTS bridge | Removed; not required |
 | Normal in-game chat history insertion | Implemented |
 | Dispatching reward command sequences to active server | Client submission implemented; remote server execution cannot be acknowledged by the client API, so streamer confirmation is required |
 | Automatic ledger load and save after awards/redemptions | Implemented |
@@ -94,9 +93,9 @@ installation or live provider connectivity.
   API key/OAuth token and a liveChatId:
   https://developers.google.com/youtube/data/reference/rest/v3/liveChatMessages/streamList
 - Kick's documented Events API delivers chat.message.sent by webhook and
-  requires a publicly reachable callback. This native client currently mirrors
-  PavoTTS Native's public Pusher channel transport instead of requiring an
-  external relay; that endpoint is undocumented and may change:
+  requires a publicly reachable callback. This native client uses Kick's
+  public Pusher channel transport instead of a webhook relay; that endpoint
+  is undocumented and may change:
   https://github.com/KickEngineering/KickDevDocs
 
 ## Security rules
