@@ -1,16 +1,15 @@
 # Pavo Chat + PavoCoins (native mod)
 
 This is the native Rust implementation for the PavoHorizon Pavo Chat mod.
-The current branch connects PavoTTS Native to the PavoHorizon client. PavoTTS
-continues to own the existing Twitch, Kick and YouTube connections; this mod
-does not duplicate those providers. It accepts newline-delimited JSON over
-loopback TCP (127.0.0.1:38642) and inserts accepted messages into Horizon's
-actual chat history. The mod does not provide TTS, a floating bubble, a
-horizontal ticker or a separate chat HUD.
+All three chat transports now run inside the native PavoHorizon mod. The mod
+connects directly to Twitch, Kick and YouTube; PavoTTS Native and any local
+relay are not required. Received messages are inserted into Horizon's actual
+chat history. The mod does not provide TTS, a floating bubble, a horizontal
+ticker or a separate chat HUD.
 
-The branch still needs a final native bundle build and in-game installation
-test before it can be called installable. PavoCoins reward command dispatch and
-the graphical reward editor are separate unfinished work.
+The branch still needs CI validation, a final native bundle build and an
+in-game installation test before it can be called installable. PavoCoins
+reward command dispatch and the graphical reward editor are separate work.
 
 ## Implemented
 
@@ -18,11 +17,14 @@ the graphical reward editor are separate unfinished work.
 - Client settings and reward catalogue registration/reload.
 - /pavochat on|off|toggle|status with action-bar feedback.
 - Validated message model and bounded event-deduplicated feed.
-- Public runtime::ingest entry point for trusted provider adapters.
-- PavoTTS Native forwarding from its existing Twitch, Kick and YouTube
-  message pipeline to the local PavoHorizon bridge.
-- A loopback TCP receiver that supports multiple newline-delimited messages
-  per connection, rejects non-loopback peers and bounds each JSON frame.
+- Native Twitch IRC-over-WebSocket reader with PING/PONG handling, display
+  names, provider user IDs and message-event IDs.
+- Native Kick public chatroom discovery and Pusher WebSocket reader, following
+  the same direct-channel transport used by PavoTTS Native.
+- Native YouTube live-page discovery and InnerTube live-chat continuation
+  polling, with baseline suppression and event-ID deduplication.
+- Provider reconnect loops and configurable channel names.
+- Public runtime::ingest entry point for the native provider adapters.
 - Pending messages are drained on the client render thread and inserted with
   Horizon's native chat-line helper. They use the game's actual chat history,
   wrapping, scrollback, fading, focused chat screen and chat logging; no
@@ -47,10 +49,10 @@ the graphical reward editor are separate unfinished work.
 
 | Area | Status |
 |---|---|
-| Twitch message ingestion | Reused from PavoTTS Native |
-| YouTube Live message ingestion | Reused from PavoTTS Native |
-| Kick message ingestion | Reused from PavoTTS Native |
-| PavoTTS-to-game loopback bridge | Implemented; CI validation pending |
+| Twitch chat connection | Native anonymous IRC-over-WebSocket; may be limited by Twitch |
+| YouTube Live chat connection | Native public live-page/InnerTube polling |
+| Kick chat connection | Native public chatroom/Pusher transport; undocumented endpoint |
+| External PavoTTS bridge | Removed; not required |
 | Normal in-game chat history insertion | Implemented |
 | Dispatching reward command sequences to active server | Pending |
 | Automatic ledger load and save after awards/redemptions | Implemented |
@@ -72,32 +74,31 @@ the graphical reward editor are separate unfinished work.
 
 ## Provider architecture requirements
 
-- Twitch: use documented EventSub WebSocket with user OAuth and
-  user:read:chat; handle welcome/session subscription, keepalive, reconnect
-  and duplicate IDs. Documentation:
+- Twitch's anonymous IRC endpoint is a compatibility transport, not the
+  documented EventSub API. For guaranteed access and private/restricted chats,
+  use a user access token with user:read:chat and EventSub WebSockets:
   https://dev.twitch.tv/docs/chat/authenticating/
-- YouTube Live: resolve the active broadcast's liveChatId and use
-  liveChatMessages.streamList where available, or list polling while
-  respecting pollingIntervalMillis and nextPageToken:
-  https://developers.google.com/youtube/v3/live/docs/liveChatMessages
-- Kick: its documented chat event delivery uses a publicly reachable webhook.
-  A local-only game client cannot receive that event directly; a public relay
-  with authenticated webhook verification is required. Do not scrape the site
-  or use private endpoints:
+- YouTube's InnerTube web endpoints are undocumented and may change. The
+  official API alternative is liveChatMessages.streamList or list, with an
+  API key/OAuth token and a liveChatId:
+  https://developers.google.com/youtube/data/reference/rest/v3/liveChatMessages/streamList
+- Kick's documented Events API delivers chat.message.sent by webhook and
+  requires a publicly reachable callback. This native client currently mirrors
+  PavoTTS Native's public Pusher channel transport instead of requiring an
+  external relay; that endpoint is undocumented and may change:
   https://github.com/KickEngineering/KickDevDocs
 
 ## Security rules
 
-1. Provider adapters must authenticate events before calling runtime::ingest.
-2. Never write OAuth tokens or API keys to logs or repository files.
-3. Keep balances keyed by provider + immutable provider user ID, never display
-   name.
-4. Deduplicate provider event IDs and award points no more than once per
+1. Never write access tokens or API keys to logs or repository files.
+2. Keep balances keyed by provider + stable provider user ID where the source
+   exposes one; never use display name when a stable ID is available.
+3. Deduplicate provider event IDs and award points no more than once per
    configured interval.
-5. Ignore bot and channel-owner awards when configured.
-6. Execute only owner-defined reward commands; never evaluate viewer-provided
+4. Ignore bot and channel-owner awards when configured.
+5. Execute only owner-defined reward commands; never evaluate viewer-provided
    command text.
-7. Charge only after the host confirms the complete command sequence succeeded;
+6. Charge only after the host confirms the complete command sequence succeeded;
    cancel the reservation without charging if dispatch fails.
-8. Do not advertise this mod as installable until a native .hnmod bundle is
+7. Do not advertise this mod as installable until a native .hnmod bundle is
    built against the target client and verified in-game.
