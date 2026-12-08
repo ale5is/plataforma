@@ -1,4 +1,6 @@
-# Pavo Chat settings (example; runtime parser/UI are not wired yet).
+# Pavo Chat settings. This file mirrors the fields currently parsed by the native mod.
+# Provider credentials are not stored here; use environment variables or a secure
+# local secret store when provider transports are added.
 
 [chat]
 enabled = true
@@ -6,39 +8,24 @@ show_twitch = true
 show_kick = true
 show_youtube = true
 show_platform_badge = true
-show_timestamps = false
 max_visible_messages = 8
-message_lifetime_seconds = 20
-command_prefix = "!"
-chat_toggle_command = "/pavochat"
 
 [twitch]
 enabled = true
 channel = "ale5is14"
-# OAuth is stored in the local secret store, never in this file.
 
 [kick]
 enabled = true
 channel = "ale5is"
-# OAuth is stored in the local secret store, never in this file.
 
 [youtube]
 enabled = true
 channel = ""
-# API key/OAuth is stored in the local secret store, never in this file.
 
 [pavocoins]
 enabled = true
 display_name = "PavoCoins"
 award_interval_minutes = 5
 points_per_interval = 10
-# A viewer can earn only once during each interval, even if they send many messages.
 ignore_bots = true
 ignore_owner = false
-announce_awards = true
-announce_redemptions = true
-balance_file = "pavocoins-balances.json"
-rewards_file = "pavocoins-rewards.txt"
-viewer_balance_command = "!coins"
-viewer_shop_command = "!shop"
-viewer_redeem_command = "!redeem"
