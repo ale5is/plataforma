@@ -22,10 +22,19 @@ impl Hooks for PavoChat {
             NativeConfigKind::Client,
             settings::DEFAULT_CONFIG,
         ));
+        configs.push(
+            NativeConfig::new("pavo_chat", NativeConfigKind::Client, economy::DEFAULT_REWARDS)
+                .file("pavo-chat/pavocoins-rewards.txt"),
+        );
     }
 
     fn config_loading(&self, config: &NativeConfigFile) {
         if config.mod_id != "pavo_chat" {
+            return;
+        }
+        if config.file == "pavo-chat/pavocoins-rewards.txt" {
+            economy::replace_rewards(economy::Reward::parse_catalogue(&config.text));
+            log::info!("Pavo Chat: loaded PavoCoins reward catalogue");
             return;
         }
         match settings::Settings::parse(&config.text) {
