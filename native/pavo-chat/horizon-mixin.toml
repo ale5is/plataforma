@@ -3,8 +3,7 @@ id = "pavo_chat"
 version = "0.1.0"
 
 [compatibility]
-# Filled with the tested Horizon revision when the native bundle is implemented.
-# Do not build this placeholder as a working mod yet.
+horizon_revision = "07f001e2d380d14cda99efb4a3843f785f4daac0"
 
 [api]
 path = "api"
