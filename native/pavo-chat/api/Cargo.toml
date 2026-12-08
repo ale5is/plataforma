@@ -11,3 +11,5 @@ horizon-client = { git = "https://github.com/ale5is/plataforma", rev = "07f001e2
 log = "0.4.34"
 serde = { version = "1.0.229", features = ["derive"] }
 toml = "1.1.6"
+
+[workspace]
