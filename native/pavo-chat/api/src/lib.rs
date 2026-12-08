@@ -3,12 +3,13 @@
 //! the economy core so they can be tested without opening a game connection.
 
 mod chat;
+mod commands;
 mod economy;
 mod settings;
 
 use horizon_client::mod_api::{
-    ConfigLoadingEvent, ConfigReloadingEvent, Hooks, Host, NativeConfig, NativeConfigKind,
-    RegisterConfigsEvent,
+    CommandEvent, CommandsEvent, ConfigLoadingEvent, ConfigReloadingEvent, Flow, Hooks, Host,
+    NativeConfig, NativeConfigKind, RegisterConfigsEvent,
 };
 
 pub fn hooks() -> Box<dyn Hooks> {
@@ -18,6 +19,18 @@ pub fn hooks() -> Box<dyn Hooks> {
 struct PavoChat;
 
 impl Hooks for PavoChat {
+    fn commands(&self, _host: &mut dyn Host, event: &mut CommandsEvent<'_>) {
+        event.commands.push("pavochat");
+    }
+
+    fn command(&self, _host: &mut dyn Host, event: &mut CommandEvent<'_>) -> Flow {
+        if commands::handle(&event.command) {
+            Flow::Cancel
+        } else {
+            Flow::Continue
+        }
+    }
+
     fn register_configs(&self, _host: &mut dyn Host, event: &mut RegisterConfigsEvent<'_>) {
         event.configs.push(NativeConfig::new(
             "pavo_chat",
