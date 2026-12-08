@@ -9,13 +9,18 @@ pub struct ChatMessage {
     pub body: String,
 }
 
-#[derive(Default)]
 pub struct MessageFeed {
     messages: VecDeque<ChatMessage>,
     seen: VecDeque<String>,
     seen_set: HashSet<String>,
     capacity: usize,
     dedupe_capacity: usize,
+}
+
+impl Default for MessageFeed {
+    fn default() -> Self {
+        Self::new(8)
+    }
 }
 
 impl MessageFeed {
@@ -93,6 +98,15 @@ mod tests {
             display_name: "Viewer".into(),
             body: body.into(),
         }
+    }
+
+    #[test]
+    fn default_feed_has_a_usable_bounded_capacity() {
+        let mut feed = MessageFeed::default();
+        for index in 0..9 {
+            assert!(feed.push(message("twitch", &index.to_string(), "hello")));
+        }
+        assert_eq!(feed.messages().count(), 8);
     }
 
     #[test]
