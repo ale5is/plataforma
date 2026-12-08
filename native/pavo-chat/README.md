@@ -1,11 +1,7 @@
 # Pavo Chat + PavoCoins (native mod)
 
 This directory is the implementation home for the PavoHorizon native mod.
-The native crate now registers and reloads its client configuration, parses
-the reward catalogue, and contains a tested PavoCoins economy core with local
-ledger load/save. Provider transports, in-game chat rendering, command routing,
-and the graphical reward editor are still missing. It is **not yet a working
-installable mod**.
+The native crate registers and reloads its client configuration and reward catalogue. It now has a bounded/deduplicated provider-message feed, a normalized ingestion API, `/pavochat` state handling, and tested PavoCoins balance/reward logic including `!coins`, `!shop` and `!redeem` parsing. The ingestion API returns allowlisted commands for a trusted host adapter; it does not execute them yet. Provider transports/authentication, the in-game horizontal renderer, the graphical reward editor, and automatic ledger lifecycle persistence are still missing. It is **not yet a working installable mod**.
 
 ## Intended features
 
@@ -52,7 +48,7 @@ The native-mod trust prompt applies. This bundle must pin or declare the exact
 native hooks API it uses. It must not be advertised as installable until its
 build succeeds against the target client revision.
 
-## Provider implementation notes
+## Current integration status\n\n| Area | Status |\n|---|---|\n| Native crate and Horizon API hook compilation | Implemented / CI-tested |\n| Client config and reward catalogue loading | Implemented |\n| Message validation, bounded feed and event deduplication | Implemented / unit-tested |\n| `/pavochat on\\|off\\|toggle\\|status` | Implemented |\n| `!coins`, `!shop`, `!redeem <id>` decision logic | Implemented / unit-tested |\n| Actual Twitch, Kick and YouTube connections | Not implemented |\n| Horizontal in-game chat rendering | Not implemented |\n| Sending reward command sequences to the active server | Not implemented |\n| Graphical reward editor | Not implemented |\n| Automatic balance load/save during game lifecycle | Not implemented; only primitives exist |\n| Packaged and installable `.hnmod` | Not built / not verified |\n\n## Provider implementation notes
 
 - Twitch: EventSub WebSocket chat events with the required user OAuth flow,
   welcome/session subscription, keepalive, reconnect and duplicate-event
