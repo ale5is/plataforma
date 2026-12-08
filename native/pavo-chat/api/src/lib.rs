@@ -75,7 +75,7 @@ mod tests {
         let mut economy = Economy::default();
         let now = Instant::now();
         economy.award("youtube", "user-1", "Viewer", 100, Duration::ZERO, now);
-        let reward = Reward { id: "diamond".into(), name: "Diamond".into(), cost: 60, command: "give {player} minecraft:diamond 1".into() };
+        let reward = Reward { id: "diamond".into(), name: "Diamond".into(), cost: 60, commands: vec!["give {player} minecraft:diamond 1".into()] };
         assert!(economy.redeem("youtube", "user-1", &reward, "Streamer", now).is_ok());
         assert_eq!(economy.balance("youtube", "user-1"), 40);
         assert!(economy.redeem("youtube", "user-1", &reward, "Streamer", now).is_err());
@@ -84,9 +84,9 @@ mod tests {
 
     #[test]
     fn reward_commands_reject_untrusted_command_syntax() {
-        let good = Reward { id: "diamond".into(), name: "Diamond".into(), cost: 10, command: "give {player} minecraft:diamond 1".into() };
+        let good = Reward { id: "diamond".into(), name: "Diamond".into(), cost: 10, commands: vec!["give {player} minecraft:diamond 1".into()] };
         assert!(good.validate().is_ok());
-        let bad = Reward { command: "say hello; op {viewer}".into(), ..good };
+        let bad = Reward { commands: vec!["say hello; op {player}".into()], ..good };
         assert!(bad.validate().is_err());
     }
 }
