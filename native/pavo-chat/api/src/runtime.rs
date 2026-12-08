@@ -1,6 +1,6 @@
 use crate::{chat::{ChatMessage, MessageFeed}, commands, economy::{Economy, rewards}, settings};
 use std::sync::{Mutex, OnceLock};
-use std::time::Instant;
+use std::{path::Path, time::Instant};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum IngestResult {
@@ -92,6 +92,23 @@ pub fn ingest(message: ChatMessage, streamer_player: &str, now: Instant) -> Inge
         }
         _ => IngestResult::MessageAccepted,
     }
+}
+
+/// Restore PavoCoins from the configured local ledger path.
+pub fn load_ledger(path: &Path) -> Result<(), String> {
+    let economy = Economy::load(path)?;
+    let runtime = RUNTIME.get_or_init(|| Mutex::new(Runtime::default()));
+    let mut runtime = runtime.lock().map_err(|_| "Pavo Chat runtime lock poisoned".to_owned())?;
+    runtime.economy = economy;
+    Ok(())
+}
+
+/// Persist the current PavoCoins balances to the configured local ledger path.
+/// The game host should call this after awards/redemptions and on orderly shutdown.
+pub fn save_ledger(path: &Path) -> Result<(), String> {
+    let runtime = RUNTIME.get_or_init(|| Mutex::new(Runtime::default()));
+    let runtime = runtime.lock().map_err(|_| "Pavo Chat runtime lock poisoned".to_owned())?;
+    runtime.economy.save_atomic(path)
 }
 
 /// Snapshot for the future in-game renderer. Messages are newest-last.
