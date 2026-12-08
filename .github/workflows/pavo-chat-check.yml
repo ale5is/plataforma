@@ -12,6 +12,9 @@ on:
   pull_request:
     paths:
       - "native/pavo-chat/**"
+      - "tools/package_pavo_chat_hnmod.py"
+      - "crates/horizon-client/Cargo.toml"
+      - "Cargo.lock"
       - ".github/workflows/pavo-chat-check.yml"
   workflow_dispatch:
 
@@ -56,7 +59,9 @@ jobs:
         run: cargo build --manifest-path native/pavo-chat/api/Cargo.toml --release
 
       - name: Package the native .hnmod source bundle
-        run: python tools/package_pavo_chat_hnmod.py
+        run: |
+          python -m py_compile tools/package_pavo_chat_hnmod.py
+          python tools/package_pavo_chat_hnmod.py
 
       - name: Validate the .hnmod with Horizon's registry reader
         run: cargo run --locked -p cargo-horizon-mod -- horizon-mod check dist/pavo-chat-0.1.0.hnmod --json
