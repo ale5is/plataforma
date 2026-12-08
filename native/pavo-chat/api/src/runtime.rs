@@ -39,17 +39,10 @@ pub fn ingest(message: ChatMessage, streamer_player: &str, now: Instant) -> Inge
     };
     if !provider.enabled { return IngestResult::ProviderDisabled; }
 
-    let show = match message.platform.as_str() {
-        "twitch" => config.chat.show_twitch,
-        "kick" => config.chat.show_kick,
-        "youtube" => config.chat.show_youtube,
-        _ => false,
-    };
-
     let runtime = RUNTIME.get_or_init(|| Mutex::new(Runtime::default()));
     let Ok(mut runtime) = runtime.lock() else { return IngestResult::DuplicateOrInvalid; };
     runtime.feed.set_capacity(config.chat.max_visible_messages);
-    if show && !runtime.feed.push(message.clone()) {
+    if !runtime.feed.push(message.clone()) {
         return IngestResult::DuplicateOrInvalid;
     }
 
@@ -106,8 +99,15 @@ pub fn ingest(message: ChatMessage, streamer_player: &str, now: Instant) -> Inge
 
 /// Snapshot for the future in-game renderer. Messages are newest-last.
 pub fn visible_messages() -> Vec<ChatMessage> {
+    let config = settings::current();
+    if !commands::enabled() || !config.chat.enabled { return Vec::new(); }
     RUNTIME.get_or_init(|| Mutex::new(Runtime::default()))
-        .lock().map(|runtime| runtime.feed.messages().cloned().collect()).unwrap_or_default()
+        .lock().map(|runtime| runtime.feed.messages().filter(|message| match message.platform.as_str() {
+            "twitch" => config.chat.show_twitch,
+            "kick" => config.chat.show_kick,
+            "youtube" => config.chat.show_youtube,
+            _ => false,
+        }).cloned().collect()).unwrap_or_default()
 }
 
 #[cfg(test)]
