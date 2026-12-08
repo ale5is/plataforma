@@ -3421,13 +3421,7 @@ mod tests {
         let _ = fs::remove_dir_all(&root);
         let block = root.join("assets/minecraft/textures/block");
         fs::create_dir_all(&block).unwrap();
-        write_strip(
-            &block.join("wide.png"),
-            32,
-            16,
-            &[[17, 34, 51, 255]],
-            None,
-        );
+        write_strip(&block.join("wide.png"), 32, 16, &[[17, 34, 51, 255]], None);
         let atlas = HudAtlas::build(&root).unwrap();
         let rect = atlas.sprites["block/wide"];
         assert_eq!(rect.texels((atlas.width, atlas.height)), (32, 16));
