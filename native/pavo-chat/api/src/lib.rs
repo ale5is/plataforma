@@ -408,6 +408,35 @@ mod tests {
         assert!(bad.validate().is_err());
     }
     #[test]
+    fn reward_catalogue_serialization_round_trips_the_full_sequence() {
+        let rewards = vec![Reward {
+            id: "combo".into(),
+            name: "Combo troll".into(),
+            cost: 500,
+            commands: vec![
+                "effect give {player} minecraft:slowness 10 2 true".into(),
+                "playsound minecraft:entity.creeper.primed master {player} ~ ~ ~ 1 1".into(),
+            ],
+        }];
+        let encoded = Reward::serialize_catalogue(&rewards);
+        assert_eq!(Reward::parse_catalogue(&encoded), rewards);
+    }
+
+    #[test]
+    fn reward_catalogue_rejects_pipe_delimiters_in_commands_and_names() {
+        let bad_name = Reward {
+            id: "bad".into(), name: "Bad|name".into(), cost: 10,
+            commands: vec!["give {player} minecraft:stone 1".into()],
+        };
+        let bad_command = Reward {
+            id: "bad".into(), name: "Bad".into(), cost: 10,
+            commands: vec!["say {player} | op {player}".into()],
+        };
+        assert!(bad_name.validate().is_err());
+        assert!(bad_command.validate().is_err());
+    }
+
+    #[test]
     fn one_reward_parses_into_an_ordered_command_sequence() {
         let catalogue = "troll|Combo troll|500|effect give {player} minecraft:slowness 10 2 true ;; playsound minecraft:entity.creeper.primed master {player} ~ ~ ~ 1 1";
         let rewards = Reward::parse_catalogue(catalogue);
