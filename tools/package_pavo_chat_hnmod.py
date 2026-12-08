@@ -56,7 +56,7 @@ def main() -> None:
         "hooks": HOOKS_API,
     }
     entries: dict[str, bytes] = {
-        "horizon-native.json": (json.dumps(manifest, indent=2, sort_keys=True) + "\\n").encode(),
+        "horizon-native.json": (json.dumps(manifest, indent=2, sort_keys=True) + "\n").encode(),
         f"mixins/{MOD_ID}/horizon-mixin.toml": mixin_bytes,
         f"mixins/{MOD_ID}/api/Cargo.toml": api_manifest.read_bytes(),
         f"mixins/{MOD_ID}/README.md": (MOD / "README.md").read_bytes(),
@@ -67,7 +67,7 @@ def main() -> None:
 
     for name in entries:
         path = PurePosixPath(name)
-        if path.is_absolute() or any(part in ("", ".", "..") for part in path.parts) or "\\\\" in name or ":" in name:
+        if path.is_absolute() or any(part in ("", ".", "..") for part in path.parts) or "\\" in name or ":" in name:
             fail(f"unsafe archive path: {name}")
     if len(entries) > 512 or sum(map(len, entries.values())) > 64 * 1024 * 1024:
         fail("bundle exceeds Horizon's native source limits")
@@ -95,7 +95,7 @@ def main() -> None:
 
     digest = hashlib.sha256(output.read_bytes()).hexdigest()
     sums = output.parent / "SHA256SUMS"
-    sums.write_text(f"{digest}  {output.name}\\n", encoding="ascii")
+    sums.write_text(f"{digest}  {output.name}\n", encoding="ascii")
     print(f"Created {output}")
     print(f"SHA256 {digest}")
 
