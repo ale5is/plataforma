@@ -1,6 +1,6 @@
 use crate::{chat::{ChatMessage, MessageFeed}, commands, economy::{Economy, rewards}, settings};
 use std::sync::{Mutex, OnceLock};
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::{path::{Path, PathBuf}, time::Instant};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -18,6 +18,7 @@ struct Runtime {
     feed: MessageFeed,
     economy: Economy,
     pending_chat: VecDeque<ChatMessage>,
+    pending_redemptions: HashMap<(String, String, String), Instant>,
 }
 
 
@@ -119,12 +120,18 @@ pub fn ingest(message: ChatMessage, streamer_player: &str, now: Instant) -> Inge
             let Some(reward) = rewards().into_iter().find(|reward| reward.id == id) else {
                 return IngestResult::Reply("Recompensa no encontrada.".into());
             };
-            match runtime.economy.redeem(&message.platform, &message.user_id, &reward, streamer_player, now) {
+            runtime.pending_redemptions.retain(|_, created| now.saturating_duration_since(*created) < std::time::Duration::from_secs(30));
+            let pending_key = (message.platform.clone(), message.user_id.clone(), reward.id.clone());
+            if runtime.pending_redemptions.contains_key(&pending_key) {
+                return IngestResult::Reply("Ese canje todavía se está procesando.".into());
+            }
+            match runtime.economy.prepare_redeem(&message.platform, &message.user_id, &reward, streamer_player, now) {
                 Ok(commands) => {
-                    // Save the deduction before exposing commands to the host.
-                    persist_ledger(&runtime);
+                    // Reserve the reward, but do not charge until the host confirms
+                    // that the entire server command sequence succeeded.
+                    runtime.pending_redemptions.insert(pending_key, now);
                     IngestResult::Redeem {
-                        reply: format!("{} canjeó {}.", message.display_name, reward.name),
+                        reply: format!("{} solicitó {}.", message.display_name, reward.name),
                         commands,
                     }
                 },
@@ -134,6 +141,35 @@ pub fn ingest(message: ChatMessage, streamer_player: &str, now: Instant) -> Inge
             }
         }
         _ => IngestResult::MessageAccepted,
+    }
+}
+
+/// Commit a reserved reward after the host has executed every command successfully.
+pub fn complete_redemption(platform: &str, user_id: &str, reward_id: &str) -> Result<(), String> {
+    let reward = rewards().into_iter().find(|reward| reward.id == reward_id)
+        .ok_or_else(|| "reward not found".to_owned())?;
+    let runtime = RUNTIME.get_or_init(|| Mutex::new(Runtime::default()));
+    let mut runtime = runtime.lock().map_err(|_| "Pavo Chat runtime lock poisoned".to_owned())?;
+    let key = (platform.to_ascii_lowercase(), user_id.to_owned(), reward.id.clone());
+    if runtime.pending_redemptions.remove(&key).is_none() {
+        return Err("redemption is not pending".into());
+    }
+    runtime.economy.commit_redeem(platform, user_id, &reward, Instant::now())
+        .map_err(|error| error.to_owned())?;
+    persist_ledger(&runtime);
+    Ok(())
+}
+
+/// Cancel a reserved reward when command execution fails; no points were deducted.
+pub fn cancel_redemption(platform: &str, user_id: &str, reward_id: &str) {
+    if let Some(runtime) = RUNTIME.get() {
+        if let Ok(mut runtime) = runtime.lock() {
+            runtime.pending_redemptions.remove(&(
+                platform.to_ascii_lowercase(),
+                user_id.to_owned(),
+                reward_id.to_owned(),
+            ));
+        }
     }
 }
 
