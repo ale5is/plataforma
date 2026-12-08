@@ -11,8 +11,10 @@ pub mod runtime;
 
 use horizon_client::mod_api::{
     CommandEvent, CommandsEvent, ConfigLoadingEvent, ConfigReloadingEvent, Flow, Hooks, Host,
-    GuiLayerPostEvent, NativeConfig, NativeConfigKind, RegisterConfigsEvent, Text,
+    GuiLayerPostEvent, NativeConfig, NativeConfigKind, RegisterConfigsEvent, ScreenMouseButtonPressedPreEvent,
+    ScreenRenderPostEvent, SettingsClickEvent, SettingsEvent, Text,
 };
+use std::sync::{Mutex, OnceLock};
 
 pub fn hooks() -> Box<dyn Hooks> {
     Box::new(PavoChat)
@@ -20,9 +22,234 @@ pub fn hooks() -> Box<dyn Hooks> {
 
 struct PavoChat;
 
+#[derive(Default)]
+struct RewardEditorState {
+    rewards: Vec<economy::Reward>,
+    page: usize,
+    selected: usize,
+    status: String,
+}
+
+static REWARD_EDITOR: OnceLock<Mutex<RewardEditorState>> = OnceLock::new();
+const EDITOR_PAGE_SIZE: usize = 3;
+
+fn editor_state() -> &'static Mutex<RewardEditorState> {
+    REWARD_EDITOR.get_or_init(|| Mutex::new(RewardEditorState::default()))
+}
+
+fn open_reward_editor(host: &mut dyn Host) {
+    if let Ok(mut state) = editor_state().lock() {
+        state.rewards = economy::rewards();
+        state.page = 0;
+        state.selected = 0;
+        state.status.clear();
+    }
+    if !host.mod_screen_open("pavo_chat") {
+        if let Ok(mut state) = editor_state().lock() {
+            state.status = "No se pudo abrir la ventana en esta pantalla.".into();
+        }
+    }
+}
+
+fn save_reward_editor(host: &dyn Host, state: &mut RewardEditorState) {
+    let content = economy::Reward::serialize_catalogue(&state.rewards);
+    let result = (|| -> Result<(), String> {
+        let directory = host.config_dir()?;
+        let path = directory.join("pavo-chat").join("pavocoins-rewards.txt");
+        let parent = path.parent().ok_or("invalid reward catalogue path")?;
+        std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+        let temporary = path.with_extension("txt.tmp");
+        std::fs::write(&temporary, content).map_err(|error| error.to_string())?;
+        #[cfg(windows)]
+        if path.exists() {
+            std::fs::remove_file(&path).map_err(|error| error.to_string())?;
+        }
+        std::fs::rename(&temporary, &path).map_err(|error| error.to_string())?;
+        Ok(())
+    })();
+    match result {
+        Ok(()) => {
+            economy::replace_rewards(state.rewards.clone());
+            state.status = "Recompensas guardadas en config/pavo-chat/.".into();
+        }
+        Err(error) => state.status = format!("No se pudo guardar: {error}"),
+    }
+}
+
+fn draw_reward_editor(host: &dyn Host, event: &mut ScreenRenderPostEvent<'_>) {
+    if host.mod_screen() != Some("pavo_chat") {
+        return;
+    }
+    let Ok(state) = editor_state().lock() else { return; };
+    let [origin_x, origin_y, screen_w, screen_h] = event.screen.rect;
+    let panel_w = 640.0_f32.min((screen_w - 16.0).max(320.0));
+    let panel_h = 430.0_f32.min((screen_h - 16.0).max(280.0));
+    let left = origin_x + (screen_w - panel_w) * 0.5;
+    let top = origin_y + (screen_h - panel_h) * 0.5;
+    host.fill(event.batch, [left, top, panel_w, panel_h], 0xE5101724);
+    host.fill(event.batch, [left, top, panel_w, 42.0], 0xFF20344D);
+    host.text(event.batch, "PavoCoins — Editor de recompensas", [left + 18.0, top + 16.0], 0xFFFFFF, true);
+    host.text(event.batch, "Selecciona una recompensa, ajusta su precio y guarda los cambios.", [left + 18.0, top + 57.0], 0xD6E2F0, false);
+
+    let pages = state.rewards.len().div_ceil(EDITOR_PAGE_SIZE).max(1);
+    let page = state.page.min(pages - 1);
+    let start = page * EDITOR_PAGE_SIZE;
+    for slot in 0..EDITOR_PAGE_SIZE {
+        let index = start + slot;
+        let row_y = top + 76.0 + slot as f32 * 78.0;
+        let Some(reward) = state.rewards.get(index) else {
+            host.fill(event.batch, [left + 14.0, row_y, panel_w - 28.0, 70.0], 0x70202B3B);
+            continue;
+        };
+        let selected = index == state.selected;
+        host.fill(
+            event.batch,
+            [left + 14.0, row_y, panel_w - 28.0, 70.0],
+            if selected { 0xD13A5878 } else { 0x90232F40 },
+        );
+        let heading = format!("{} — {} — {} PavoCoins", reward.id, reward.name, reward.cost);
+        host.text(event.batch, &heading, [left + 24.0, row_y + 16.0], 0xFFFFFF, true);
+        let commands = reward.commands.iter().enumerate()
+            .map(|(i, command)| format!("{}: {}", i + 1, command))
+            .collect::<Vec<_>>().join("  |  ");
+        let lines = wrap_preview(&commands, 92);
+        for (line, content) in lines.iter().take(2).enumerate() {
+            host.text(event.batch, content, [left + 24.0, row_y + 36.0 + line as f32 * 13.0], 0xC5D2E1, false);
+        }
+        if lines.len() > 2 {
+            host.text(event.batch, "… secuencia larga; el catálogo conserva todos los comandos", [left + 24.0, row_y + 61.0], 0xA9BED4, false);
+        }
+    }
+
+    let page_label = format!("Página {} de {}", page + 1, pages);
+    host.text(event.batch, &page_label, [left + 22.0, top + 318.0], 0xD6E2F0, false);
+    let selected = state.rewards.get(state.selected);
+    if let Some(reward) = selected {
+        host.text(event.batch, &format!("Precio seleccionado: {} PavoCoins", reward.cost), [left + 180.0, top + 318.0], 0xFFFFFF, true);
+    }
+    let controls = [
+        ("-100", left + 20.0), ("-10", left + 94.0), ("-1", left + 168.0),
+        ("+1", left + 242.0), ("+10", left + 316.0), ("+100", left + 390.0),
+    ];
+    for (label, x) in controls {
+        host.fill(event.batch, [x, top + 340.0, 62.0, 28.0], 0xFF344B65);
+        host.text(event.batch, label, [x + 17.0, top + 358.0], 0xFFFFFF, true);
+    }
+    host.fill(event.batch, [left + panel_w - 186.0, top + 340.0, 72.0, 28.0], 0xFF344B65);
+    host.text(event.batch, "Anterior", [left + panel_w - 178.0, top + 358.0], 0xFFFFFF, false);
+    host.fill(event.batch, [left + panel_w - 106.0, top + 340.0, 88.0, 28.0], 0xFF344B65);
+    host.text(event.batch, "Siguiente", [left + panel_w - 100.0, top + 358.0], 0xFFFFFF, false);
+    host.fill(event.batch, [left + 20.0, top + 386.0, 100.0, 28.0], 0xFF276747);
+    host.text(event.batch, "Guardar", [left + 43.0, top + 404.0], 0xFFFFFF, true);
+    host.fill(event.batch, [left + 128.0, top + 386.0, 100.0, 28.0], 0xFF4A3940);
+    host.text(event.batch, "Cerrar", [left + 158.0, top + 404.0], 0xFFFFFF, true);
+    if !state.status.is_empty() {
+        host.text(event.batch, &state.status, [left + 246.0, top + 404.0], 0xD6E2F0, false);
+    }
+}
+
+fn wrap_preview(input: &str, limit: usize) -> Vec<String> {
+    let mut lines = Vec::new();
+    let mut line = String::new();
+    for word in input.split_whitespace() {
+        if !line.is_empty() && line.len() + word.len() + 1 > limit {
+            lines.push(std::mem::take(&mut line));
+        }
+        if !line.is_empty() { line.push(' '); }
+        line.push_str(word);
+    }
+    if !line.is_empty() { lines.push(line); }
+    lines
+}
+
+fn click_reward_editor(host: &dyn Host, event: &mut ScreenMouseButtonPressedPreEvent<'_>) {
+    if host.mod_screen() != Some("pavo_chat") || event.button != 0 {
+        return;
+    }
+    event.canceled = true;
+    let [origin_x, origin_y, screen_w, screen_h] = event.screen.rect;
+    let panel_w = 640.0_f32.min((screen_w - 16.0).max(320.0));
+    let panel_h = 430.0_f32.min((screen_h - 16.0).max(280.0));
+    let left = origin_x + (screen_w - panel_w) * 0.5;
+    let top = origin_y + (screen_h - panel_h) * 0.5;
+    let [mouse_x, mouse_y] = event.screen.mouse;
+    if mouse_x < left || mouse_x > left + panel_w || mouse_y < top || mouse_y > top + panel_h {
+        return;
+    }
+    let Ok(mut state) = editor_state().lock() else { return; };
+    let pages = state.rewards.len().div_ceil(EDITOR_PAGE_SIZE).max(1);
+    let page = state.page.min(pages - 1);
+    let start = page * EDITOR_PAGE_SIZE;
+    if (top + 76.0..top + 310.0).contains(&mouse_y) {
+        let slot = ((mouse_y - (top + 76.0)) / 78.0).floor() as usize;
+        if slot < EDITOR_PAGE_SIZE && start + slot < state.rewards.len() {
+            state.selected = start + slot;
+        }
+        return;
+    }
+    if (top + 340.0..top + 370.0).contains(&mouse_y) {
+        let adjustments = [
+            (left + 20.0, -100_i64), (left + 94.0, -10), (left + 168.0, -1),
+            (left + 242.0, 1), (left + 316.0, 10), (left + 390.0, 100),
+        ];
+        for (x, delta) in adjustments {
+            if (x..x + 62.0).contains(&mouse_x) {
+                if let Some(reward) = state.rewards.get_mut(state.selected) {
+                    reward.cost = if delta < 0 {
+                        reward.cost.saturating_sub(delta.unsigned_abs()).max(1)
+                    } else {
+                        reward.cost.saturating_add(delta as u64).min(1_000_000)
+                    };
+                    state.status.clear();
+                }
+                return;
+            }
+        }
+        if (left + panel_w - 186.0..left + panel_w - 114.0).contains(&mouse_x) {
+            state.page = state.page.saturating_sub(1);
+            return;
+        }
+        if (left + panel_w - 106.0..left + panel_w - 18.0).contains(&mouse_x) {
+            state.page = (state.page + 1).min(pages.saturating_sub(1));
+            return;
+        }
+    }
+    if (top + 386.0..top + 414.0).contains(&mouse_y) {
+        if (left + 20.0..left + 120.0).contains(&mouse_x) {
+            save_reward_editor(host, &mut state);
+        } else if (left + 128.0..left + 228.0).contains(&mouse_x) {
+            host.mod_screen_close("pavo_chat");
+        }
+    }
+}
+
 impl Hooks for PavoChat {
     fn commands(&self, _host: &mut dyn Host, event: &mut CommandsEvent<'_>) {
         event.commands.push("pavochat");
+    }
+
+    fn settings(&self, _host: &mut dyn Host, event: &mut SettingsEvent<'_>) {
+        if event.mod_id == "pavo_chat" {
+            event.buttons.push("Editar recompensas PavoCoins".into());
+        }
+    }
+
+    fn settings_click(&self, host: &mut dyn Host, event: &mut SettingsClickEvent<'_>) {
+        if event.mod_id == "pavo_chat" && event.button == 0 {
+            open_reward_editor(host);
+        }
+    }
+
+    fn screen_render_post(&self, host: &dyn Host, event: &mut ScreenRenderPostEvent<'_>) {
+        draw_reward_editor(host, event);
+    }
+
+    fn screen_mouse_button_pressed_pre(
+        &self,
+        host: &dyn Host,
+        event: &mut ScreenMouseButtonPressedPreEvent<'_>,
+    ) {
+        click_reward_editor(host, event);
     }
 
     fn command(&self, host: &mut dyn Host, event: &mut CommandEvent<'_>) -> Flow {
