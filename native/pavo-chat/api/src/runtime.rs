@@ -99,7 +99,9 @@ pub fn ingest(message: ChatMessage, streamer_player: &str, now: Instant) -> Inge
     }
 
     if config.pavocoins.enabled
-        && !(config.pavocoins.ignore_bots && message.is_bot)
+        && !(config.pavocoins.ignore_bots && (
+            message.is_bot || config.pavocoins.matches_bot(&message.user_id, &message.display_name)
+        ))
         && !(config.pavocoins.ignore_owner && message.is_owner)
     {
         let awarded = runtime.economy.award(
@@ -223,10 +225,14 @@ pub fn confirm_pending_redemption() -> Result<String, String> {
         runtime.pending_redemptions.remove(&key);
         return Err("El canje expiró; no se descontaron puntos.".into());
     }
-    let reward = rewards().into_iter().find(|reward| reward.id == key.2)
-        .ok_or_else(|| "La recompensa ya no existe; no se descontaron puntos.".to_owned())?;
-    runtime.economy.commit_redeem(&key.0, &key.1, &reward, now)
-        .map_err(|error| error.to_owned())?;
+    let Some(reward) = rewards().into_iter().find(|reward| reward.id == key.2) else {
+        runtime.pending_redemptions.remove(&key);
+        return Err("La recompensa ya no existe; no se descontaron puntos.".into());
+    };
+    if let Err(error) = runtime.economy.commit_redeem(&key.0, &key.1, &reward, now) {
+        runtime.pending_redemptions.remove(&key);
+        return Err(error.to_owned());
+    }
     runtime.pending_redemptions.remove(&key);
     persist_ledger(&runtime);
     Ok(format!("Canje de {} confirmado. Se descontaron {} puntos.", reward.name, reward.cost))
