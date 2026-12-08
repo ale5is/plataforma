@@ -16,6 +16,11 @@ installation or live provider connectivity.
 
 - Native Horizon hook crate pinned to the tested Horizon API revision.
 - Client settings and reward catalogue registration/reload.
+- Pavo Chat is registered in Options > Mods with its own settings page and an
+  in-game PavoCoins editor: browse reward entries, inspect their command
+  sequences, adjust prices in steps, and save the catalogue back to
+  config/pavo-chat/pavocoins-rewards.txt. Command sequences themselves remain
+  editable in that file.
 - /pavochat on|off|toggle|status with action-bar feedback.
 - Validated message model and bounded event-deduplicated feed.
 - Native Twitch IRC-over-WebSocket reader with PING/PONG handling, display
@@ -62,8 +67,8 @@ installation or live provider connectivity.
 | Dispatching reward command sequences to active server | Client submission implemented; remote server execution cannot be acknowledged by the client API, so streamer confirmation is required |
 | Automatic ledger load and save after awards/redemptions | Implemented |
 | Final shutdown flush | Pending (balances are already saved on each change) |
-| Graphical reward editor (add/edit/delete/reorder/price) | Pending |
-| .hnmod packaging | CI packager and registry-reader validation implemented; awaiting CI result |
+| Graphical reward editor | Price browsing and adjustment implemented in Options > Mods; command text and add/remove/reorder remain in the catalogue file |
+| .hnmod packaging | CI packager, registry-reader validation and SHA-256 artifact upload implemented |
 | In-game install and live provider test | Pending |
 
 ## Files
