@@ -23,13 +23,16 @@ struct Runtime {
 
 
 static RUNTIME: OnceLock<Mutex<Runtime>> = OnceLock::new();
+#[cfg(not(test))]
 static LEDGER_INITIALIZED: OnceLock<()> = OnceLock::new();
 
+#[cfg(not(test))]
 fn configured_ledger_path() -> PathBuf {
     let file = settings::current().pavocoins.balance_file;
     std::env::current_dir().unwrap_or_default().join(file)
 }
 
+#[cfg(not(test))]
 fn ensure_ledger_loaded() {
     LEDGER_INITIALIZED.get_or_init(|| {
         let path = configured_ledger_path();
@@ -41,12 +44,20 @@ fn ensure_ledger_loaded() {
     });
 }
 
+#[cfg(not(test))]
 fn persist_ledger(runtime: &Runtime) {
     let path = configured_ledger_path();
     if let Err(error) = runtime.economy.save_atomic(&path) {
         log::warn!("Pavo Chat: could not save PavoCoins ledger: {error}");
     }
 }
+
+// Unit tests must not read or write a developer's real PavoCoins file.
+#[cfg(test)]
+fn ensure_ledger_loaded() {}
+
+#[cfg(test)]
+fn persist_ledger(_runtime: &Runtime) {}
 
 /// Accept one normalized provider message. The provider adapter must authenticate
 /// the source and supply the provider's stable user ID and unique event ID.
