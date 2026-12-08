@@ -20,7 +20,12 @@ implemented and tested. It is **not yet a working installable mod**.
   ID (not display name, so renames do not reset balances and same names on
   different platforms do not collide).
 - Viewer commands `!coins`, `!shop` and `!redeem <id>`, configurable in
-  `pavocoins-rewards.txt`.
+  `pavocoins-rewards.txt`. One redemption ID executes its complete ordered
+  command sequence and deducts the configured price once.
+- A dedicated **PavoCoins > Recompensas** settings window: list every reward,
+  add/remove rewards, edit display names and prices, and edit/reorder the
+  command sequence. Saving updates the local catalogue without requiring a
+  manual text-file edit. The text file remains the portable backup/import format.
 - Reward redemption deducts the balance atomically, records a redemption ID,
   and only runs a command from the local allowlist. No chat message may supply
   an arbitrary game command.
@@ -31,7 +36,8 @@ implemented and tested. It is **not yet a working installable mod**.
 ## Files
 
 - `config/pavo-chat.toml.example`: safe defaults and configurable intervals.
-- `config/pavocoins-rewards.txt`: editable reward catalogue.
+- `config/pavocoins-rewards.txt`: editable reward catalogue; `;;` separates
+  commands that execute together from one `!redeem <id>`.
 - `api/`: native Rust hook implementation (to be added after the exact
   host/network/chat hook contracts are wired and compile-tested).
 
