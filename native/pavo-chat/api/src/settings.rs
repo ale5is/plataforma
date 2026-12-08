@@ -29,6 +29,7 @@ award_interval_minutes = 5
 points_per_interval = 10
 ignore_bots = true
 ignore_owner = false
+balance_file = "pavocoins-balances.json"
 "#;
 
 #[derive(Clone, Debug, Deserialize)]
@@ -68,6 +69,7 @@ pub struct CoinsSettings {
     pub points_per_interval: u64,
     pub ignore_bots: bool,
     pub ignore_owner: bool,
+    pub balance_file: String,
 }
 
 impl Default for Settings {
@@ -88,7 +90,7 @@ impl Default for ProviderSettings {
     fn default() -> Self { Self { enabled: false, channel: String::new() } }
 }
 impl Default for CoinsSettings {
-    fn default() -> Self { Self { enabled: true, display_name: "PavoCoins".into(), award_interval_minutes: 5, points_per_interval: 10, ignore_bots: true, ignore_owner: false } }
+    fn default() -> Self { Self { enabled: true, display_name: "PavoCoins".into(), award_interval_minutes: 5, points_per_interval: 10, ignore_bots: true, ignore_owner: false, balance_file: "pavocoins-balances.json".into() } }
 }
 
 impl Settings {
@@ -102,6 +104,15 @@ impl Settings {
         self.pavocoins.award_interval_minutes = self.pavocoins.award_interval_minutes.clamp(1, 1440);
         self.pavocoins.points_per_interval = self.pavocoins.points_per_interval.clamp(1, 1_000_000);
         self.pavocoins.display_name = self.pavocoins.display_name.chars().take(24).collect();
+        let balance_file = std::path::Path::new(&self.pavocoins.balance_file);
+        if balance_file.is_absolute() || balance_file.components().count() != 1
+            || balance_file.file_name().is_none()
+            || self.pavocoins.balance_file.chars().any(char::is_control)
+        {
+            self.pavocoins.balance_file = "pavocoins-balances.json".into();
+        } else {
+            self.pavocoins.balance_file = self.pavocoins.balance_file.chars().take(128).collect();
+        }
         for provider in [&mut self.twitch, &mut self.kick, &mut self.youtube] {
             provider.channel = provider.channel.trim().trim_start_matches('#').chars().take(100).collect();
         }
