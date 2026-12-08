@@ -1,0 +1,10 @@
+[mod]
+id = "pavo_chat"
+version = "0.1.0"
+
+[compatibility]
+# Filled with the tested Horizon revision when the native bundle is implemented.
+# Do not build this placeholder as a working mod yet.
+
+[api]
+path = "api"
