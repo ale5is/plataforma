@@ -91,6 +91,8 @@ async fn twitch_loop() {
                     "CAP REQ :twitch.tv/tags twitch.tv/commands\r\n".to_owned(),
                     format!("JOIN #{channel}\r\n"),
                 ];
+                let connected_at = Instant::now();
+                let mut authenticated = false;
                 let mut failed = false;
                 for command in commands {
                     if write.send(Message::Text(command.into())).await.is_err() {
@@ -107,6 +109,7 @@ async fn twitch_loop() {
                                 match frame {
                                     Message::Text(text) => {
                                         for line in text.lines() {
+                                            if line.contains(" 001 ") { authenticated = true; }
                                             if line.starts_with("PING ") {
                                                 let pong = line.replacen("PING", "PONG", 1) + "\r\n";
                                                 let _ = write.send(Message::Text(pong.into())).await;
@@ -123,7 +126,10 @@ async fn twitch_loop() {
                                 }
                             }
                             _ = tokio::time::sleep(Duration::from_secs(2)) => {
-                                if !unchanged("twitch", &provider) { break; }
+                                if !unchanged("twitch", &provider)
+                                    || (!authenticated && connected_at.elapsed() >= Duration::from_secs(15)) {
+                                    break;
+                                }
                             }
                         }
                     }
@@ -197,10 +203,14 @@ async fn kick_loop() {
             Ok((socket, _)) => {
                 let (mut write, mut read) = socket.split();
                 let mut subscribed = false;
+                let connected_at = Instant::now();
+                let mut last_activity = Instant::now();
+                let mut heartbeat = tokio::time::interval(Duration::from_secs(30));
                 loop {
                     tokio::select! {
                         incoming = read.next() => {
                             let Some(Ok(frame)) = incoming else { break; };
+                            last_activity = Instant::now();
                             match frame {
                                 Message::Text(text) => {
                                     if let Ok(value) = serde_json::from_str::<Value>(&text) {
@@ -228,6 +238,17 @@ async fn kick_loop() {
                                 Message::Ping(payload) => { let _ = write.send(Message::Pong(payload)).await; }
                                 Message::Close(_) => break,
                                 _ => {}
+                            }
+                        }
+                        _ = heartbeat.tick() => {
+                            if (!subscribed && connected_at.elapsed() >= Duration::from_secs(20))
+                                || last_activity.elapsed() >= Duration::from_secs(90) {
+                                log::warn!("Pavo Chat: Kick Pusher heartbeat/handshake timed out");
+                                break;
+                            }
+                            let ping = json!({"event":"pusher:ping","data":{}});
+                            if write.send(Message::Text(ping.to_string().into())).await.is_err() {
+                                break;
                             }
                         }
                         _ = tokio::time::sleep(Duration::from_secs(2)) => {
