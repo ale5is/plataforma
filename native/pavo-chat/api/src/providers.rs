@@ -374,7 +374,7 @@ async fn youtube_session(client: &reqwest::Client, channel: &str) -> Result<(Val
     if initial.is_null() && video_id.is_none() {
         return Err("channel has no active live broadcast".into());
     }
-    let ytcfg = extract_embedded_json(&html, &["ytcfg.set(", "ytcfg.set (", "ytcfg.data_ = "])
+    let ytcfg = extract_merged_embedded_objects(&html, &["ytcfg.set(", "ytcfg.set (", "ytcfg.data_ = "])
         .ok_or_else(|| "could not locate YouTube client configuration".to_owned())?;
     let api_key = ytcfg.get("INNERTUBE_API_KEY").and_then(Value::as_str)
         .ok_or_else(|| "YouTube did not expose its InnerTube API key".to_owned())?.to_owned();
@@ -444,6 +444,46 @@ fn extract_embedded_json(html: &str, markers: &[&str]) -> Option<Value> {
         }
     }
     None
+}
+
+fn extract_merged_embedded_objects(html: &str, markers: &[&str]) -> Option<Value> {
+    let mut merged = serde_json::Map::new();
+    for marker in markers {
+        let mut search_from = 0;
+        while let Some(marker_at) = html[search_from..].find(marker).map(|i| i + search_from) {
+            let start = marker_at + marker.len();
+            let tail = html.get(start..)?.trim_start();
+            let offset = html.len() - tail.len();
+            let bytes = html.as_bytes();
+            if bytes.get(offset) != Some(&b'{') {
+                search_from = start;
+                continue;
+            }
+            let mut depth = 0i32;
+            let mut quoted = false;
+            let mut escaped = false;
+            let mut parsed_end = None;
+            for (i, byte) in bytes.iter().enumerate().skip(offset) {
+                let ch = *byte as char;
+                if quoted {
+                    if escaped { escaped = false; }
+                    else if ch == '\\' { escaped = true; }
+                    else if ch == '"' { quoted = false; }
+                } else if ch == '"' { quoted = true; }
+                else if ch == '{' { depth += 1; }
+                else if ch == '}' {
+                    depth -= 1;
+                    if depth == 0 { parsed_end = Some(i + 1); break; }
+                }
+            }
+            let Some(end) = parsed_end else { break; };
+            if let Ok(Value::Object(part)) = serde_json::from_slice::<Value>(&bytes[offset..end]) {
+                merged.extend(part);
+            }
+            search_from = end;
+        }
+    }
+    if merged.is_empty() { None } else { Some(Value::Object(merged)) }
 }
 
 fn find_live_chat_renderer(value: &Value) -> Option<Value> {
