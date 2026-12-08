@@ -2,10 +2,11 @@
 //! Provider transports and in-game rendering are deliberately separate from
 //! the economy core so they can be tested without opening a game connection.
 
-mod chat;
+pub mod chat;
 mod commands;
 mod economy;
 mod settings;
+pub mod runtime;
 
 use horizon_client::mod_api::{
     CommandEvent, CommandsEvent, ConfigLoadingEvent, ConfigReloadingEvent, Flow, Hooks, Host,
