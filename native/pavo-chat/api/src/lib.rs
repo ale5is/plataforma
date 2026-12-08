@@ -141,8 +141,7 @@ fn draw_reward_editor(host: &dyn Host, event: &mut ScreenRenderPostEvent<'_>) {
     host.text(event.batch, "Siguiente", [left + panel_w - 100.0, top + 358.0], 0xFFFFFF, false);
     host.fill(event.batch, [left + 20.0, top + 386.0, 100.0, 28.0], 0xFF276747);
     host.text(event.batch, "Guardar", [left + 43.0, top + 404.0], 0xFFFFFF, true);
-    host.fill(event.batch, [left + 128.0, top + 386.0, 100.0, 28.0], 0xFF4A3940);
-    host.text(event.batch, "Cerrar", [left + 158.0, top + 404.0], 0xFFFFFF, true);
+    host.text(event.batch, "Escape: cerrar", [left + 132.0, top + 404.0], 0xA9BED4, false);
     if !state.status.is_empty() {
         host.text(event.batch, &state.status, [left + 246.0, top + 404.0], 0xD6E2F0, false);
     }
@@ -217,8 +216,6 @@ fn click_reward_editor(host: &dyn Host, event: &mut ScreenMouseButtonPressedPreE
     if (top + 386.0..top + 414.0).contains(&mouse_y) {
         if (left + 20.0..left + 120.0).contains(&mouse_x) {
             save_reward_editor(host, &mut state);
-        } else if (left + 128.0..left + 228.0).contains(&mouse_x) {
-            host.mod_screen_close("pavo_chat");
         }
     }
 }
