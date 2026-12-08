@@ -29,3 +29,4 @@ award_interval_minutes = 5
 points_per_interval = 10
 ignore_bots = true
 ignore_owner = false
+balance_file = "pavocoins-balances.json"
