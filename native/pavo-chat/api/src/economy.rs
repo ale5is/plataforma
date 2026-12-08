@@ -70,8 +70,12 @@ impl Economy {
         let key = (platform.to_ascii_lowercase(), user_id.to_owned());
         let now_epoch = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
         let interval_secs = interval.as_secs();
-        if self.last_award.get(&key).is_some_and(|last| now.saturating_duration_since(*last) < interval)
-            || self.last_award_epoch.get(&key).is_some_and(|last| now_epoch.saturating_sub(*last) < interval_secs) { return 0; }
+        let cooling_down = if let Some(last) = self.last_award.get(&key) {
+            now.saturating_duration_since(*last) < interval
+        } else {
+            self.last_award_epoch.get(&key).is_some_and(|last| now_epoch.saturating_sub(*last) < interval_secs)
+        };
+        if cooling_down { return 0; }
         self.last_award.insert(key.clone(), now);
         self.last_award_epoch.insert(key.clone(), now_epoch);
         let balance = self.balances.entry(key).or_default();
