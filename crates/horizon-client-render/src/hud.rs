@@ -2927,6 +2927,8 @@ mod tests {
     fn shared_atlas_budget_accepts_common_32x_resource_packs() {
         // 4096-wide RGBA atlases reported by real 32x pack loads.
         let mib = 1024 * 1024u64;
+        // Prove the former 128 MiB ceiling rejected this 32x atlas.
+        assert!(128 * mib < 4096u64 * 12288 * 4);
         assert!(4096u64 * 12288 * 4 <= MAX_HUD_ATLAS_BYTES); // 192 MiB
         assert!(4096u64 * 14336 * 4 <= MAX_HUD_ATLAS_BYTES); // 224 MiB
         assert_eq!(MAX_HUD_ATLAS_BYTES, 256 * mib);
