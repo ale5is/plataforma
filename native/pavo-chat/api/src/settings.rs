@@ -169,6 +169,17 @@ mod tests {
     }
 
     #[test]
+    fn known_bot_names_are_normalized_and_match_provider_id_or_display_name() {
+        let mut settings = Settings::default();
+        settings.pavocoins.bot_usernames = vec!["@NightBot".into(), "  ".into(), "CustomBot".into()];
+        let coins = settings.sanitized().pavocoins;
+        assert_eq!(coins.bot_usernames, vec!["nightbot", "custombot"]);
+        assert!(coins.matches_bot("42", "NightBot"));
+        assert!(coins.matches_bot("custombot", "Viewer"));
+        assert!(!coins.matches_bot("42", "RegularViewer"));
+    }
+
+    #[test]
     fn ledger_filename_cannot_escape_the_game_directory() {
         let mut settings = Settings::default();
         settings.pavocoins.balance_file = "../outside.json".into();
