@@ -68,9 +68,17 @@ pub struct Economy {
 }
 
 impl Economy {
+    fn valid_identity(platform: &str, user_id: &str) -> bool {
+        matches!(platform, "twitch" | "kick" | "youtube")
+            && !user_id.is_empty()
+            && user_id.len() <= 256
+            && !user_id.chars().any(char::is_control)
+            && user_id.trim() == user_id
+    }
+
     /// Platform + stable provider user ID form the identity; display names may change.
     pub fn award(&mut self, platform: &str, user_id: &str, _display_name: &str, points: u64, interval: Duration, now: Instant) -> u64 {
-        if platform.is_empty() || user_id.is_empty() || points == 0 { return 0; }
+        if !Self::valid_identity(platform, user_id) || points == 0 { return 0; }
         let key = (platform.to_ascii_lowercase(), user_id.to_owned());
         let now_epoch = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
         let interval_secs = interval.as_secs();
@@ -95,7 +103,11 @@ impl Economy {
     /// must persist the ledger before executing the command and refund on failure.
     pub fn redeem(&mut self, platform: &str, user_id: &str, reward: &Reward, player: &str, now: Instant) -> Result<Vec<String>, &'static str> {
         reward.validate()?;
+        if !Self::valid_identity(platform, user_id) { return Err("invalid viewer identity"); }
         if player.is_empty() || !player.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' ) { return Err("invalid player name"); }
+        // Keep only live cooldown entries so a long-running stream cannot
+        // accumulate one stale map entry for every redemption ever made.
+        self.redeemed.retain(|_, last| now.saturating_duration_since(*last) < Duration::from_secs(3));
         let platform = platform.to_ascii_lowercase();
         let key = (platform.clone(), user_id.to_owned());
         let redemption_key = (platform, user_id.to_owned(), reward.id.clone());
