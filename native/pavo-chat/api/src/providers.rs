@@ -728,7 +728,19 @@ fn collect_youtube_messages(value: &Value, out: &mut Vec<(String, String, String
                     let id = renderer.get("id").and_then(Value::as_str).unwrap_or("").to_owned();
                     let author = renderer.pointer("/authorName/simpleText").and_then(Value::as_str).unwrap_or("YouTube").to_owned();
                     let body = renderer.pointer("/message/runs").and_then(Value::as_array)
-                        .map(|runs| runs.iter().filter_map(|r| r.get("text").and_then(Value::as_str)).collect::<String>())
+                        .map(|runs| {
+                            let mut text = String::new();
+                            for run in runs {
+                                if let Some(part) = run.get("text").and_then(Value::as_str) {
+                                    text.push_str(part);
+                                } else if text.is_empty() {
+                                    if let Some(shortcut) = run.pointer("/emoji/shortcuts/0").and_then(Value::as_str) {
+                                        text.push_str(shortcut);
+                                    }
+                                }
+                            }
+                            text
+                        })
                         .filter(|s| !s.is_empty())
                         .or_else(|| renderer.pointer("/headerSubtext/simpleText").and_then(Value::as_str).map(str::to_owned))
                         .unwrap_or_default();
