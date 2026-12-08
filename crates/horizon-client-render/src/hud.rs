@@ -355,73 +355,10 @@ fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
 }
 /// A packed atlas image: sprite name, size and RGBA pixels.
 type PackedImage = (String, u32, u32, Vec<u8>);
-/// Maximum GPU allocation for the shared HUD atlas. The block sprite arrays
-/// are separate GPU resources, so keeping this atlas bounded leaves room for
-/// them and the renderer's targets on integrated GPUs.
+/// Maximum GPU allocation for the shared HUD atlas. Resource-pack images keep
+/// their original pixels; an atlas over this limit fails the reload rather than
+/// silently resampling textures and changing their visual detail.
 const MAX_HUD_ATLAS_BYTES: u64 = 128 * 1024 * 1024;
-
-/// Downscale one oversized packed sprite without removing its name or entry.
-/// The atlas is re-laid out afterwards, so every sprite keeps its own gutter
-/// and UVs are rebuilt from the resized dimensions. Runtime-owned slots stay
-/// at their requested size.
-fn shrink_packed_image(image: &mut PackedImage, min_side: u32, bordered: bool) -> bool {
-    let (name, width, height, pixels) = image;
-    // Bitmap font sheets must retain their original texel dimensions:
-    // FontSet caches glyph UVs and advances against the source sheet. Resizing
-    // the packed sheet independently makes every GUI glyph sample the wrong
-    // texels, producing corrupted menu labels and HUD text.
-    if name.starts_with("horizon/") || name.starts_with("font/") || name.contains(":font/") {
-        return false;
-    }
-    let (old_width, old_height) = (*width, *height);
-    let border = if bordered { 1 } else { 0 };
-    let content_width = old_width.saturating_sub(2 * border).max(1);
-    let content_height = old_height.saturating_sub(2 * border).max(1);
-    if content_width.max(content_height) <= min_side.saturating_sub(2 * border) {
-        return false;
-    }
-    let new_content_width = ((content_width as f32 * 0.8).floor() as u32)
-        .max(min_side.saturating_sub(2 * border).min(content_width))
-        .max(1);
-    let new_content_height = ((content_height as f32 * 0.8).floor() as u32)
-        .max(min_side.saturating_sub(2 * border).min(content_height))
-        .max(1);
-    let new_width = new_content_width + 2 * border;
-    let new_height = new_content_height + 2 * border;
-    if (new_width, new_height) == (old_width, old_height) {
-        return false;
-    }
-    let mut resized = vec![0; (new_width as usize) * (new_height as usize) * 4];
-    for y in 0..new_height {
-        let source_y = if border != 0 && y == 0 {
-            0
-        } else if border != 0 && y == new_height - 1 {
-            old_height - 1
-        } else {
-            border
-                + (u64::from(y - border) * u64::from(content_height)
-                    / u64::from(new_content_height)) as u32
-        };
-        for x in 0..new_width {
-            let source_x = if border != 0 && x == 0 {
-                0
-            } else if border != 0 && x == new_width - 1 {
-                old_width - 1
-            } else {
-                border
-                    + (u64::from(x - border) * u64::from(content_width)
-                        / u64::from(new_content_width)) as u32
-            };
-            let source = ((source_y * old_width + source_x) * 4) as usize;
-            let target = ((y * new_width + x) * 4) as usize;
-            resized[target..target + 4].copy_from_slice(&pixels[source..source + 4]);
-        }
-    }
-    *width = new_width;
-    *height = new_height;
-    *pixels = resized;
-    true
-}
 
 /// A frame of an animated strip at `x, y`, nearest-resampled to the longer
 /// side of the frame: array layers are square, as `Sprites::load` keeps them
@@ -1423,17 +1360,13 @@ impl HudAtlas {
             }
         }
         images.sort_by(|a, b| b.2.cmp(&a.2).then(b.1.cmp(&a.1)));
-        // A dimensions-only limit is not a memory budget: a legal 8192x11264
-        // atlas still needs 352 MiB for one RGBA8 allocation. On integrated GPUs
-        // that can fail alongside the block sprite arrays. First preserve detail
-        // down to 64px, then use 32px only if the combined atlas still exceeds
-        // the budget. Re-layout after every pass so sprites retain separate
-        // gutters and all resource names remain available.
-        let mut layout =
-            Self::layout_leaving_out(&mut images, &mut animated, &cit_names, MAX_ATLAS_SIZE);
-        // Decide the translucent render layer from original pixels, before a
-        // memory fallback can skip a sparse partial-alpha texel while sampling.
-        let mut translucent: HashSet<String> = images
+        // Keep every resource-pack sprite at its decoded dimensions. A hard
+        // allocation limit prevents GPU OOM, but never silently degrades the
+        // source images: if a pack exceeds it, the reload fails and the previous
+        // resources remain active.
+        let (width, placements, glyph_region) =
+            Self::layout_leaving_out(&mut images, &mut animated, &cit_names, MAX_ATLAS_SIZE)?;
+        let translucent: HashSet<String> = images
             .iter()
             .filter(|(_, _, _, data)| {
                 data.as_chunks::<4>()
@@ -1443,37 +1376,6 @@ impl HudAtlas {
             })
             .map(|(name, _, _, _)| name.clone())
             .collect();
-        let exceeds_budget = |layout: &Result<(u32, Vec<(u32, u32)>, u32)>| match layout {
-            Ok((width, _, glyph_region)) => {
-                let height = (*glyph_region + GLYPH_ROWS).next_multiple_of(1024);
-                u64::from(*width) * u64::from(height) * 4 > MAX_HUD_ATLAS_BYTES
-            }
-            Err(_) => true,
-        };
-        let mut reduced_names = HashSet::new();
-        for min_side in [64, 32] {
-            while exceeds_budget(&layout) {
-                let reduced: HashSet<String> = images
-                    .iter_mut()
-                    .filter_map(|image| {
-                        let has_border = bordered.contains(&image.0);
-                        shrink_packed_image(image, min_side, has_border).then(|| image.0.clone())
-                    })
-                    .collect();
-                if reduced.is_empty() {
-                    break;
-                }
-                reduced_names.extend(reduced);
-                images.sort_by(|a, b| b.2.cmp(&a.2).then(b.1.cmp(&a.1)));
-                layout = Self::layout_leaving_out(
-                    &mut images,
-                    &mut animated,
-                    &cit_names,
-                    MAX_ATLAS_SIZE,
-                );
-            }
-        }
-        let (width, placements, glyph_region) = layout?;
         let height = (glyph_region + GLYPH_ROWS).next_multiple_of(1024);
         let atlas_bytes = u64::from(width) * u64::from(height) * 4;
         if atlas_bytes > MAX_HUD_ATLAS_BYTES {
@@ -1482,13 +1384,6 @@ impl HudAtlas {
                 MAX_HUD_ATLAS_BYTES / (1024 * 1024)
             )
             .into());
-        }
-        if !reduced_names.is_empty() {
-            log::warn!(
-                "downscaled {} high-resolution resource-pack sprites to keep the shared atlas within {} MiB; no sprite entries were removed",
-                reduced_names.len(),
-                MAX_HUD_ATLAS_BYTES / (1024 * 1024)
-            );
         }
         let present_names: HashSet<_> = images.iter().map(|image| image.0.as_str()).collect();
         translucent.retain(|name| present_names.contains(name.as_str()));
@@ -3026,72 +2921,6 @@ impl HudRenderer {
 mod tests {
     use super::*;
 
-    #[test]
-    fn oversized_pack_sprites_are_scaled_without_dropping_their_identity() {
-        let mut image = (
-            "server:entity/dragon/skin".to_owned(),
-            128,
-            64,
-            (0..128 * 64).flat_map(|i| [i as u8, 2, 3, 255]).collect(),
-        );
-        assert!(shrink_packed_image(&mut image, 64, false));
-        assert_eq!(
-            (&image.0, image.1, image.2),
-            (&"server:entity/dragon/skin".to_owned(), 102, 64)
-        );
-        assert_eq!(image.3.len(), 102 * 64 * 4);
-        assert_eq!(&image.3[..4], &[0, 2, 3, 255]);
-        while shrink_packed_image(&mut image, 64, false) {}
-        assert_eq!((image.1, image.2), (64, 64));
-    }
-
-    #[test]
-    fn blur_gutters_survive_atlas_downscaling() {
-        let (width, height) = (130_u32, 66_u32);
-        let mut pixels = vec![0; (width * height * 4) as usize];
-        for y in 0..height {
-            for x in 0..width {
-                let value = if y == 0 {
-                    1
-                } else if y == height - 1 {
-                    2
-                } else if x == 0 {
-                    3
-                } else if x == width - 1 {
-                    4
-                } else {
-                    5
-                };
-                let at = ((y * width + x) * 4) as usize;
-                pixels[at..at + 4].copy_from_slice(&[value, 0, 0, 255]);
-            }
-        }
-        let mut image = ("server:gui/blurred".to_owned(), width, height, pixels);
-        assert!(shrink_packed_image(&mut image, 64, true));
-        assert_eq!((image.1, image.2), (104, 64));
-        assert_eq!(&image.3[..4], &[1, 0, 0, 255]);
-        let left = ((32 * image.1) * 4) as usize;
-        let right = ((32 * image.1 + image.1 - 1) * 4) as usize;
-        assert_eq!(&image.3[left..left + 4], &[3, 0, 0, 255]);
-        assert_eq!(&image.3[right..right + 4], &[4, 0, 0, 255]);
-    }
-
-    #[test]
-    fn runtime_atlas_slots_are_not_downscaled() {
-        let mut image = ("horizon/map0".to_owned(), 128, 128, vec![7; 128 * 128 * 4]);
-        assert!(!shrink_packed_image(&mut image, 64, false));
-        assert_eq!((image.1, image.2), (128, 128));
-    }
-
-    #[test]
-    fn bitmap_font_sheets_are_not_downscaled() {
-        for name in ["font/ascii", "minecraft:font/ascii"] {
-            let mut image = (name.to_owned(), 256, 256, vec![7; 256 * 256 * 4]);
-            assert!(!shrink_packed_image(&mut image, 64, false), "{name}");
-            assert_eq!((image.1, image.2), (256, 256), "{name}");
-        }
-    }
-
     /// The mod image slot is paid only by a game with a native mod loaded.
     #[test]
     fn the_mod_image_slot_exists_only_when_a_mod_is_loaded() {
@@ -3377,8 +3206,8 @@ mod tests {
         fs::create_dir_all(&equipment).unwrap();
         write_strip(
             &equipment.join("ruby.png"),
-            64,
-            32,
+            256,
+            128,
             &[[200, 0, 0, 255]],
             None,
         );
@@ -3396,6 +3225,7 @@ mod tests {
         write_strip(&machine.join("cog.png"), 32, 32, &[[0, 0, 200, 255]], None);
         let atlas = HudAtlas::build(&root).unwrap();
         let rect = atlas.sprites["gems:entity/equipment/humanoid/ruby"];
+        assert_eq!(rect.texels((atlas.width, atlas.height)), (256, 128));
         assert_eq!(texel_at(&atlas, rect, 0, 0), [200, 0, 0, 255]);
         let rect = atlas.sprites["gems:entity/machine/cog"];
         assert_eq!(rect.texels((atlas.width, atlas.height)), (32, 32));
