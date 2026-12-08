@@ -1,7 +1,16 @@
 use std::collections::HashMap;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use std::path::Path;
+use std::sync::{OnceLock, RwLock};
 
+pub const DEFAULT_REWARDS: &str = "# id|name|cost|server command\ndiamond|Diamante x1|100|give {player} minecraft:diamond 1\ngolden_apple|Manzana dorada|250|give {player} minecraft:golden_apple 1\n";
+static REWARDS: OnceLock<RwLock<Vec<Reward>>> = OnceLock::new();
+pub fn replace_rewards(rewards: Vec<Reward>) {
+    if let Ok(mut current) = REWARDS.get_or_init(|| RwLock::new(Reward::parse_catalogue(DEFAULT_REWARDS))).write() { *current = rewards; }
+}
+pub fn rewards() -> Vec<Reward> {
+    REWARDS.get_or_init(|| RwLock::new(Reward::parse_catalogue(DEFAULT_REWARDS))).read().map(|r| r.clone()).unwrap_or_default()
+}
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Reward {
     pub id: String,
@@ -59,9 +68,12 @@ impl Economy {
     pub fn award(&mut self, platform: &str, user_id: &str, _display_name: &str, points: u64, interval: Duration, now: Instant) -> u64 {
         if platform.is_empty() || user_id.is_empty() || points == 0 { return 0; }
         let key = (platform.to_ascii_lowercase(), user_id.to_owned());
-        if self.last_award.get(&key).is_some_and(|last| now.saturating_duration_since(*last) < interval) { return 0; }
+        let now_epoch = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
+        let interval_secs = interval.as_secs();
+        if self.last_award.get(&key).is_some_and(|last| now.saturating_duration_since(*last) < interval)
+            || self.last_award_epoch.get(&key).is_some_and(|last| now_epoch.saturating_sub(*last) < interval_secs) { return 0; }
         self.last_award.insert(key.clone(), now);
-        self.last_award_epoch.insert(key.clone(), SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs());
+        self.last_award_epoch.insert(key.clone(), now_epoch);
         let balance = self.balances.entry(key).or_default();
         *balance = balance.saturating_add(points);
         points
