@@ -18,11 +18,21 @@ struct Runtime {
     feed: MessageFeed,
     economy: Economy,
     pending_chat: VecDeque<ChatMessage>,
+    pending_actions: VecDeque<PendingAction>,
     pending_redemptions: HashMap<(String, String, String), Instant>,
 }
 
 
 static RUNTIME: OnceLock<Mutex<Runtime>> = OnceLock::new();
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PendingAction {
+    pub reply: String,
+    pub commands: Vec<String>,
+    pub platform: Option<String>,
+    pub user_id: Option<String>,
+    pub reward_id: Option<String>,
+}
 #[cfg(not(test))]
 static LEDGER_INITIALIZED: OnceLock<()> = OnceLock::new();
 
@@ -107,7 +117,7 @@ pub fn ingest(message: ChatMessage, streamer_player: &str, now: Instant) -> Inge
 
     let mut words = message.body.split_whitespace();
     let Some(command) = words.next() else { return IngestResult::MessageAccepted; };
-    match command.to_ascii_lowercase().as_str() {
+    let result = match command.to_ascii_lowercase().as_str() {
         "!coins" if config.pavocoins.enabled => {
             let balance = runtime.economy.balance(&message.platform, &message.user_id);
             IngestResult::Reply(format!("{} de {}: {}", config.pavocoins.display_name, message.display_name, balance))
@@ -122,37 +132,44 @@ pub fn ingest(message: ChatMessage, streamer_player: &str, now: Instant) -> Inge
             }
         }
         "!redeem" if config.pavocoins.enabled => {
-            let Some(id) = words.next() else {
-                return IngestResult::Reply("Uso: !redeem <id>".into());
-            };
-            if words.next().is_some() {
-                return IngestResult::Reply("Uso: !redeem <id>".into());
-            }
-            let Some(reward) = rewards().into_iter().find(|reward| reward.id == id) else {
-                return IngestResult::Reply("Recompensa no encontrada.".into());
-            };
-            runtime.pending_redemptions.retain(|_, created| now.saturating_duration_since(*created) < std::time::Duration::from_secs(30));
-            let pending_key = (message.platform.clone(), message.user_id.clone(), reward.id.clone());
-            if runtime.pending_redemptions.contains_key(&pending_key) {
-                return IngestResult::Reply("Ese canje todavía se está procesando.".into());
-            }
-            match runtime.economy.prepare_redeem(&message.platform, &message.user_id, &reward, streamer_player, now) {
-                Ok(commands) => {
-                    // Reserve the reward, but do not charge until the host confirms
-                    // that the entire server command sequence succeeded.
-                    runtime.pending_redemptions.insert(pending_key, now);
-                    IngestResult::Redeem {
-                        reply: format!("{} solicitó {}.", message.display_name, reward.name),
-                        commands,
+            let id = words.next();
+            if id.is_none() || words.next().is_some() {
+                IngestResult::Reply("Uso: !redeem <id>".into())
+            } else if let Some(reward) = rewards().into_iter().find(|reward| Some(reward.id.as_str()) == id) {
+                runtime.pending_redemptions.retain(|_, created| now.saturating_duration_since(*created) < std::time::Duration::from_secs(30));
+                let pending_key = (message.platform.clone(), message.user_id.clone(), reward.id.clone());
+                if runtime.pending_redemptions.contains_key(&pending_key) {
+                    IngestResult::Reply("Ese canje todavía se está procesando.".into())
+                } else {
+                    match runtime.economy.prepare_redeem(&message.platform, &message.user_id, &reward, if streamer_player.is_empty() { "@s" } else { streamer_player }, now) {
+                        Ok(commands) => {
+                            runtime.pending_redemptions.insert(pending_key, now);
+                            IngestResult::Redeem { reply: format!("{} solicitó {}.", message.display_name, reward.name), commands }
+                        },
+                        Err("not enough points") => IngestResult::Reply(format!("No tienes suficientes {}.", config.pavocoins.display_name)),
+                        Err("redemption cooldown") => IngestResult::Reply("Espera antes de volver a canjear.".into()),
+                        Err(_) => IngestResult::Reply("No se pudo completar el canje.".into()),
                     }
-                },
-                Err("not enough points") => IngestResult::Reply(format!("No tienes suficientes {}.", config.pavocoins.display_name)),
-                Err("redemption cooldown") => IngestResult::Reply("Espera antes de volver a canjear.".into()),
-                Err(_) => IngestResult::Reply("No se pudo completar el canje.".into()),
+                }
+            } else {
+                IngestResult::Reply("Recompensa no encontrada.".into())
             }
         }
         _ => IngestResult::MessageAccepted,
+    };
+    match &result {
+        IngestResult::Reply(reply) => runtime.pending_actions.push_back(PendingAction {
+            reply: reply.clone(), commands: Vec::new(), platform: None, user_id: None, reward_id: None,
+        }),
+        IngestResult::Redeem { reply, commands } => runtime.pending_actions.push_back(PendingAction {
+            reply: reply.clone(), commands: commands.clone(), platform: Some(message.platform.clone()),
+            user_id: Some(message.user_id.clone()),
+            reward_id: message.body.split_whitespace().nth(1).map(str::to_owned),
+        }),
+        _ => {}
     }
+    while runtime.pending_actions.len() > 100 { runtime.pending_actions.pop_front(); }
+    result
 }
 
 /// Commit a reserved reward after the host has executed every command successfully.
@@ -204,6 +221,14 @@ pub fn save_ledger(path: &Path) -> Result<(), String> {
     let runtime = RUNTIME.get_or_init(|| Mutex::new(Runtime::default()));
     let runtime = runtime.lock().map_err(|_| "Pavo Chat runtime lock poisoned".to_owned())?;
     runtime.economy.save_atomic(path)
+}
+
+/// Drain provider replies and reward actions on the client render thread.
+pub fn drain_actions() -> Vec<PendingAction> {
+    let Ok(mut runtime) = RUNTIME.get_or_init(|| Mutex::new(Runtime::default())).lock() else {
+        return Vec::new();
+    };
+    runtime.pending_actions.drain(..).collect()
 }
 
 /// Drain provider messages for insertion into Horizon's normal chat history.
