@@ -7,6 +7,8 @@ pub struct ChatMessage {
     pub user_id: String,
     pub display_name: String,
     pub body: String,
+    pub is_bot: bool,
+    pub is_owner: bool,
 }
 
 pub struct MessageFeed {
@@ -97,6 +99,8 @@ mod tests {
             user_id: "viewer-1".into(),
             display_name: "Viewer".into(),
             body: body.into(),
+            is_bot: false,
+            is_owner: false,
         }
     }
 
