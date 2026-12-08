@@ -11,8 +11,8 @@ pub mod runtime;
 
 use horizon_client::mod_api::{
     CommandEvent, CommandsEvent, ConfigLoadingEvent, ConfigReloadingEvent, Flow, Hooks, Host,
-    GuiLayerPostEvent, NativeConfig, NativeConfigKind, RegisterConfigsEvent, ScreenMouseButtonPressedPreEvent,
-    ScreenRenderPostEvent, SettingsClickEvent, SettingsEvent, Text,
+    GuiLayerPostEvent, NativeConfig, NativeConfigKind, NativeMod, RegisterConfigsEvent, ScreenMouseButtonPressedPreEvent,
+    ModsEvent, ScreenRenderPostEvent, SettingsClickEvent, SettingsEvent, Text,
 };
 use std::sync::{Mutex, OnceLock};
 
@@ -224,6 +224,15 @@ fn click_reward_editor(host: &dyn Host, event: &mut ScreenMouseButtonPressedPreE
 }
 
 impl Hooks for PavoChat {
+    fn mods(&self, _host: &mut dyn Host, event: &mut ModsEvent<'_>) {
+        event.mods.push(NativeMod {
+            id: "pavo_chat".into(),
+            title: "Pavo Chat 0.1.0".into(),
+            description: "Chat de Twitch, Kick y YouTube dentro del chat normal de Minecraft; incluye PavoCoins y editor de recompensas.".into(),
+            keys: Vec::new(),
+        });
+    }
+
     fn commands(&self, _host: &mut dyn Host, event: &mut CommandsEvent<'_>) {
         event.commands.push("pavochat");
     }
