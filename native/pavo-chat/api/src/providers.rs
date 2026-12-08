@@ -338,6 +338,7 @@ async fn youtube_loop() {
                         Ok(response) => { log::warn!("Pavo Chat: YouTube chat returned HTTP {}", response.status()); break; }
                         Err(error) => { log::warn!("Pavo Chat: YouTube chat request failed: {error}"); break; }
                     };
+                    update_youtube_context(&mut context, &value);
                     let mut found = Vec::new();
                     collect_youtube_messages(&value, &mut found);
                     for (id, user_id, name, body) in found {
@@ -375,7 +376,7 @@ async fn youtube_session(client: &reqwest::Client, channel: &str) -> Result<(Val
         .ok_or_else(|| "could not locate YouTube client configuration".to_owned())?;
     let api_key = ytcfg.get("INNERTUBE_API_KEY").and_then(Value::as_str)
         .ok_or_else(|| "YouTube did not expose its InnerTube API key".to_owned())?.to_owned();
-    let context = ytcfg.get("INNERTUBE_CONTEXT").cloned()
+    let mut context = ytcfg.get("INNERTUBE_CONTEXT").cloned()
         .ok_or_else(|| "YouTube did not expose its InnerTube context".to_owned())?;
 
     let channel_id = if let Some(id) = channel.strip_prefix("channel/") {
@@ -393,6 +394,7 @@ async fn youtube_session(client: &reqwest::Client, channel: &str) -> Result<(Val
             .json(&body).send().await.map_err(|e| e.to_string())?
             .error_for_status().map_err(|e| e.to_string())?;
         let resolved = response.json::<Value>().await.map_err(|e| e.to_string())?;
+        update_youtube_context(&mut context, &resolved);
         resolved.pointer("/endpoint/browseEndpoint/browseId").and_then(Value::as_str)
             .filter(|id| id.starts_with("UC") && id.len() == 24)
             .ok_or_else(|| "YouTube could not resolve the configured channel handle".to_owned())?.to_owned()
@@ -411,6 +413,7 @@ async fn youtube_session(client: &reqwest::Client, channel: &str) -> Result<(Val
         .json(&browse_body).send().await.map_err(|e| e.to_string())?
         .error_for_status().map_err(|e| e.to_string())?;
     let browse = browse_response.json::<Value>().await.map_err(|e| e.to_string())?;
+    update_youtube_context(&mut context, &browse);
     let video_id = find_live_video_id(&browse)
         .ok_or_else(|| "the configured YouTube channel has no LIVE broadcast".to_owned())?;
 
@@ -420,6 +423,7 @@ async fn youtube_session(client: &reqwest::Client, channel: &str) -> Result<(Val
         .json(&next_body).send().await.map_err(|e| e.to_string())?
         .error_for_status().map_err(|e| e.to_string())?;
     let next = next_response.json::<Value>().await.map_err(|e| e.to_string())?;
+    update_youtube_context(&mut context, &next);
     if let Some(owner_id) = find_youtube_video_owner_channel_id(&next) {
         if owner_id != channel_id {
             return Err("YouTube returned a live video owned by a different channel".into());
@@ -432,6 +436,15 @@ async fn youtube_session(client: &reqwest::Client, channel: &str) -> Result<(Val
     let continuation = find_continuation(&renderer)
         .ok_or_else(|| "YouTube live chat has no continuation token".to_owned())?;
     Ok((context, api_key, continuation))
+}
+
+fn update_youtube_context(context: &mut Value, response: &Value) {
+    let Some(visitor) = response.pointer("/responseContext/visitorData").and_then(Value::as_str) else {
+        return;
+    };
+    if let Some(client) = context.get_mut("client").and_then(Value::as_object_mut) {
+        client.insert("visitorData".to_owned(), Value::String(visitor.to_owned()));
+    }
 }
 
 fn youtube_post(client: &reqwest::Client, context: &Value, url: String) -> reqwest::RequestBuilder {
