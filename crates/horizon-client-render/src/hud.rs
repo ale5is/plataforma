@@ -355,10 +355,12 @@ fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
 }
 /// A packed atlas image: sprite name, size and RGBA pixels.
 type PackedImage = (String, u32, u32, Vec<u8>);
-/// Maximum GPU allocation for the shared HUD atlas. Resource-pack images keep
-/// their original pixels; an atlas over this limit fails the reload rather than
-/// silently resampling textures and changing their visual detail.
-const MAX_HUD_ATLAS_BYTES: u64 = 128 * 1024 * 1024;
+/// Maximum GPU allocation for the shared HUD atlas. The 128 MiB cap rejected
+/// valid high-resolution packs on integrated GPUs even when the adapter could
+/// allocate more (for example, 4096x14336 = 224 MiB). Match the block-sprite
+/// budget while retaining a hard ceiling to avoid unbounded atlas allocations.
+/// Resource-pack pixels are never resampled to squeeze them under this limit.
+const MAX_HUD_ATLAS_BYTES: u64 = 256 * 1024 * 1024;
 
 /// A frame of an animated strip at `x, y`, nearest-resampled to the longer
 /// side of the frame: array layers are square, as `Sprites::load` keeps them
