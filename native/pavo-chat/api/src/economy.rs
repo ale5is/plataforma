@@ -137,8 +137,8 @@ impl Economy {
                 if let Some(users) = users.as_object() {
                     for (user_id, value) in users {
                         if let Some(balance) = value.as_u64() {
-                            if !platform.is_empty() && !user_id.is_empty()
-                                && platform.len() <= 32 && user_id.len() <= 256
+                            if matches!(platform.as_str(), "twitch" | "kick" | "youtube") && !user_id.is_empty()
+                                && user_id.len() <= 256
                                 && balance <= 9_000_000_000_000_000 {
                                 economy.balances.insert((platform.to_ascii_lowercase(), user_id.clone()), balance);
                             }
@@ -159,8 +159,8 @@ impl Economy {
                 if let Some(users) = users.as_object() {
                     for (user_id, value) in users {
                         if let Some(epoch) = value.as_u64() {
-                            if !platform.is_empty() && !user_id.is_empty()
-                                && platform.len() <= 32 && user_id.len() <= 256 {
+                            if matches!(platform.as_str(), "twitch" | "kick" | "youtube") && !user_id.is_empty()
+                                && user_id.len() <= 256 {
                                 economy.last_award_epoch.insert((platform.to_ascii_lowercase(), user_id.clone()), epoch);
                             }
                         }
@@ -202,7 +202,7 @@ impl Economy {
         });
         let bytes = horizon_client::mod_api::serde_json::to_vec_pretty(&value)
             .map_err(|e| format!("encode ledger: {e}"))?;
-        if let Some(parent) = path.parent() {
+        if let Some(parent) = path.parent().filter(|parent| !parent.as_os_str().is_empty()) {
             std::fs::create_dir_all(parent)
                 .map_err(|e| format!("create ledger directory: {e}"))?;
         }
