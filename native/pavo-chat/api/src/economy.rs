@@ -104,7 +104,7 @@ impl Economy {
     pub fn prepare_redeem(&self, platform: &str, user_id: &str, reward: &Reward, player: &str, now: Instant) -> Result<Vec<String>, &'static str> {
         reward.validate()?;
         if !Self::valid_identity(platform, user_id) { return Err("invalid viewer identity"); }
-        if player.is_empty() || !player.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' ) { return Err("invalid player name"); }
+        if player != "@s" && (player.is_empty() || !player.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' )) { return Err("invalid player target"); }
         let key = (platform.to_ascii_lowercase(), user_id.to_owned(), reward.id.clone());
         if self.redeemed.get(&key).is_some_and(|last| now.saturating_duration_since(*last) < Duration::from_secs(3)) {
             return Err("redemption cooldown");
