@@ -1314,8 +1314,12 @@ impl HudAtlas {
                 .as_ref()
                 .and_then(|d| png_size(&d.join(format!("{name}.png"))))
                 .map(|(dw, dh)| {
-                    let side = dw.min(dh);
-                    if frames { (side, side) } else { (dw, dh) }
+                    if frames && animation.is_some() {
+                        let side = dw.min(dh);
+                        (side, side)
+                    } else {
+                        (dw, dh)
+                    }
                 })
                 .filter(|&size| size != (w, h));
             let flags = mcmeta.as_deref().and_then(TextureFlags::from_mcmeta);
@@ -3567,6 +3571,20 @@ mod tests {
         assert_eq!(texel_at(&atlas, *rect, 15, 15), [0, 0, 255, 255]);
     }
     #[test]
+    fn a_still_non_square_pack_texture_keeps_the_default_logical_shape() {
+        let temp =
+            std::env::temp_dir().join(format!("horizon-still-pack-shape-{}", std::process::id()));
+        let (defaults, pack) = (temp.join("defaults"), temp.join("pack"));
+        write_png(&defaults, "block/wide", 16, 8);
+        write_png(&pack, "block/wide", 32, 16);
+        let atlas = HudAtlas::build_over(&pack, &defaults).unwrap();
+        let rect = atlas.sprites["block/wide"];
+        assert_eq!((rect.w, rect.h), (16, 8));
+        assert_eq!(rect.texels((atlas.width, atlas.height)), (32, 16));
+        fs::remove_dir_all(&temp).unwrap();
+    }
+
+    #[test]
     fn still_block_sprites_keep_their_full_rectangular_texture() {
         let root =
             std::env::temp_dir().join(format!("horizon-atlas-still-block-{}", std::process::id()));
@@ -3983,12 +4001,22 @@ texture=wide",
         write_png(&defaults, "gui/sprites/widget/button", 200, 20);
         write_png(&defaults, "block/stone", 16, 16);
         write_png(&defaults, "item/compass", 16, 512);
+        fs::write(
+            defaults.join("assets/minecraft/textures/item/compass.png.mcmeta"),
+            r#"{"animation": {"frametime": 1}}"#,
+        )
+        .unwrap();
         // Faithful 64x's inventory (past the 512 rows a texture may have),
         // 32x's button and stone, an animated strip, and a texture of its own.
         write_png(&pack, "gui/container/inventory", 1024, 1024);
         write_png(&pack, "gui/sprites/widget/button", 400, 40);
         write_png(&pack, "block/stone", 32, 32);
         write_png(&pack, "item/compass", 32, 1024);
+        fs::write(
+            pack.join("assets/minecraft/textures/item/compass.png.mcmeta"),
+            r#"{"animation": {"frametime": 1}}"#,
+        )
+        .unwrap();
         write_png(&pack, "gui/sprites/pack_only", 30, 10);
         let atlas = HudAtlas::build_over(&pack, &defaults).unwrap();
         let _ = fs::remove_dir_all(&temp);
