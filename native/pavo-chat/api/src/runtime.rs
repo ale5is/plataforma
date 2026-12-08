@@ -43,7 +43,10 @@ pub fn ingest(message: ChatMessage, streamer_player: &str, now: Instant) -> Inge
         return IngestResult::DuplicateOrInvalid;
     }
 
-    if config.pavocoins.enabled {
+    if config.pavocoins.enabled
+        && !(config.pavocoins.ignore_bots && message.is_bot)
+        && !(config.pavocoins.ignore_owner && message.is_owner)
+    {
         runtime.economy.award(
             &message.platform,
             &message.user_id,
@@ -132,7 +135,7 @@ mod tests {
     fn message(id: &str, user_id: &str, body: &str) -> ChatMessage {
         ChatMessage {
             platform: "twitch".into(), event_id: id.into(), user_id: user_id.into(),
-            display_name: "Viewer".into(), body: body.into(),
+            display_name: "Viewer".into(), body: body.into(), is_bot: false, is_owner: false,
         }
     }
 
