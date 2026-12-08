@@ -161,11 +161,10 @@ fn wrap_preview(input: &str, limit: usize) -> Vec<String> {
     lines
 }
 
-fn click_reward_editor(host: &dyn Host, event: &mut ScreenMouseButtonPressedPreEvent<'_>) {
+fn click_reward_editor(host: &dyn Host, event: &mut ScreenMouseButtonPressedPreEvent<'_>) -> Flow {
     if host.mod_screen() != Some("pavo_chat") || event.button != 0 {
-        return;
+        return Flow::Continue;
     }
-    event.canceled = true;
     let [origin_x, origin_y, screen_w, screen_h] = event.screen.rect;
     let panel_w = 640.0_f32.min((screen_w - 16.0).max(320.0));
     let panel_h = 430.0_f32.min((screen_h - 16.0).max(280.0));
@@ -173,9 +172,9 @@ fn click_reward_editor(host: &dyn Host, event: &mut ScreenMouseButtonPressedPreE
     let top = origin_y + (screen_h - panel_h) * 0.5;
     let [mouse_x, mouse_y] = event.screen.mouse;
     if mouse_x < left || mouse_x > left + panel_w || mouse_y < top || mouse_y > top + panel_h {
-        return;
+        return Flow::Cancel;
     }
-    let Ok(mut state) = editor_state().lock() else { return; };
+    let Ok(mut state) = editor_state().lock() else { return Flow::Cancel; };
     let pages = state.rewards.len().div_ceil(EDITOR_PAGE_SIZE).max(1);
     let page = state.page.min(pages - 1);
     let start = page * EDITOR_PAGE_SIZE;
@@ -184,7 +183,7 @@ fn click_reward_editor(host: &dyn Host, event: &mut ScreenMouseButtonPressedPreE
         if slot < EDITOR_PAGE_SIZE && start + slot < state.rewards.len() {
             state.selected = start + slot;
         }
-        return;
+        return Flow::Cancel;
     }
     if (top + 340.0..top + 370.0).contains(&mouse_y) {
         let adjustments = [
@@ -201,23 +200,23 @@ fn click_reward_editor(host: &dyn Host, event: &mut ScreenMouseButtonPressedPreE
                     };
                     state.status.clear();
                 }
-                return;
+                return Flow::Cancel;
             }
         }
         if (left + panel_w - 186.0..left + panel_w - 114.0).contains(&mouse_x) {
             state.page = state.page.saturating_sub(1);
-            return;
+            return Flow::Cancel;
         }
         if (left + panel_w - 106.0..left + panel_w - 18.0).contains(&mouse_x) {
             state.page = (state.page + 1).min(pages.saturating_sub(1));
-            return;
+            return Flow::Cancel;
         }
     }
-    if (top + 386.0..top + 414.0).contains(&mouse_y) {
-        if (left + 20.0..left + 120.0).contains(&mouse_x) {
-            save_reward_editor(host, &mut state);
-        }
+    if (top + 386.0..top + 414.0).contains(&mouse_y)
+        && (left + 20.0..left + 120.0).contains(&mouse_x) {
+        save_reward_editor(host, &mut state);
     }
+    Flow::Cancel
 }
 
 impl Hooks for PavoChat {
@@ -254,8 +253,8 @@ impl Hooks for PavoChat {
         &self,
         host: &dyn Host,
         event: &mut ScreenMouseButtonPressedPreEvent<'_>,
-    ) {
-        click_reward_editor(host, event);
+    ) -> Flow {
+        click_reward_editor(host, event)
     }
 
     fn command(&self, host: &mut dyn Host, event: &mut CommandEvent<'_>) -> Flow {
