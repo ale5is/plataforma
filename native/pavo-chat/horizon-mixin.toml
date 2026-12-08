@@ -3,7 +3,7 @@ id = "pavo_chat"
 version = "0.1.0"
 
 [compatibility]
-horizon_revision = "76dbcfa7adfa3548358663b773efc7099fa5d42a"
+horizon_revision = "c5ab0d06dd93d276c83075f6f25713b030dc0816"
 
 [api]
 path = "api"
