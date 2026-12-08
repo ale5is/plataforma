@@ -12,6 +12,10 @@ on:
       - ".github/workflows/pavo-chat-check.yml"
   workflow_dispatch:
 
+concurrency:
+  group: pavo-chat-native-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
