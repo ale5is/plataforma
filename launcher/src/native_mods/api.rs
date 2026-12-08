@@ -405,7 +405,7 @@ mod tests {
         // Standalone API crates may declare an empty workspace to support direct cargo test.
         let source_manifest = dir.join("engine/Cargo.toml");
         let mut source = fs::read_to_string(&source_manifest).unwrap();
-        source.push_str("\\n[workspace]\\n");
+        source.push_str("\n[workspace]\n");
         fs::write(&source_manifest, source).unwrap();
         let bundle = super::super::bundle(&dir, None).unwrap();
         let stage_dir = dir.join("workspace");
