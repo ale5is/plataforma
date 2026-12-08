@@ -1,10 +1,11 @@
 # Pavo Chat + PavoCoins (native mod)
 
 This is the native Rust implementation for the PavoHorizon Pavo Chat mod.
-The current branch contains a compile-tested foundation and a normalized
-provider-message ingestion boundary. It is **not yet a complete or installable
-mod**: there are no live provider connections, in-game chat renderer, graphical
-reward editor, or native bundle package yet.
+The current branch contains the native core and the bridge that inserts accepted
+provider messages into Horizon's real chat history. It is **not yet a complete
+or installable mod**: live provider transports, reward command dispatch,
+graphical reward editing, automatic persistence and native bundle packaging
+still need completion.
 
 ## Implemented
 
@@ -13,6 +14,10 @@ reward editor, or native bundle package yet.
 - /pavochat on|off|toggle|status with action-bar feedback.
 - Validated message model and bounded event-deduplicated feed.
 - Public runtime::ingest entry point for trusted provider adapters.
+- Pending messages are drained on the client render thread and inserted with
+  Horizon's native chat-line helper. They use the game's actual chat history,
+  wrapping, scrollback, fading, focused chat screen and chat logging; no
+  separate HUD, horizontal overlay, floating bubble or TTS is used.
 - Provider enable/disable checks and independent display filters.
 - PavoCoins balances keyed by provider + stable provider user ID.
 - Configurable interval awards, bot/owner exclusions, and !coins, !shop,
@@ -30,7 +35,7 @@ reward editor, or native bundle package yet.
 | Twitch EventSub WebSocket OAuth/session/subscription | Pending |
 | YouTube Live chat stream/API-key or OAuth flow | Pending |
 | Kick official webhook integration and public relay | Pending |
-| Horizontal in-game HUD renderer | Pending |
+| Normal in-game chat history insertion | Implemented |
 | Dispatching reward command sequences to active server | Pending |
 | Automatic ledger load/save on game start, award, redemption and shutdown | Pending |
 | Graphical reward editor (add/edit/delete/reorder/price) | Pending |
@@ -45,7 +50,7 @@ reward editor, or native bundle package yet.
 - api/src/commands.rs: local /pavochat state command.
 - api/src/economy.rs: rewards, balance ledger, validation and persistence.
 - api/src/runtime.rs: normalized event ingestion, viewer commands, filtered
-  message snapshots, and explicit ledger load/save API.
+  message snapshots, pending chat queue, and explicit ledger load/save API.
 - api/src/lib.rs: native Horizon hook registration and config handling.
 
 ## Provider architecture requirements
