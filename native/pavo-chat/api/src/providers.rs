@@ -51,15 +51,15 @@ fn unchanged(platform: &str, initial: &ProviderSettings) -> bool {
     commands::enabled() && current.chat.enabled && provider.enabled && provider.channel == initial.channel
 }
 
-fn emit(platform: &str, event_id: String, user_id: String, display_name: String, body: String) {
+fn emit(platform: &str, event_id: String, user_id: String, display_name: String, body: String, is_bot: bool, is_owner: bool) {
     let message = ChatMessage {
         platform: platform.to_owned(),
         event_id,
         user_id,
         display_name,
         body,
-        is_bot: false,
-        is_owner: false,
+        is_bot,
+        is_owner,
     };
     let _ = runtime::ingest(message, "", Instant::now());
 }
@@ -119,7 +119,7 @@ async fn twitch_loop() {
                                                 continue;
                                             }
                                             if let Some(parsed) = parse_twitch_privmsg(line) {
-                                                emit("twitch", parsed.0, parsed.1, parsed.2, parsed.3);
+                                                emit("twitch", parsed.0, parsed.1, parsed.2, parsed.3, parsed.4, parsed.5);
                                             }
                                         }
                                     }
@@ -144,11 +144,14 @@ async fn twitch_loop() {
     }
 }
 
-fn parse_twitch_privmsg(line: &str) -> Option<(String, String, String, String)> {
+fn parse_twitch_privmsg(line: &str) -> Option<(String, String, String, String, bool, bool)> {
     if !line.contains(" PRIVMSG ") { return None; }
     let mut event_id = String::new();
     let mut user_id = String::new();
     let mut display_name = String::new();
+    let mut room_id = String::new();
+    let mut badges = String::new();
+    let mut is_bot = false;
     let mut rest = line;
     if let Some(after_at) = rest.strip_prefix('@') {
         let (tags, tail) = after_at.split_once(' ')?;
@@ -156,8 +159,16 @@ fn parse_twitch_privmsg(line: &str) -> Option<(String, String, String, String)> 
         for tag in tags.split(';') {
             if let Some(value) = tag.strip_prefix("id=") { event_id = value.to_owned(); }
             if let Some(value) = tag.strip_prefix("user-id=") { user_id = value.to_owned(); }
+            if let Some(value) = tag.strip_prefix("room-id=") { room_id = value.to_owned(); }
+            if let Some(value) = tag.strip_prefix("badges=") { badges = value.to_owned(); }
             if let Some(value) = tag.strip_prefix("display-name=") {
                 display_name = value.replace("\\\\s", " ").replace("\\s", " ");
+            }
+            if let Some(value) = tag.strip_prefix("user-type=") {
+                is_bot |= value.eq_ignore_ascii_case("bot");
+            }
+            if let Some(value) = tag.strip_prefix("is-bot=") {
+                is_bot |= value == "1" || value.eq_ignore_ascii_case("true");
             }
         }
     }
@@ -173,7 +184,9 @@ fn parse_twitch_privmsg(line: &str) -> Option<(String, String, String, String)> 
         event_id = format!("{user_id}:{nonce}");
     }
     if body.trim().is_empty() { return None; }
-    Some((event_id, user_id, display_name, body))
+    let is_owner = badges.split(',').any(|badge| badge.starts_with("broadcaster/"))
+        || (!room_id.is_empty() && user_id == room_id);
+    Some((event_id, user_id, display_name, body, is_bot, is_owner))
 }
 
 async fn kick_loop() {
@@ -244,7 +257,7 @@ async fn kick_loop() {
                                             let _ = write.send(Message::Text(pong.to_string().into())).await;
                                         } else if event.to_ascii_lowercase().contains("chatmessage") && subscribed {
                                             if let Some(parsed) = parse_kick_message(&data, &text) {
-                                                emit("kick", parsed.0, parsed.1, parsed.2, parsed.3);
+                                                emit("kick", parsed.0, parsed.1, parsed.2, parsed.3, parsed.4, parsed.5);
                                             }
                                         }
                                     }
@@ -346,7 +359,7 @@ fn parse_embedded_json(value: Option<&Value>) -> Value {
     }
 }
 
-fn parse_kick_message(data: &Value, raw: &str) -> Option<(String, String, String, String)> {
+fn parse_kick_message(data: &Value, raw: &str) -> Option<(String, String, String, String, bool, bool)> {
     let sender = data.get("sender")?;
     let name = sender.get("username").and_then(Value::as_str)
         .or_else(|| sender.get("slug").and_then(Value::as_str))?.to_owned();
@@ -362,7 +375,14 @@ fn parse_kick_message(data: &Value, raw: &str) -> Option<(String, String, String
             .map(|duration| duration.as_nanos()).unwrap_or(raw.len() as u128);
         format!("{user_id}:{nonce}")
     });
-    Some((event_id, user_id, name, body))
+    let is_bot = ["is_bot", "isBot", "bot"].iter().any(|key| {
+        sender.get(*key).and_then(Value::as_bool) == Some(true)
+    });
+    let is_owner = ["is_channel_owner", "isChannelOwner", "is_broadcaster", "isBroadcaster"].iter().any(|key| {
+        sender.get(*key).and_then(Value::as_bool) == Some(true)
+    }) || sender.get("role").and_then(Value::as_str)
+        .is_some_and(|role| role.eq_ignore_ascii_case("owner") || role.eq_ignore_ascii_case("broadcaster"));
+    Some((event_id, user_id, name, body, is_bot, is_owner))
 }
 
 async fn youtube_loop() {
@@ -411,10 +431,10 @@ async fn youtube_loop() {
                     update_youtube_context(&mut context, &value);
                     let mut found = Vec::new();
                     collect_youtube_messages(&value, &mut found);
-                    for (id, user_id, name, body) in found {
+                    for (id, user_id, name, body, is_bot, is_owner) in found {
                         if id.is_empty() || !seen.insert(id.clone()) { continue; }
                         if seen.len() > 2048 { seen.clear(); seen.insert(id.clone()); }
-                        if !baseline { emit("youtube", id, user_id, name, body); }
+                        if !baseline { emit("youtube", id, user_id, name, body, is_bot, is_owner); }
                     }
                     baseline = false;
                     let Some((next, delay)) = find_continuation_with_delay(&value) else {
@@ -732,7 +752,7 @@ fn find_continuation_with_delay(value: &Value) -> Option<(String, Duration)> {
     }
 }
 
-fn collect_youtube_messages(value: &Value, out: &mut Vec<(String, String, String, String)>) {
+fn collect_youtube_messages(value: &Value, out: &mut Vec<(String, String, String, String, bool, bool)>) {
     const TYPES: &[&str] = &["liveChatTextMessageRenderer", "liveChatPaidMessageRenderer",
         "liveChatMembershipItemRenderer", "liveChatPaidStickerRenderer"];
     match value {
@@ -760,8 +780,15 @@ fn collect_youtube_messages(value: &Value, out: &mut Vec<(String, String, String
                         .unwrap_or_default();
                     let user_id = renderer.pointer("/authorExternalChannelId").and_then(Value::as_str)
                         .unwrap_or(&author).to_owned();
+                    let badges = renderer.get("authorBadges").and_then(Value::as_array);
+                    let is_owner = badges.is_some_and(|badges| badges.iter().any(|badge| {
+                        badge.pointer("/liveChatAuthorBadgeRenderer/tooltip").and_then(Value::as_str)
+                            .is_some_and(|label| label.eq_ignore_ascii_case("owner"))
+                    }));
+                    let is_bot = renderer.get("isBot").and_then(Value::as_bool) == Some(true)
+                        || renderer.get("is_bot").and_then(Value::as_bool) == Some(true);
                     if !id.is_empty() && !body.trim().is_empty() {
-                        out.push((id, user_id, author, body));
+                        out.push((id, user_id, author, body, is_bot, is_owner));
                     }
                 }
             }
@@ -790,6 +817,8 @@ mod tests {
         assert_eq!(parsed.1, "42");
         assert_eq!(parsed.2, "Ale S");
         assert_eq!(parsed.3, "hola desde Twitch");
+        assert!(!parsed.4);
+        assert!(!parsed.5);
     }
 
     #[test]
@@ -801,7 +830,7 @@ mod tests {
     fn kick_chat_event_extracts_sender_and_message() {
         let data = json!({
             "id": "kick-event-9",
-            "sender": {"id": 123, "username": "viewer"},
+            "sender": {"id": 123, "username": "viewer", "is_bot": true, "is_channel_owner": false},
             "content": "hola Kick"
         });
         let parsed = parse_kick_message(&data, "{}").unwrap();
@@ -809,6 +838,8 @@ mod tests {
         assert_eq!(parsed.1, "123");
         assert_eq!(parsed.2, "viewer");
         assert_eq!(parsed.3, "hola Kick");
+        assert!(parsed.4);
+        assert!(!parsed.5);
     }
 
     #[test]
@@ -818,12 +849,13 @@ mod tests {
                 "id": "yt-event-1",
                 "authorExternalChannelId": "UCviewer",
                 "authorName": {"simpleText": "Viewer"},
+                "authorBadges": [{"liveChatAuthorBadgeRenderer": {"tooltip": "Owner"}}],
                 "message": {"runs": [{"text": "hola "}, {"text": "YouTube"}]}
             }
         });
         let mut messages = Vec::new();
         collect_youtube_messages(&value, &mut messages);
-        assert_eq!(messages, vec![("yt-event-1".into(), "UCviewer".into(), "Viewer".into(), "hola YouTube".into())]);
+        assert_eq!(messages, vec![("yt-event-1".into(), "UCviewer".into(), "Viewer".into(), "hola YouTube".into(), false, true)]);
     }
 
     #[test]
