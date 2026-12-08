@@ -518,6 +518,11 @@ fn youtube_post(client: &reqwest::Client, context: &Value, url: String) -> reqwe
 }
 
 fn find_youtube_channel_id(value: &Value) -> Option<String> {
+    let header_id = value.pointer("/header/c4TabbedHeaderRenderer/channelId").and_then(Value::as_str);
+    let metadata_id = value.pointer("/metadata/channelMetadataRenderer/externalId").and_then(Value::as_str);
+    if let Some(id) = header_id.or(metadata_id).filter(|id| id.starts_with("UC") && id.len() == 24) {
+        return Some(id.to_owned());
+    }
     match value {
         Value::Object(object) => {
             let candidates = [
