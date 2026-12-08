@@ -355,10 +355,13 @@ fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
 }
 /// A packed atlas image: sprite name, size and RGBA pixels.
 type PackedImage = (String, u32, u32, Vec<u8>);
-/// Maximum GPU allocation for the shared HUD atlas. Resource-pack images keep
-/// their original pixels; an atlas over this limit fails the reload rather than
-/// silently resampling textures and changing their visual detail.
-const MAX_HUD_ATLAS_BYTES: u64 = 128 * 1024 * 1024;
+/// Maximum GPU allocation for the shared HUD atlas. Keep the original
+/// resource-pack pixels: Faithful 32x needs about 192 MiB, and larger packs can
+/// need about 224 MiB. The 256 MiB ceiling accommodates those common 32x packs
+/// while still rejecting pathological atlases instead of silently degrading
+/// their textures. This is a renderer allocation guard, not a reported VRAM
+/// capacity; device allocation can still fail on memory-constrained adapters.
+const MAX_HUD_ATLAS_BYTES: u64 = 256 * 1024 * 1024;
 
 /// A frame of an animated strip at `x, y`, nearest-resampled to the longer
 /// side of the frame: array layers are square, as `Sprites::load` keeps them
@@ -2919,6 +2922,18 @@ impl HudRenderer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shared_atlas_budget_accepts_common_32x_resource_packs() {
+        // 4096-wide RGBA atlases reported by real 32x pack loads.
+        let mib = 1024 * 1024u64;
+        assert!(4096u64 * 12288 * 4 <= MAX_HUD_ATLAS_BYTES); // 192 MiB
+        assert!(4096u64 * 14336 * 4 <= MAX_HUD_ATLAS_BYTES); // 224 MiB
+        assert_eq!(MAX_HUD_ATLAS_BYTES, 256 * mib);
+        // Keep a hard stop for pathological packs rather than risking an
+        // unbounded allocation on integrated GPUs.
+        assert!(4096u64 * 17408 * 4 > MAX_HUD_ATLAS_BYTES);
+    }
 
     /// The mod image slot is paid only by a game with a native mod loaded.
     #[test]
