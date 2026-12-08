@@ -124,3 +124,28 @@ mod tests {
     }
 
 }
+    #[test]
+    fn catalogue_rejects_duplicate_ids_and_unknown_placeholders() {
+        let catalogue = "one|First|10|give {player} minecraft:stone 1\\none|Duplicate|20|give {player} minecraft:dirt 1\\nbad|Bad|10|say {viewer} hello";
+        let rewards = Reward::parse_catalogue(catalogue);
+        assert_eq!(rewards.len(), 1);
+        assert_eq!(rewards[0].id, "one");
+    }
+
+    #[test]
+    fn ledger_round_trips_provider_ids_without_delimiter_collisions() {
+        let unique = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+        let path = std::env::temp_dir().join(format!("pavo-chat-ledger-{}-{unique}.json", std::process::id()));
+        let mut economy = Economy::default();
+        let now = Instant::now();
+        economy.award("twitch", "user:with:colon", "Viewer", 75, Duration::ZERO, now);
+        economy.award("kick", "user:with:colon", "Viewer", 25, Duration::ZERO, now);
+        economy.save_atomic(&path).unwrap();
+
+        let loaded = Economy::load(&path).unwrap();
+        assert_eq!(loaded.balance("twitch", "user:with:colon"), 75);
+        assert_eq!(loaded.balance("kick", "user:with:colon"), 25);
+        std::fs::remove_file(&path).unwrap();
+    }
+
