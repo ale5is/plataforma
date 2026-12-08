@@ -34,7 +34,7 @@ impl Hooks for PavoChat {
         }
     }
 
-    fn gui_layer_post(&self, host: &mut dyn Host, event: &mut GuiLayerPostEvent<'_>) {
+    fn gui_layer_post(&self, host: &mut dyn Host, _event: &mut GuiLayerPostEvent<'_>) {
         bridge::start_once();
         let config = settings::current();
         for message in runtime::drain_chat_messages() {
