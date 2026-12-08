@@ -99,14 +99,24 @@ impl Economy {
         self.balances.get(&(platform.to_ascii_lowercase(), user_id.to_owned())).copied().unwrap_or(0)
     }
 
-    /// Deducts before returning the allowlisted command for dispatch. A caller
-    /// must persist the ledger before executing the command and refund on failure.
-    pub fn redeem(&mut self, platform: &str, user_id: &str, reward: &Reward, player: &str, now: Instant) -> Result<Vec<String>, &'static str> {
+    /// Prepare a command sequence without charging the viewer. The host must
+    /// call commit_redeem only after every server command has succeeded.
+    pub fn prepare_redeem(&self, platform: &str, user_id: &str, reward: &Reward, player: &str, now: Instant) -> Result<Vec<String>, &'static str> {
         reward.validate()?;
         if !Self::valid_identity(platform, user_id) { return Err("invalid viewer identity"); }
         if player.is_empty() || !player.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' ) { return Err("invalid player name"); }
-        // Keep only live cooldown entries so a long-running stream cannot
-        // accumulate one stale map entry for every redemption ever made.
+        let key = (platform.to_ascii_lowercase(), user_id.to_owned(), reward.id.clone());
+        if self.redeemed.get(&key).is_some_and(|last| now.saturating_duration_since(*last) < Duration::from_secs(3)) {
+            return Err("redemption cooldown");
+        }
+        if self.balance(platform, user_id) < reward.cost { return Err("not enough points"); }
+        Ok(reward.commands.iter().map(|command| command.replace("{player}", player)).collect())
+    }
+
+    /// Commit a prepared redemption after successful server-side execution.
+    pub fn commit_redeem(&mut self, platform: &str, user_id: &str, reward: &Reward, now: Instant) -> Result<(), &'static str> {
+        reward.validate()?;
+        if !Self::valid_identity(platform, user_id) { return Err("invalid viewer identity"); }
         self.redeemed.retain(|_, last| now.saturating_duration_since(*last) < Duration::from_secs(3));
         let platform = platform.to_ascii_lowercase();
         let key = (platform.clone(), user_id.to_owned());
@@ -118,7 +128,14 @@ impl Economy {
         if *balance < reward.cost { return Err("not enough points"); }
         *balance -= reward.cost;
         self.redeemed.insert(redemption_key, now);
-        Ok(reward.commands.iter().map(|command| command.replace("{player}", player)).collect())
+        Ok(())
+    }
+
+    /// Convenience transaction for hosts that can execute commands immediately.
+    pub fn redeem(&mut self, platform: &str, user_id: &str, reward: &Reward, player: &str, now: Instant) -> Result<Vec<String>, &'static str> {
+        let commands = self.prepare_redeem(platform, user_id, reward, player, now)?;
+        self.commit_redeem(platform, user_id, reward, now)?;
+        Ok(commands)
     }
 
     /// Load persistent balances. Invalid or unreadable files are reported, never silently reset.
