@@ -24,8 +24,11 @@ still need completion.
   !redeem <id> decision logic.
 - Reward catalogue validation and ordered command sequences. Viewer input
   selects only a reward ID; it cannot inject commands.
-- Explicit runtime::load_ledger(path) and runtime::save_ledger(path)
-  persistence entry points. The host must still call them at lifecycle points.
+- Automatic PavoCoins ledger load on first accepted provider event and atomic
+  save after each interval award or successful redemption. The filename is
+  configurable as a safe local filename in the client config.
+- Explicit runtime::load_ledger(path) and runtime::save_ledger(path) APIs remain
+  available for hosts that manage their own lifecycle.
 - CI runs the unit tests and an optimized native-library build.
 
 ## Not implemented yet
@@ -37,7 +40,8 @@ still need completion.
 | Kick official webhook integration and public relay | Pending |
 | Normal in-game chat history insertion | Implemented |
 | Dispatching reward command sequences to active server | Pending |
-| Automatic ledger load/save on game start, award, redemption and shutdown | Pending |
+| Automatic ledger load and save after awards/redemptions | Implemented |
+| Final shutdown flush | Pending (balances are already saved on each change) |
 | Graphical reward editor (add/edit/delete/reorder/price) | Pending |
 | .hnmod packaging and in-game install test | Pending |
 
