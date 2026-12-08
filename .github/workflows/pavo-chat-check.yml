@@ -1,0 +1,29 @@
+name: Pavo Chat native mod checks
+
+on:
+  push:
+    branches: [feature/pavo-chat-coins]
+    paths:
+      - "native/pavo-chat/**"
+      - ".github/workflows/pavo-chat-check.yml"
+  pull_request:
+    paths:
+      - "native/pavo-chat/**"
+      - ".github/workflows/pavo-chat-check.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test-native-mod:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
+      - name: Test Pavo Chat native crate
+        run: cargo test --manifest-path native/pavo-chat/api/Cargo.toml
