@@ -3,6 +3,7 @@
 //! the economy core so they can be tested without opening a game connection.
 
 pub mod chat;
+mod bridge;
 mod commands;
 mod economy;
 mod settings;
@@ -34,6 +35,7 @@ impl Hooks for PavoChat {
     }
 
     fn gui_layer_post(&self, host: &mut dyn Host, event: &mut GuiLayerPostEvent<'_>) {
+        bridge::start_once();
         if event.layer != "chat" {
             return;
         }
