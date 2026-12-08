@@ -7,7 +7,7 @@ edition = "2024"
 path = "src/lib.rs"
 
 [dependencies]
-horizon-client = { git = "https://github.com/ale5is/plataforma", rev = "76dbcfa7adfa3548358663b773efc7099fa5d42a", default-features = false }
+horizon-client = { git = "https://github.com/ale5is/plataforma", rev = "c5ab0d06dd93d276c83075f6f25713b030dc0816", default-features = false }
 log = "0.4.34"
 futures-util = "0.3"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
