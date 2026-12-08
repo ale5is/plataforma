@@ -147,5 +147,16 @@ mod tests {
         let parsed = Settings::parse(DEFAULT_CONFIG).unwrap();
         assert_eq!(parsed.twitch.channel, defaults.twitch.channel);
         assert_eq!(parsed.kick.channel, defaults.kick.channel);
+        assert_eq!(parsed.pavocoins.balance_file, "pavocoins-balances.json");
+
+    #[test]
+    fn ledger_filename_cannot_escape_the_game_directory() {
+        let mut settings = Settings::default();
+        settings.pavocoins.balance_file = "../outside.json".into();
+        assert_eq!(settings.sanitized().pavocoins.balance_file, "pavocoins-balances.json");
+        let mut settings = Settings::default();
+        settings.pavocoins.balance_file = "/tmp/outside.json".into();
+        assert_eq!(settings.sanitized().pavocoins.balance_file, "pavocoins-balances.json");
+    }
     }
 }
