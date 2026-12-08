@@ -2922,6 +2922,18 @@ impl HudRenderer {
 mod tests {
     use super::*;
 
+    #[test]
+    fn shared_atlas_budget_accepts_common_32x_resource_packs() {
+        // 4096-wide RGBA atlases reported by real 32x pack loads.
+        let mib = 1024 * 1024u64;
+        assert!(4096u64 * 12288 * 4 <= MAX_HUD_ATLAS_BYTES); // 192 MiB
+        assert!(4096u64 * 14336 * 4 <= MAX_HUD_ATLAS_BYTES); // 224 MiB
+        assert_eq!(MAX_HUD_ATLAS_BYTES, 256 * mib);
+        // Keep a hard stop for pathological packs rather than risking an
+        // unbounded allocation on integrated GPUs.
+        assert!(4096u64 * 17408 * 4 > MAX_HUD_ATLAS_BYTES);
+    }
+
     /// The mod image slot is paid only by a game with a native mod loaded.
     #[test]
     fn the_mod_image_slot_exists_only_when_a_mod_is_loaded() {
