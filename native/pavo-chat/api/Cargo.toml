@@ -9,6 +9,10 @@ path = "src/lib.rs"
 [dependencies]
 horizon-client = { git = "https://github.com/ale5is/plataforma", rev = "76dbcfa7adfa3548358663b773efc7099fa5d42a", default-features = false }
 log = "0.4.34"
+futures-util = "0.3"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+tokio = { version = "1", features = ["rt-multi-thread", "time", "net", "macros"] }
+tokio-tungstenite = { version = "0.26", features = ["rustls-tls-webpki-roots"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0"
 toml = "1.1.6"
