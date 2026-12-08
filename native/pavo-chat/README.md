@@ -1,8 +1,11 @@
 # Pavo Chat + PavoCoins (native mod)
 
 This directory is the implementation home for the PavoHorizon native mod.
-It is deliberately a scaffold until the client hooks and provider adapters are
-implemented and tested. It is **not yet a working installable mod**.
+The native crate now registers and reloads its client configuration, parses
+the reward catalogue, and contains a tested PavoCoins economy core with local
+ledger load/save. Provider transports, in-game chat rendering, command routing,
+and the graphical reward editor are still missing. It is **not yet a working
+installable mod**.
 
 ## Intended features
 
