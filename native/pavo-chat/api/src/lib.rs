@@ -2,6 +2,7 @@
 //! Provider transports and in-game rendering are deliberately separate from
 //! the economy core so they can be tested without opening a game connection.
 
+mod chat;
 mod economy;
 mod settings;
 
