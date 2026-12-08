@@ -811,7 +811,7 @@ mod tests {
 
     #[test]
     fn twitch_irc_tags_produce_normalized_chat_message() {
-        let line = r#"@badge-info=;badges=;display-name=Ale\sS;id=evt-1;user-id=42 :ale!ale@ale.tmi.twitch.tv PRIVMSG #ale :hola desde Twitch"#;
+        let line = r#"@badge-info=;badges=broadcaster/1;display-name=Ale\sS;id=evt-1;room-id=42;user-id=42 :ale!ale@ale.tmi.twitch.tv PRIVMSG #ale :hola desde Twitch"#;
         let parsed = parse_twitch_privmsg(line).unwrap();
         assert_eq!(parsed.0, "evt-1");
         assert_eq!(parsed.1, "42");
