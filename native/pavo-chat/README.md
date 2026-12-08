@@ -106,7 +106,7 @@ installation or live provider connectivity.
    exposes one; never use display name when a stable ID is available.
 3. Deduplicate provider event IDs and award points no more than once per
    configured interval.
-4. Ignore bots and channel owners when the provider supplies explicit role metadata. Twitch broadcaster badges/room IDs, Kick sender role flags, and YouTube owner badges are recognized; arbitrary bot accounts cannot be inferred when the provider omits bot metadata.
+4. Ignore bots and channel owners when configured. Twitch broadcaster badges/room IDs, Kick sender role flags, and YouTube owner badges are recognized. Bot exclusion also matches the editable `bot_usernames` list (common bot defaults included), because some providers do not mark bots in their message payloads.
 5. Execute only owner-defined reward commands; never evaluate viewer-provided
    command text.
 6. The client cannot confirm remote command execution. Charge only after the
