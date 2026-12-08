@@ -29,10 +29,7 @@ pub fn handle(input: &str) -> Option<String> {
         _ => log::info!("Pavo Chat: usage /pavochat <on|off|toggle|status>"),
     }
     let state = if enabled() { "activado" } else { "desactivado" };
-    match action {
-        "unknown" => Some("Uso: /pavochat <on|off|toggle|status>".into()),
-        _ => Some(format!("Pavo Chat: {state}")),
-    }
+    Some(format!("Pavo Chat: {state}"))
 }
 
 #[cfg(test)]
@@ -52,7 +49,7 @@ mod tests {
         assert!(!enabled());
         assert_eq!(handle("pavochat status").as_deref(), Some("Pavo Chat: desactivado"));
         assert!(!enabled());
-        assert!(handle("pavochat unknown").is_some());
+        assert_eq!(handle("pavochat unknown").as_deref(), Some("Uso: /pavochat <on|off|toggle|status>"));
         assert!(!enabled());
     }
 
