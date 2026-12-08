@@ -1,5 +1,6 @@
 use std::collections::HashMap;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::path::Path;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Reward {
@@ -50,6 +51,7 @@ pub struct Economy {
     balances: HashMap<(String, String), u64>,
     last_award: HashMap<(String, String), Instant>,
     redeemed: HashMap<(String, String, String), Instant>,
+    last_award_epoch: HashMap<(String, String), u64>,
 }
 
 impl Economy {
@@ -59,6 +61,7 @@ impl Economy {
         let key = (platform.to_ascii_lowercase(), user_id.to_owned());
         if self.last_award.get(&key).is_some_and(|last| now.saturating_duration_since(*last) < interval) { return 0; }
         self.last_award.insert(key.clone(), now);
+        self.last_award_epoch.insert(key.clone(), SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs());
         let balance = self.balances.entry(key).or_default();
         *balance = balance.saturating_add(points);
         points
@@ -84,6 +87,45 @@ impl Economy {
         *balance -= reward.cost;
         self.redeemed.insert(redemption_key, now);
         Ok(reward.command.replace("{player}", player))
+    }
+
+    /// Load persistent balances. Invalid or unreadable files are reported, never silently reset.
+    pub fn load(path: &Path) -> Result<Self, String> {
+        let bytes = std::fs::read(path).map_err(|e| format!("read ledger: {e}"))?;
+        let value: horizon_client::mod_api::serde_json::Value = horizon_client::mod_api::serde_json::from_slice(&bytes).map_err(|e| format!("parse ledger: {e}"))?;
+        let object = value.as_object().ok_or("ledger root must be an object")?;
+        let mut economy = Self::default();
+        if let Some(balances) = object.get("balances").and_then(|v| v.as_object()) {
+            for (key, value) in balances {
+                if let (Some(balance), Some((platform, user_id))) = (value.as_u64(), key.split_once(':')) {
+                    if !platform.is_empty() && !user_id.is_empty() && key.len() <= 300 && balance <= 9_000_000_000_000_000 { economy.balances.insert((platform.to_owned(), user_id.to_owned()), balance); }
+                }
+            }
+        }
+        if let Some(awards) = object.get("last_award_epoch").and_then(|v| v.as_object()) {
+            for (key, value) in awards {
+                if let (Some(epoch), Some((platform, user_id))) = (value.as_u64(), key.split_once(':')) {
+                    if !platform.is_empty() && !user_id.is_empty() { economy.last_award_epoch.insert((platform.to_owned(), user_id.to_owned()), epoch); }
+                }
+            }
+        }
+        Ok(economy)
+    }
+
+    /// Atomic snapshot: write a sibling temporary file then rename it.
+    pub fn save_atomic(&self, path: &Path) -> Result<(), String> {
+        let mut balances = horizon_client::mod_api::serde_json::Map::new();
+        for ((platform, user_id), balance) in &self.balances { balances.insert(format!("{platform}:{user_id}"), (*balance).into()); }
+        let mut awards = horizon_client::mod_api::serde_json::Map::new();
+        for ((platform, user_id), epoch) in &self.last_award_epoch { awards.insert(format!("{platform}:{user_id}"), (*epoch).into()); }
+        let value = horizon_client::mod_api::serde_json::json!({"version": 1, "balances": balances, "last_award_epoch": awards});
+        let bytes = horizon_client::mod_api::serde_json::to_vec_pretty(&value).map_err(|e| format!("encode ledger: {e}"))?;
+        if let Some(parent) = path.parent() { std::fs::create_dir_all(parent).map_err(|e| format!("create ledger directory: {e}"))?; }
+        let mut temp = path.as_os_str().to_owned(); temp.push(".tmp");
+        let temp = std::path::PathBuf::from(temp);
+        std::fs::write(&temp, bytes).map_err(|e| format!("write ledger: {e}"))?;
+        std::fs::rename(&temp, path).map_err(|e| format!("replace ledger: {e}"))?;
+        Ok(())
     }
 
     pub fn refund(&mut self, platform: &str, user_id: &str, reward: &Reward) {
