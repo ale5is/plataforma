@@ -527,8 +527,10 @@ fn normalize_youtube_channel(value: &str) -> Result<String, String> {
     if value.starts_with("https://") || value.starts_with("http://") {
         let url = reqwest::Url::parse(&value).map_err(|e| e.to_string())?;
         value = url.path().trim_matches('/').to_owned();
-        if !value.starts_with("channel/") {
-            if let Some(index) = value.find('/') { value.truncate(index); }
+        if let Some(rest) = value.strip_prefix("channel/") {
+            value = format!("channel/{}", rest.split('/').next().unwrap_or_default());
+        } else if let Some(index) = value.find('/') {
+            value.truncate(index);
         }
     }
     if value.is_empty() { return Err("configure a YouTube channel handle or channel ID".into()); }
