@@ -5,6 +5,7 @@ on:
     branches: [feature/pavo-chat-coins]
     paths:
       - "native/pavo-chat/**"
+      - "tools/package_pavo_chat_hnmod.py"
       - ".github/workflows/pavo-chat-check.yml"
   pull_request:
     paths:
@@ -33,3 +34,26 @@ jobs:
         run: cargo test --manifest-path native/pavo-chat/api/Cargo.toml -- --test-threads=1
       - name: Build optimized Pavo Chat native library
         run: cargo build --manifest-path native/pavo-chat/api/Cargo.toml --release
+
+      - name: Package the native .hnmod source bundle
+        run: python tools/package_pavo_chat_hnmod.py
+
+      - name: Validate the .hnmod with Horizon's registry reader
+        run: cargo run --locked -p cargo-horizon-mod -- horizon-mod check dist/pavo-chat-0.1.0.hnmod --json
+
+      - name: Verify package checksum
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd dist
+          sha256sum --check --strict SHA256SUMS
+
+      - name: Upload Pavo Chat native mod
+        uses: actions/upload-artifact@v4
+        with:
+          name: Pavo-Chat-native-mod
+          path: |
+            dist/pavo-chat-0.1.0.hnmod
+            dist/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 90
