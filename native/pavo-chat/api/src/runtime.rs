@@ -1,7 +1,7 @@
 use crate::{chat::{ChatMessage, MessageFeed}, commands, economy::{Economy, rewards}, settings};
 use std::sync::{Mutex, OnceLock};
 use std::collections::VecDeque;
-use std::{path::Path, time::Instant};
+use std::{path::{Path, PathBuf}, time::Instant};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum IngestResult {
@@ -22,6 +22,30 @@ struct Runtime {
 
 
 static RUNTIME: OnceLock<Mutex<Runtime>> = OnceLock::new();
+static LEDGER_INITIALIZED: OnceLock<()> = OnceLock::new();
+
+fn configured_ledger_path() -> PathBuf {
+    let file = settings::current().pavocoins.balance_file;
+    std::env::current_dir().unwrap_or_default().join(file)
+}
+
+fn ensure_ledger_loaded() {
+    LEDGER_INITIALIZED.get_or_init(|| {
+        let path = configured_ledger_path();
+        if path.exists() {
+            if let Err(error) = load_ledger(&path) {
+                log::warn!("Pavo Chat: could not load PavoCoins ledger: {error}");
+            }
+        }
+    });
+}
+
+fn persist_ledger(runtime: &Runtime) {
+    let path = configured_ledger_path();
+    if let Err(error) = runtime.economy.save_atomic(&path) {
+        log::warn!("Pavo Chat: could not save PavoCoins ledger: {error}");
+    }
+}
 
 /// Accept one normalized provider message. The provider adapter must authenticate
 /// the source and supply the provider's stable user ID and unique event ID.
@@ -29,6 +53,7 @@ pub fn ingest(message: ChatMessage, streamer_player: &str, now: Instant) -> Inge
     if !commands::enabled() { return IngestResult::Disabled; }
     let config = settings::current();
     if !config.chat.enabled { return IngestResult::Disabled; }
+    ensure_ledger_loaded();
 
     let provider = match message.platform.as_str() {
         "twitch" => &config.twitch,
@@ -55,7 +80,7 @@ pub fn ingest(message: ChatMessage, streamer_player: &str, now: Instant) -> Inge
         && !(config.pavocoins.ignore_bots && message.is_bot)
         && !(config.pavocoins.ignore_owner && message.is_owner)
     {
-        runtime.economy.award(
+        let awarded = runtime.economy.award(
             &message.platform,
             &message.user_id,
             &message.display_name,
@@ -63,6 +88,9 @@ pub fn ingest(message: ChatMessage, streamer_player: &str, now: Instant) -> Inge
             std::time::Duration::from_secs(config.pavocoins.award_interval_minutes.saturating_mul(60)),
             now,
         );
+        if awarded > 0 {
+            persist_ledger(&runtime);
+        }
     }
 
     let mut words = message.body.split_whitespace();
@@ -92,9 +120,13 @@ pub fn ingest(message: ChatMessage, streamer_player: &str, now: Instant) -> Inge
                 return IngestResult::Reply("Recompensa no encontrada.".into());
             };
             match runtime.economy.redeem(&message.platform, &message.user_id, &reward, streamer_player, now) {
-                Ok(commands) => IngestResult::Redeem {
-                    reply: format!("{} canjeó {}.", message.display_name, reward.name),
-                    commands,
+                Ok(commands) => {
+                    // Save the deduction before exposing commands to the host.
+                    persist_ledger(&runtime);
+                    IngestResult::Redeem {
+                        reply: format!("{} canjeó {}.", message.display_name, reward.name),
+                        commands,
+                    }
                 },
                 Err("not enough points") => IngestResult::Reply(format!("No tienes suficientes {}.", config.pavocoins.display_name)),
                 Err("redemption cooldown") => IngestResult::Reply("Espera antes de volver a canjear.".into()),
