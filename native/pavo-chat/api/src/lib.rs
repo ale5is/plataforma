@@ -1,0 +1,83 @@
+//! Pavo Chat native mod foundation.
+//! Provider transports and in-game rendering are deliberately separate from
+//! the economy core so they can be tested without opening a game connection.
+
+mod economy;
+mod settings;
+
+use horizon_client::mod_api::{
+    Hooks, NativeConfig, NativeConfigFile, NativeConfigKind,
+};
+
+pub fn hooks() -> Box<dyn Hooks> {
+    Box::new(PavoChat)
+}
+
+struct PavoChat;
+
+impl Hooks for PavoChat {
+    fn register_configs(&self, configs: &mut Vec<NativeConfig>) {
+        configs.push(NativeConfig::new(
+            "pavo_chat",
+            NativeConfigKind::Client,
+            settings::DEFAULT_CONFIG,
+        ));
+    }
+
+    fn config_loading(&self, config: &NativeConfigFile) {
+        if config.mod_id != "pavo_chat" {
+            return;
+        }
+        match settings::Settings::parse(&config.text) {
+            Ok(settings) => {
+                settings::replace(settings);
+                log::info!("Pavo Chat: loaded client configuration");
+            }
+            Err(error) => {
+                log::warn!("Pavo Chat: invalid config; keeping previous settings: {error}");
+            }
+        }
+    }
+
+    fn config_reloading(&self, config: &NativeConfigFile) {
+        self.config_loading(config);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::economy::{Economy, Reward};
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn rewards_once_per_user_per_interval_and_tracks_platform_identity() {
+        let mut economy = Economy::default();
+        let now = Instant::now();
+        assert_eq!(economy.award("twitch", "42", "ale", 5, Duration::from_secs(300), now), 5);
+        assert_eq!(economy.award("twitch", "42", "ale", 5, Duration::from_secs(300), now + Duration::from_secs(2)), 0);
+        assert_eq!(economy.award("kick", "42", "ale", 5, Duration::from_secs(300), now + Duration::from_secs(2)), 5);
+        assert_eq!(economy.balance("twitch", "42"), 5);
+        assert_eq!(economy.balance("kick", "42"), 5);
+        assert_eq!(economy.award("twitch", "42", "ale", 5, Duration::from_secs(300), now + Duration::from_secs(301)), 5);
+    }
+
+    #[test]
+    fn redemption_checks_cost_and_deducts_exactly_once() {
+        let mut economy = Economy::default();
+        let now = Instant::now();
+        economy.award("youtube", "user-1", "Viewer", 100, Duration::ZERO, now);
+        let reward = Reward { id: "diamond".into(), name: "Diamond".into(), cost: 60, command: "give {player} minecraft:diamond 1".into() };
+        assert!(economy.redeem("youtube", "user-1", &reward, "Streamer", now).is_ok());
+        assert_eq!(economy.balance("youtube", "user-1"), 40);
+        assert!(economy.redeem("youtube", "user-1", &reward, "Streamer", now).is_err());
+        assert_eq!(economy.balance("youtube", "user-1"), 40);
+    }
+
+    #[test]
+    fn reward_commands_reject_untrusted_command_syntax() {
+        let good = Reward { id: "diamond".into(), name: "Diamond".into(), cost: 10, command: "give {player} minecraft:diamond 1".into() };
+        assert!(good.validate().is_ok());
+        let bad = Reward { command: "say hello; op {viewer}".into(), ..good };
+        assert!(bad.validate().is_err());
+    }
+}
