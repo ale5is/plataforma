@@ -170,7 +170,14 @@ pub fn ingest(message: ChatMessage, streamer_player: &str, now: Instant) -> Inge
         }),
         _ => {}
     }
-    while runtime.pending_actions.len() > 100 { runtime.pending_actions.pop_front(); }
+    while runtime.pending_actions.len() > 100 {
+        if let Some(dropped) = runtime.pending_actions.pop_front() {
+            if let (Some(platform), Some(user_id), Some(reward_id)) =
+                (dropped.platform, dropped.user_id, dropped.reward_id) {
+                runtime.pending_redemptions.remove(&(platform, user_id, reward_id));
+            }
+        }
+    }
     result
 }
 
