@@ -26,7 +26,10 @@ impl Hooks for PavoChat {
     }
 
     fn command(&self, host: &mut dyn Host, event: &mut CommandEvent<'_>) -> Flow {
-        if let Some(message) = commands::handle(&event.command) {
+        if let Some(message) = handle_redemption_control(&event.command) {
+            host.client_action_bar(Text::literal(message), false);
+            Flow::Cancel
+        } else if let Some(message) = commands::handle(&event.command) {
             host.client_action_bar(Text::literal(message), false);
             Flow::Cancel
         } else {
@@ -64,15 +67,14 @@ impl Hooks for PavoChat {
             if let (Some(platform), Some(user_id), Some(reward_id)) =
                 (action.platform.as_deref(), action.user_id.as_deref(), action.reward_id.as_deref()) {
                 if sent_all {
-                    if let Err(error) = runtime::complete_redemption(platform, user_id, reward_id) {
-                        runtime::cancel_redemption(platform, user_id, reward_id);
-                        host.client_chat_line(Text::literal(format!("[PavoCoins] No se pudo confirmar el canje: {error}")));
-                    } else {
-                        host.client_chat_line(Text::literal("[PavoCoins] Recompensa enviada al servidor."));
-                    }
+                    host.client_chat_line(Text::literal(
+                        "[PavoCoins] Comandos enviados. Verifica que el servidor los ejecutó y usa /pavochat confirm para descontar los puntos, o /pavochat cancel para anular el canje."
+                    ));
                 } else {
                     runtime::cancel_redemption(platform, user_id, reward_id);
-                    host.client_chat_line(Text::literal("[PavoCoins] No se pudo enviar la recompensa. No se descontaron puntos."));
+                    host.client_chat_line(Text::literal(
+                        "[PavoCoins] Falló el envío completo. Revisa si algún comando llegó parcialmente; no se descontaron puntos."
+                    ));
                 }
             }
         }
@@ -210,5 +212,30 @@ mod tests {
         assert_eq!(loaded.balance("twitch", "user:with:colon"), 100);
         assert_eq!(loaded.balance("kick", "user:with:colon"), 25);
         std::fs::remove_file(&path).unwrap();
+    }
+}
+
+
+fn handle_redemption_control(input: &str) -> Option<String> {
+    let mut parts = input.split_whitespace();
+    if parts.next() != Some("pavochat") {
+        return None;
+    }
+    match parts.next() {
+        Some("confirm") => {
+            if parts.next().is_some() {
+                return Some("Uso: /pavochat confirm".into());
+            }
+            Some(runtime::confirm_pending_redemption()
+                .unwrap_or_else(|error| format!("PavoCoins: {error}")))
+        }
+        Some("cancel") => {
+            if parts.next().is_some() {
+                return Some("Uso: /pavochat cancel".into());
+            }
+            Some(runtime::cancel_pending_redemption()
+                .unwrap_or_else(|error| format!("PavoCoins: {error}")))
+        }
+        _ => None,
     }
 }
