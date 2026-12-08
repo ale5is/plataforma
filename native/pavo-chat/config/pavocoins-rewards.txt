@@ -1,0 +1,15 @@
+# PavoCoins reward catalogue
+# One reward per line: id|display name|cost|server command
+# Lines beginning with # are comments. Blank lines are ignored.
+# Only commands explicitly listed here may be dispatched by a redemption.
+# Do not put OAuth tokens, passwords or other secrets in this file.
+#
+# Placeholders:
+#   {player} = validated in-game player name of the streamer (not viewer text)
+#   {viewer} = sanitized viewer display name (informational only; avoid using
+#              it in commands unless your server command safely accepts it)
+#
+# Examples (edit/remove these before enabling rewards):
+diamond|Diamante x1|100|give {player} minecraft:diamond 1
+golden_apple|Manzana dorada|250|give {player} minecraft:golden_apple 1
+creeper|Invocar un creeper|500|summon minecraft:creeper ~ ~ ~
