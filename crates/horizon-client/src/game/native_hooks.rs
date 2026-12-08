@@ -2554,6 +2554,13 @@ impl Game<'_> {
     pub(super) fn native_gui_layer_post(&mut self, layer: &str, batch: &mut HudBatch) {
         mod_api::dispatch_gui_layer_post(self, mod_api::mods(), layer, batch);
     }
+
+    /// Add a client-originated line to the actual chat history. Native mods use
+    /// this instead of drawing a separate overlay, so the line participates in
+    /// normal wrapping, scrolling, fading, logging and the focused chat screen.
+    pub(super) fn native_client_chat_line(&mut self, message: Text) {
+        self.local_chat_line(message, None, ChatSource::Client);
+    }
     /// A player right-clicks the entity `entity` (`Entity.getId`) of type
     /// `kind` (`minecraft:cow`) with `self.hand`, holding `stack` (none in an
     /// empty hand): where `Player.interactOn` starts, before the entity's own
