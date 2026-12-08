@@ -75,7 +75,11 @@ async fn twitch_loop() {
             tokio::time::sleep(Duration::from_secs(3)).await;
             continue;
         }
-        let channel = provider.channel.trim().trim_start_matches('#').to_ascii_lowercase();
+        let Some(channel) = normalize_twitch_channel(&provider.channel) else {
+            log::warn!("Pavo Chat: invalid Twitch channel configured");
+            let _ = pause_or_changed("twitch", &provider, Duration::from_secs(10)).await;
+            continue;
+        };
         log::info!("Pavo Chat: connecting to Twitch chat for #{channel}");
         match tokio::time::timeout(Duration::from_secs(15), connect_async("wss://irc-ws.chat.twitch.tv:443")).await.unwrap_or_else(|_| Err(tokio_tungstenite::tungstenite::Error::Io(std::io::Error::new(std::io::ErrorKind::TimedOut, "Twitch connect timeout")))) {
             Ok((socket, _)) => {
@@ -176,8 +180,12 @@ async fn kick_loop() {
             tokio::time::sleep(Duration::from_secs(3)).await;
             continue;
         }
-        let slug = provider.channel.trim().trim_start_matches('@').trim_matches('/');
-        let Some(room_id) = lookup_kick_chatroom(&client, slug).await else {
+        let Some(slug) = normalize_kick_channel(&provider.channel) else {
+            log::warn!("Pavo Chat: invalid Kick channel configured");
+            let _ = pause_or_changed("kick", &provider, Duration::from_secs(10)).await;
+            continue;
+        };
+        let Some(room_id) = lookup_kick_chatroom(&client, &slug).await else {
             let _ = pause_or_changed("kick", &provider, Duration::from_secs(10)).await;
             continue;
         };
@@ -234,6 +242,32 @@ async fn kick_loop() {
     }
 }
 
+fn normalize_twitch_channel(input: &str) -> Option<String> {
+    let mut channel = input.trim().to_owned();
+    if channel.starts_with("http://") || channel.starts_with("https://") {
+        let url = reqwest::Url::parse(&channel).ok()?;
+        channel = url.path().trim_matches('/').split('/').next()?.to_owned();
+    }
+    let channel = channel.trim_start_matches('#').trim_start_matches('@').to_ascii_lowercase();
+    (!channel.is_empty() && channel.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'))
+        .then_some(channel)
+}
+
+fn normalize_kick_channel(input: &str) -> Option<String> {
+    let mut channel = input.trim().to_owned();
+    if channel.starts_with("http://") || channel.starts_with("https://") {
+        let url = reqwest::Url::parse(&channel).ok()?;
+        channel = url.path().trim_matches('/').split('/').next()?.to_owned();
+    }
+    let channel = channel.trim_start_matches('@').to_owned();
+    (!channel.is_empty() && channel.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-'))
+        .then_some(channel)
+}
+
+fn json_u64(value: Option<&Value>) -> Option<u64> {
+    value.and_then(|value| value.as_u64().or_else(|| value.as_str()?.parse().ok()))
+}
+
 async fn lookup_kick_chatroom(client: &reqwest::Client, slug: &str) -> Option<u64> {
     // Keep the same compatibility fallback order as the working PavoTTS Native client.
     let paths = [
@@ -260,8 +294,8 @@ async fn lookup_kick_chatroom(client: &reqwest::Client, slug: &str) -> Option<u6
         };
         let Ok(value) = response.json::<Value>().await else { continue; };
         let room = value.get("chatroom").unwrap_or(&value);
-        if let Some(id) = room.get("id").and_then(Value::as_u64)
-            .or_else(|| value.get("chatroom_id").and_then(Value::as_u64)) {
+        if let Some(id) = json_u64(room.get("id"))
+            .or_else(|| json_u64(value.get("chatroom_id"))) {
             return Some(id);
         }
     }
@@ -283,7 +317,8 @@ fn parse_kick_message(data: &Value, raw: &str) -> Option<(String, String, String
         .or_else(|| sender.get("slug").and_then(Value::as_str))?.to_owned();
     let body = data.get("content").and_then(Value::as_str)?.trim().to_owned();
     if body.is_empty() { return None; }
-    let user_id = sender.get("id").and_then(Value::as_u64).map(|v| v.to_string())
+    let user_id = json_u64(sender.get("id")).map(|v| v.to_string())
+        .or_else(|| sender.get("id").and_then(Value::as_str).map(str::to_owned))
         .unwrap_or_else(|| name.to_ascii_lowercase());
     let event_id = data.get("id").map(|id| {
         id.as_str().map(str::to_owned).unwrap_or_else(|| id.to_string())
@@ -687,6 +722,13 @@ fn collect_youtube_messages(value: &Value, out: &mut Vec<(String, String, String
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn channel_urls_normalize_to_provider_slugs() {
+        assert_eq!(normalize_twitch_channel("https://www.twitch.tv/ale5is14"), Some("ale5is14".into()));
+        assert_eq!(normalize_kick_channel("https://kick.com/ale5is"), Some("ale5is".into()));
+        assert_eq!(normalize_kick_channel("bad/name"), None);
+    }
 
     #[test]
     fn twitch_irc_tags_produce_normalized_chat_message() {
