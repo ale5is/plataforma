@@ -7,17 +7,16 @@ pub fn enabled() -> bool {
 }
 
 /// Handles only Pavo Chat's own command. Returns false for unrelated commands.
-pub fn handle(input: &str) -> bool {
+pub fn handle(input: &str) -> Option<String> {
     let mut parts = input.split_whitespace();
     if parts.next() != Some("pavochat") {
-        return false;
+        return None;
     }
 
     let action = parts.next().unwrap_or("status");
     let has_extra = parts.next().is_some();
     if has_extra {
-        log::info!("Pavo Chat: usage /pavochat <on|off|toggle|status>");
-        return true;
+        return Some("Uso: /pavochat <on|off|toggle|status>".into());
     }
 
     match action {
@@ -29,11 +28,11 @@ pub fn handle(input: &str) -> bool {
         "status" => {}
         _ => log::info!("Pavo Chat: usage /pavochat <on|off|toggle|status>"),
     }
-    log::info!(
-        "Pavo Chat: {}",
-        if enabled() { "enabled" } else { "disabled" }
-    );
-    true
+    let state = if enabled() { "activado" } else { "desactivado" };
+    match action {
+        "unknown" => Some("Uso: /pavochat <on|off|toggle|status>".into()),
+        _ => Some(format!("Pavo Chat: {state}")),
+    }
 }
 
 #[cfg(test)]
@@ -44,25 +43,25 @@ mod tests {
     #[test]
     fn command_changes_only_pavo_chat_state() {
         super::ENABLED.store(true, Ordering::Relaxed);
-        assert!(!handle("say hello"));
-        assert!(handle("pavochat off"));
+        assert!(handle("say hello").is_none());
+        assert_eq!(handle("pavochat off").as_deref(), Some("Pavo Chat: desactivado"));
         assert!(!enabled());
-        assert!(handle("pavochat on"));
+        assert_eq!(handle("pavochat on").as_deref(), Some("Pavo Chat: activado"));
         assert!(enabled());
-        assert!(handle("pavochat toggle"));
+        assert_eq!(handle("pavochat toggle").as_deref(), Some("Pavo Chat: desactivado"));
         assert!(!enabled());
-        assert!(handle("pavochat status"));
+        assert_eq!(handle("pavochat status").as_deref(), Some("Pavo Chat: desactivado"));
         assert!(!enabled());
-        assert!(handle("pavochat unknown"));
+        assert!(handle("pavochat unknown").is_some());
         assert!(!enabled());
     }
 
     #[test]
     fn command_defaults_to_status_and_rejects_extra_arguments() {
         super::ENABLED.store(false, Ordering::Relaxed);
-        assert!(handle("pavochat"));
+        assert!(handle("pavochat").is_some());
         assert!(!enabled());
-        assert!(handle("pavochat on extra"));
+        assert!(handle("pavochat on extra").is_some());
         assert!(!enabled());
     }
 }
