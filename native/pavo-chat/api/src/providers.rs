@@ -156,7 +156,9 @@ fn parse_twitch_privmsg(line: &str) -> Option<(String, String, String, String)> 
         for tag in tags.split(';') {
             if let Some(value) = tag.strip_prefix("id=") { event_id = value.to_owned(); }
             if let Some(value) = tag.strip_prefix("user-id=") { user_id = value.to_owned(); }
-            if let Some(value) = tag.strip_prefix("display-name=") { display_name = value.replace("\\s", " "); }
+            if let Some(value) = tag.strip_prefix("display-name=") {
+                display_name = value.replace("\\\\s", " ").replace("\\s", " ");
+            }
         }
     }
     let marker = rest.find(" PRIVMSG ")?;
