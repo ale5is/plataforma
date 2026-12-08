@@ -275,5 +275,10 @@ mod tests {
         assert!(matches!(ingest(message("runtime-4", "viewer-coin-test", "!coins"), "Streamer", now), IngestResult::Reply(text) if text.contains("1000")));
         assert!(matches!(ingest(message("runtime-5", "viewer-coin-test", "!shop"), "Streamer", now), IngestResult::Reply(text) if text.contains("diamond")));
         assert!(matches!(ingest(message("runtime-6", "viewer-coin-test", "!redeem diamond"), "Streamer", now), IngestResult::Redeem { commands, .. } if commands[0].contains("Streamer")));
+        let balance_before_dispatch = RUNTIME.get().unwrap().lock().unwrap().economy.balance("twitch", "viewer-coin-test");
+        assert_eq!(balance_before_dispatch, 1000, "preparing a reward must not charge the viewer");
+        complete_redemption("twitch", "viewer-coin-test", "diamond").unwrap();
+        let balance_after_dispatch = RUNTIME.get().unwrap().lock().unwrap().economy.balance("twitch", "viewer-coin-test");
+        assert_eq!(balance_after_dispatch, 900, "charge only after the host confirms command execution");
     }
 }
