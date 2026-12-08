@@ -78,7 +78,7 @@ impl Default for Settings {
             chat: ChatSettings::default(),
             twitch: ProviderSettings { enabled: true, channel: "ale5is14".into() },
             kick: ProviderSettings { enabled: true, channel: "ale5is".into() },
-            youtube: ProviderSettings { enabled: true, channel: String::new() },
+            youtube: ProviderSettings { enabled: true, channel: "@ale5is".into() },
             pavocoins: CoinsSettings::default(),
         }
     }
