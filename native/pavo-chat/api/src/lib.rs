@@ -123,7 +123,6 @@ mod tests {
         assert!(executed[1].contains("Streamer"));
     }
 
-}
     #[test]
     fn catalogue_rejects_duplicate_ids_and_unknown_placeholders() {
         let catalogue = "one|First|10|give {player} minecraft:stone 1\none|Duplicate|20|give {player} minecraft:dirt 1\nbad|Bad|10|say {viewer} hello";
@@ -151,4 +150,4 @@ mod tests {
         assert_eq!(loaded.balance("kick", "user:with:colon"), 25);
         std::fs::remove_file(&path).unwrap();
     }
-
+}
