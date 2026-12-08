@@ -615,7 +615,6 @@ fn atlas_sprites(root: &Path, packed: &[PackedImage]) -> (Vec<PackedImage>, Vec<
                 SpriteOrigin::File(texture) => {
                     // Its path under `textures/` in any namespace (a server
                     // pack's `lobby:item/...` as well as vanilla's).
-                    let path = texture.split_once(':').map_or(texture.as_str(), |(_, p)| p);
                     let file = atlas_sources::texture_path(root, texture, "textures");
                     decode(&file).ok().map(|image| {
                         // Animated strips keep their first frame and animate, like the
@@ -1366,7 +1365,7 @@ impl HudAtlas {
         // resources remain active.
         let (width, placements, glyph_region) =
             Self::layout_leaving_out(&mut images, &mut animated, &cit_names, MAX_ATLAS_SIZE)?;
-        let translucent: HashSet<String> = images
+        let mut translucent: HashSet<String> = images
             .iter()
             .filter(|(_, _, _, data)| {
                 data.as_chunks::<4>()
