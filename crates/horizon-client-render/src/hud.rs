@@ -450,9 +450,12 @@ fn first_frame(
     (w, h, pixels): (u32, u32, Vec<u8>),
     animation: Option<&AnimationMetadata>,
 ) -> (u32, u32, Vec<u8>) {
-    let [fw, fh] = animation.map_or([w.min(h) as i32; 2], |meta| {
-        meta.frame_size(w as i32, h as i32)
-    });
+    // A still image is the whole sprite, even when it is rectangular. Only
+    // animation metadata makes a tall or wide image a strip of frames.
+    let Some(animation) = animation else {
+        return (w, h, pixels);
+    };
+    let [fw, fh] = animation.frame_size(w as i32, h as i32);
     match (u32::try_from(fw), u32::try_from(fh)) {
         (Ok(fw), Ok(fh))
             if fw > 0 && fh > 0 && w % fw == 0 && h % fh == 0 && (fw, fh) != (w, h) =>
@@ -687,8 +690,8 @@ fn atlas_sprites(root: &Path, packed: &[PackedImage]) -> (Vec<PackedImage>, Vec<
                         .ok();
                         let animation = animation_of(mcmeta.as_deref());
                         animated = animation.is_some();
-                        if animated || path.starts_with("block/") || path.starts_with("item/") {
-                            first_frame(image, animation.as_ref())
+                        if let Some(animation) = animation.as_ref() {
+                            first_frame(image, Some(animation))
                         } else {
                             image
                         }
@@ -1301,7 +1304,7 @@ impl HudAtlas {
             let animation = animation_of(mcmeta.as_deref());
             // An animated strip keeps its first frame.
             let frames = name.starts_with("block/") || name.starts_with("item/");
-            let (w, h, pixels) = if frames {
+            let (w, h, pixels) = if frames && animation.is_some() {
                 first_frame(image, animation.as_ref())
             } else {
                 image
@@ -3564,6 +3567,27 @@ mod tests {
         assert_eq!(texel_at(&atlas, *rect, 15, 15), [0, 0, 255, 255]);
     }
     #[test]
+    fn still_block_sprites_keep_their_full_rectangular_texture() {
+        let root =
+            std::env::temp_dir().join(format!("horizon-atlas-still-block-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let block = root.join("assets/minecraft/textures/block");
+        fs::create_dir_all(&block).unwrap();
+        write_strip(
+            &block.join("wide.png"),
+            32,
+            16,
+            &[[17, 34, 51, 255]],
+            None,
+        );
+        let atlas = HudAtlas::build(&root).unwrap();
+        let rect = atlas.sprites["block/wide"];
+        assert_eq!(rect.texels((atlas.width, atlas.height)), (32, 16));
+        assert_eq!(texel_at(&atlas, rect, 31, 15), [17, 34, 51, 255]);
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
     fn packed_pixels_come_back_the_same() {
         let root = animated_root();
         let mut atlas = HudAtlas::build(&root).unwrap();
@@ -3641,6 +3665,9 @@ mod tests {
             &[[0, 255, 0, 255], [255, 0, 0, 255]],
             Some(r#"{"animation": {"frametime": 3}}"#),
         );
+        // A still, rectangular item sprite from the same server pack must not
+        // be mistaken for a one-frame animation strip.
+        write_strip(&item.join("banner.png"), 32, 16, &[[12, 34, 56, 255]], None);
         let atlas = HudAtlas::build(&root).unwrap();
         let rect = atlas.sprites["lobby:item/npc/skin"];
         // One frame, not the whole strip, which a model's UVs would span.
@@ -3652,6 +3679,9 @@ mod tests {
             .find(|(r, _)| r.u0 == rect.u0 && r.v0 == rect.v0)
             .expect("the namespaced sprite animates");
         assert_eq!(animation.frame_count(), 2);
+        let banner = atlas.sprites["lobby:item/npc/banner"];
+        assert_eq!(banner.texels((atlas.width, atlas.height)), (32, 16));
+        assert_eq!(texel_at(&atlas, banner, 31, 15), [12, 34, 56, 255]);
     }
     #[test]
     fn an_animated_texture_outside_item_folders_packs_its_first_frame_and_animates() {
