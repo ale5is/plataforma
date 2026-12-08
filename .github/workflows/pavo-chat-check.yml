@@ -6,6 +6,8 @@ on:
     paths:
       - "native/pavo-chat/**"
       - "tools/package_pavo_chat_hnmod.py"
+      - "crates/horizon-client/Cargo.toml"
+      - "Cargo.lock"
       - ".github/workflows/pavo-chat-check.yml"
   pull_request:
     paths:
@@ -18,7 +20,7 @@ concurrency:
   cancel-in-progress: true
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   test-native-mod:
@@ -30,6 +32,24 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
       - name: Cache Cargo
         uses: Swatinem/rust-cache@v2
+      - name: Resolve Horizon lockfile dependencies for native mod transports
+        run: cargo check --locked -p horizon-client --no-default-features --lib
+      - name: Commit newly pinned native-mod dependencies to the feature branch
+        if: github.event_name == 'push'
+        shell: bash
+        run: |
+          set -euo pipefail
+          git add Cargo.lock
+          if ! git diff --cached --quiet; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit -m "Update Horizon lockfile for Pavo Chat native transports"
+            git push
+          fi
+      - name: Require the committed Horizon lockfile on pull requests
+        if: github.event_name == 'pull_request'
+        run: git diff --exit-code -- Cargo.lock
+
       - name: Test Pavo Chat native crate
         run: cargo test --manifest-path native/pavo-chat/api/Cargo.toml -- --test-threads=1
       - name: Build optimized Pavo Chat native library
