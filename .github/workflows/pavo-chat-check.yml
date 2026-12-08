@@ -27,3 +27,5 @@ jobs:
         uses: Swatinem/rust-cache@v2
       - name: Test Pavo Chat native crate
         run: cargo test --manifest-path native/pavo-chat/api/Cargo.toml -- --test-threads=1
+      - name: Build optimized Pavo Chat native library
+        run: cargo build --manifest-path native/pavo-chat/api/Cargo.toml --release
