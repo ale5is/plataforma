@@ -30,6 +30,7 @@ points_per_interval = 10
 ignore_bots = true
 ignore_owner = false
 balance_file = "pavocoins-balances.json"
+bot_usernames = ["nightbot", "streamelements", "moobot", "fossabot", "streamlabs", "wizebot", "botrix", "sery_bot"]
 "#;
 
 #[derive(Clone, Debug, Deserialize)]
@@ -70,6 +71,7 @@ pub struct CoinsSettings {
     pub ignore_bots: bool,
     pub ignore_owner: bool,
     pub balance_file: String,
+    pub bot_usernames: Vec<String>,
 }
 
 impl Default for Settings {
@@ -90,7 +92,15 @@ impl Default for ProviderSettings {
     fn default() -> Self { Self { enabled: false, channel: String::new() } }
 }
 impl Default for CoinsSettings {
-    fn default() -> Self { Self { enabled: true, display_name: "PavoCoins".into(), award_interval_minutes: 5, points_per_interval: 10, ignore_bots: true, ignore_owner: false, balance_file: "pavocoins-balances.json".into() } }
+    fn default() -> Self { Self { enabled: true, display_name: "PavoCoins".into(), award_interval_minutes: 5, points_per_interval: 10, ignore_bots: true, ignore_owner: false, balance_file: "pavocoins-balances.json".into(), bot_usernames: vec!["nightbot".into(), "streamelements".into(), "moobot".into(), "fossabot".into(), "streamlabs".into(), "wizebot".into(), "botrix".into(), "sery_bot".into()] } }
+}
+
+impl CoinsSettings {
+    pub fn matches_bot(&self, user_id: &str, display_name: &str) -> bool {
+        self.bot_usernames.iter().any(|bot| {
+            bot.eq_ignore_ascii_case(user_id) || bot.eq_ignore_ascii_case(display_name)
+        })
+    }
 }
 
 impl Settings {
@@ -113,6 +123,13 @@ impl Settings {
         } else {
             self.pavocoins.balance_file = self.pavocoins.balance_file.chars().take(128).collect();
         }
+        self.pavocoins.bot_usernames = self.pavocoins.bot_usernames.into_iter()
+            .filter_map(|name| {
+                let name = name.trim().trim_start_matches('@').chars().take(64).collect::<String>().to_ascii_lowercase();
+                (!name.is_empty()).then_some(name)
+            })
+            .take(64)
+            .collect();
         for provider in [&mut self.twitch, &mut self.kick, &mut self.youtube] {
             provider.channel = provider.channel.trim().trim_start_matches('#').chars().take(100).collect();
         }
