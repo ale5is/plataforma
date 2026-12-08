@@ -3,7 +3,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use std::path::Path;
 use std::sync::{OnceLock, RwLock};
 
-pub const DEFAULT_REWARDS: &str = "# id|name|cost|command 1 ;; command 2\\ndiamond|Diamante x1|100|give {player} minecraft:diamond 1\\ngolden_apple|Manzana dorada|250|give {player} minecraft:golden_apple 1\\ntroll_combo|Combo troll|500|effect give {player} minecraft:slowness 10 2 true ;; playsound minecraft:entity.creeper.primed master {player} ~ ~ ~ 1 1\\n";
+pub const DEFAULT_REWARDS: &str = "# id|name|cost|command 1 ;; command 2\ndiamond|Diamante x1|100|give {player} minecraft:diamond 1\ngolden_apple|Manzana dorada|250|give {player} minecraft:golden_apple 1\ntroll_combo|Combo troll|500|effect give {player} minecraft:slowness 10 2 true ;; playsound minecraft:entity.creeper.primed master {player} ~ ~ ~ 1 1\n";
 static REWARDS: OnceLock<RwLock<Vec<Reward>>> = OnceLock::new();
 pub fn replace_rewards(rewards: Vec<Reward>) {
     if let Ok(mut current) = REWARDS.get_or_init(|| RwLock::new(Reward::parse_catalogue(DEFAULT_REWARDS))).write() { *current = rewards; }
