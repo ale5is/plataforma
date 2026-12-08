@@ -364,7 +364,8 @@ async fn youtube_session(client: &reqwest::Client, channel: &str) -> Result<(Val
     let channel = normalize_youtube_channel(channel)?;
     let page = client.get(format!("https://www.youtube.com/{channel}/live"))
         .header("Accept-Language", "es-AR,es;q=0.9,en;q=0.8")
-        .send().await.map_err(|e| e.to_string())?;
+        .send().await.map_err(|e| e.to_string())?
+        .error_for_status().map_err(|e| e.to_string())?;
     let final_url = page.url().clone();
     let html = page.text().await.map_err(|e| e.to_string())?;
     let video_id = final_url.query_pairs().find(|(k, _)| k == "v").map(|(_, v)| v.into_owned());
@@ -392,7 +393,8 @@ async fn youtube_session(client: &reqwest::Client, channel: &str) -> Result<(Val
             request = request.header("X-Goog-Visitor-Id", visitor);
         }
         let next = request.json(&json!({"context": context, "videoId": id}))
-            .send().await.map_err(|e| e.to_string())?;
+            .send().await.map_err(|e| e.to_string())?
+            .error_for_status().map_err(|e| e.to_string())?;
         initial = next.json::<Value>().await.map_err(|e| e.to_string())?;
     }
     let renderer = find_live_chat_renderer(&initial)
