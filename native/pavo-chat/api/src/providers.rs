@@ -452,8 +452,8 @@ fn find_youtube_channel_id(value: &Value) -> Option<String> {
     match value {
         Value::Object(object) => {
             let candidates = [
-                object.pointer("/channelMetadataRenderer/externalId").and_then(Value::as_str),
-                object.pointer("/c4TabbedHeaderRenderer/channelId").and_then(Value::as_str),
+                value.pointer("/channelMetadataRenderer/externalId").and_then(Value::as_str),
+                value.pointer("/c4TabbedHeaderRenderer/channelId").and_then(Value::as_str),
                 object.get("browseId").and_then(Value::as_str),
             ];
             if let Some(id) = candidates.into_iter().flatten().find(|id| id.starts_with("UC") && id.len() == 24) {
@@ -469,8 +469,8 @@ fn find_youtube_channel_id(value: &Value) -> Option<String> {
 fn find_youtube_video_owner_channel_id(value: &Value) -> Option<String> {
     match value {
         Value::Object(object) => {
-            let details = object.pointer("/videoDetails/channelId").and_then(Value::as_str);
-            let owner = object.pointer("/videoOwnerRenderer/navigationEndpoint/browseEndpoint/browseId")
+            let details = value.pointer("/videoDetails/channelId").and_then(Value::as_str);
+            let owner = value.pointer("/videoOwnerRenderer/navigationEndpoint/browseEndpoint/browseId")
                 .and_then(Value::as_str);
             if let Some(id) = details.or(owner).filter(|id| id.starts_with("UC") && id.len() == 24) {
                 return Some(id.to_owned());
@@ -493,7 +493,7 @@ fn find_live_video_id(value: &Value) -> Option<String> {
             }
             if object.get("contentType").and_then(Value::as_str) == Some("LOCKUP_CONTENT_TYPE_VIDEO") {
                 if let Some(id) = object.get("contentId").and_then(Value::as_str) {
-                    let live = object.pointer("/contentImage/thumbnailViewModel/overlays")
+                    let live = value.pointer("/contentImage/thumbnailViewModel/overlays")
                         .and_then(Value::as_array).is_some_and(|overlays| overlays.iter().any(|overlay|
                             overlay.pointer("/thumbnailBottomOverlayViewModel/badges")
                                 .and_then(Value::as_array).is_some_and(|badges| badges.iter().any(|badge|
