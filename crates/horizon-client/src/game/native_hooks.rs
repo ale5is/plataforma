@@ -2559,7 +2559,7 @@ impl Game<'_> {
     /// this instead of drawing a separate overlay, so the line participates in
     /// normal wrapping, scrolling, fading, logging and the focused chat screen.
     pub(super) fn native_client_chat_line(&mut self, message: Text) {
-        self.local_chat_line(message, None, ChatSource::Client);
+        self.local_chat_line(message, None, ChatSource::Player);
     }
     /// A player right-clicks the entity `entity` (`Entity.getId`) of type
     /// `kind` (`minecraft:cow`) with `self.hand`, holding `stack` (none in an
