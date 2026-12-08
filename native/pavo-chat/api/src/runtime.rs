@@ -1,5 +1,6 @@
 use crate::{chat::{ChatMessage, MessageFeed}, commands, economy::{Economy, rewards}, settings};
 use std::sync::{Mutex, OnceLock};
+use std::collections::VecDeque;
 use std::{path::Path, time::Instant};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -16,6 +17,7 @@ pub enum IngestResult {
 struct Runtime {
     feed: MessageFeed,
     economy: Economy,
+    pending_chat: VecDeque<ChatMessage>,
 }
 
 
@@ -41,6 +43,12 @@ pub fn ingest(message: ChatMessage, streamer_player: &str, now: Instant) -> Inge
     runtime.feed.set_capacity(config.chat.max_visible_messages);
     if !runtime.feed.push(message.clone()) {
         return IngestResult::DuplicateOrInvalid;
+    }
+    // Queue only a bounded number of not-yet-inserted messages. The client
+    // chat hook drains this on the render thread into Horizon's real Chat.
+    runtime.pending_chat.push_back(message.clone());
+    while runtime.pending_chat.len() > config.chat.max_visible_messages.clamp(1, 100) {
+        runtime.pending_chat.pop_front();
     }
 
     if config.pavocoins.enabled
@@ -114,7 +122,26 @@ pub fn save_ledger(path: &Path) -> Result<(), String> {
     runtime.economy.save_atomic(path)
 }
 
-/// Snapshot for the future in-game renderer. Messages are newest-last.
+/// Drain provider messages for insertion into Horizon's normal chat history.
+/// Called only from the client render hook, so Chat and its font atlas stay on
+/// the game's render thread.
+pub fn drain_chat_messages() -> Vec<ChatMessage> {
+    let config = settings::current();
+    if !commands::enabled() || !config.chat.enabled {
+        return Vec::new();
+    }
+    let Ok(mut runtime) = RUNTIME.get_or_init(|| Mutex::new(Runtime::default())).lock() else {
+        return Vec::new();
+    };
+    runtime.pending_chat.drain(..).filter(|message| match message.platform.as_str() {
+        "twitch" => config.chat.show_twitch,
+        "kick" => config.chat.show_kick,
+        "youtube" => config.chat.show_youtube,
+        _ => false,
+    }).collect()
+}
+
+/// Snapshot for diagnostics and integrations. Messages are newest-last.
 pub fn visible_messages() -> Vec<ChatMessage> {
     let config = settings::current();
     if !commands::enabled() || !config.chat.enabled { return Vec::new(); }
