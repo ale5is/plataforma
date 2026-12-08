@@ -1,0 +1,12 @@
+[package]
+name = "mod-pavo-chat"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+horizon-client = { git = "https://github.com/ale5is/plataforma", rev = "07f001e2d380d14cda99efb4a3843f785f4daac0" }
+serde = { version = "1.0.229", features = ["derive"] }
+toml = "1.1.6"
