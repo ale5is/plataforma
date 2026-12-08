@@ -26,7 +26,7 @@ pub fn handle(input: &str) -> Option<String> {
             ENABLED.fetch_xor(true, Ordering::Relaxed);
         }
         "status" => {}
-        _ => log::info!("Pavo Chat: usage /pavochat <on|off|toggle|status>"),
+        _ => return Some("Uso: /pavochat <on|off|toggle|status>".into()),
     }
     let state = if enabled() { "activado" } else { "desactivado" };
     Some(format!("Pavo Chat: {state}"))
