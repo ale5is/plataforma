@@ -8,7 +8,10 @@ use std::{
     sync::Once,
     time::{Duration, Instant},
 };
-use tokio_tungstenite::{connect_async, tungstenite::Message};
+use tokio_tungstenite::{
+    connect_async,
+    tungstenite::{client::IntoClientRequest, http::HeaderValue, Message},
+};
 
 static START: Once = Once::new();
 
@@ -198,8 +201,17 @@ async fn kick_loop() {
 
         // This is the same public-channel Pusher transport used by PavoTTS Native.
         // Kick's documented Events API is webhook-only and requires a public callback.
-        let ws_url = format!("wss://ws-us2.pusher.com/app/34bf7a0ff419a2a775b9?protocol=7&client=js&version=8.5.0&flash=false");
-        match tokio::time::timeout(Duration::from_secs(15), connect_async(&ws_url)).await.unwrap_or_else(|_| Err(tokio_tungstenite::tungstenite::Error::Io(std::io::Error::new(std::io::ErrorKind::TimedOut, "Kick connect timeout")))) {
+        let ws_url = "wss://ws-us2.pusher.com/app/34bf7a0ff419a2a775b9?protocol=7&client=js&version=8.5.0&flash=false";
+        let mut request = match ws_url.into_client_request() {
+            Ok(request) => request,
+            Err(error) => {
+                log::warn!("Pavo Chat: invalid Kick Pusher WebSocket request: {error}");
+                continue;
+            }
+        };
+        request.headers_mut().insert("Origin", HeaderValue::from_static("https://kick.com"));
+        request.headers_mut().insert("User-Agent", HeaderValue::from_static("Mozilla/5.0"));
+        match tokio::time::timeout(Duration::from_secs(15), connect_async(request)).await.unwrap_or_else(|_| Err(tokio_tungstenite::tungstenite::Error::Io(std::io::Error::new(std::io::ErrorKind::TimedOut, "Kick connect timeout")))) {
             Ok((socket, _)) => {
                 let (mut write, mut read) = socket.split();
                 let mut subscribed = false;
