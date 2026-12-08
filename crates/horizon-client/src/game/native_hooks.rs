@@ -6,6 +6,8 @@
 //! Horizon's own HUD extras do, and keep a mod's settings where the
 //! WebAssembly mod of the same id kept them.
 //!
+//! API 412 adds `native_client_chat_line`, which inserts a mod-originated line into the normal client chat history.
+//!
 //! API 411 adds client Host services, GUI painting, model-head snapshots and client lifecycle notifications.
 //!
 //! API 410 adds a final foreground GUI overlay (`native_gui_render_post`) and the current frame's camera during GUI rendering.
@@ -1164,7 +1166,7 @@ pub(super) use horizon_world::level::flags;
 /// The hook points' API version. The launcher reads this line from the
 /// source it builds; keep its form.
 #[allow(dead_code)]
-pub(crate) const NATIVE_HOOKS_API: u32 = 411;
+pub(crate) const NATIVE_HOOKS_API: u32 = 412;
 
 impl GameLevel<'_> {
     /// A hopper at `pos` is about to pick up `count` of `item`. Set `cancel` to leave the dropped stack in the world. Server-side. 232.
@@ -2555,7 +2557,7 @@ impl Game<'_> {
         mod_api::dispatch_gui_layer_post(self, mod_api::mods(), layer, batch);
     }
 
-    /// Add a client-originated line to the actual chat history. Native mods use
+    /// API 412. Add a client-originated line to the actual chat history. Native mods use
     /// this instead of drawing a separate overlay, so the line participates in
     /// normal wrapping, scrolling, fading, logging and the focused chat screen.
     pub(super) fn native_client_chat_line(&mut self, message: Text) {
