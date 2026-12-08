@@ -282,6 +282,8 @@ mod tests {
         assert!(matches!(ingest(message("runtime-6", "viewer-coin-test", "!redeem diamond"), "Streamer", now), IngestResult::Redeem { commands, .. } if commands[0].contains("Streamer")));
         let balance_before_dispatch = RUNTIME.get().unwrap().lock().unwrap().economy.balance("twitch", "viewer-coin-test");
         assert_eq!(balance_before_dispatch, 1000, "preparing a reward must not charge the viewer");
+        cancel_redemption("twitch", "viewer-coin-test", "diamond");
+        assert!(matches!(ingest(message("runtime-7", "viewer-coin-test", "!redeem diamond"), "Streamer", now), IngestResult::Redeem { .. }));
         complete_redemption("twitch", "viewer-coin-test", "diamond").unwrap();
         let balance_after_dispatch = RUNTIME.get().unwrap().lock().unwrap().economy.balance("twitch", "viewer-coin-test");
         assert_eq!(balance_after_dispatch, 900, "charge only after the host confirms command execution");
