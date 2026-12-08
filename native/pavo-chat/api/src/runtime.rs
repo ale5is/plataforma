@@ -138,7 +138,9 @@ pub fn ingest(message: ChatMessage, streamer_player: &str, now: Instant) -> Inge
             } else if let Some(reward) = rewards().into_iter().find(|reward| Some(reward.id.as_str()) == id) {
                 runtime.pending_redemptions.retain(|_, created| now.saturating_duration_since(*created) < std::time::Duration::from_secs(30));
                 let pending_key = (message.platform.clone(), message.user_id.clone(), reward.id.clone());
-                if runtime.pending_redemptions.contains_key(&pending_key) {
+                if !runtime.pending_redemptions.is_empty() {
+                    IngestResult::Reply("Hay un canje pendiente de confirmación. El streamer debe usar /pavochat confirm o /pavochat cancel.".into())
+                } else if runtime.pending_redemptions.contains_key(&pending_key) {
                     IngestResult::Reply("Ese canje todavía se está procesando.".into())
                 } else {
                     match runtime.economy.prepare_redeem(&message.platform, &message.user_id, &reward, if streamer_player.is_empty() { "@s" } else { streamer_player }, now) {
@@ -193,7 +195,55 @@ pub fn complete_redemption(platform: &str, user_id: &str, reward_id: &str) -> Re
     Ok(())
 }
 
+/// The streamer manually confirms the single pending reward after checking the
+/// server actually executed the complete command sequence. Sending chat alone is
+/// not treated as proof of server execution.
+pub fn confirm_pending_redemption() -> Result<String, String> {
+    let runtime = RUNTIME.get_or_init(|| Mutex::new(Runtime::default()));
+    let mut runtime = runtime.lock().map_err(|_| "Pavo Chat runtime lock poisoned".to_owned())?;
+    if runtime.pending_redemptions.len() != 1 {
+        return Err(if runtime.pending_redemptions.is_empty() {
+            "No hay ningún canje pendiente.".into()
+        } else {
+            "Hay varios canjes pendientes; no se confirmó ninguno por seguridad.".into()
+        });
+    }
+    let (key, prepared_at) = runtime.pending_redemptions.iter().next()
+        .map(|(key, at)| (key.clone(), *at))
+        .ok_or_else(|| "No hay ningún canje pendiente.".to_owned())?;
+    let now = Instant::now();
+    if now.saturating_duration_since(prepared_at) > std::time::Duration::from_secs(30) {
+        runtime.pending_redemptions.remove(&key);
+        return Err("El canje expiró; no se descontaron puntos.".into());
+    }
+    let reward = rewards().into_iter().find(|reward| reward.id == key.2)
+        .ok_or_else(|| "La recompensa ya no existe; no se descontaron puntos.".to_owned())?;
+    runtime.economy.commit_redeem(&key.0, &key.1, &reward, now)
+        .map_err(|error| error.to_owned())?;
+    runtime.pending_redemptions.remove(&key);
+    persist_ledger(&runtime);
+    Ok(format!("Canje de {} confirmado. Se descontaron {} puntos.", reward.name, reward.cost))
+}
+
+/// The streamer cancels the single pending reward without charging points.
+pub fn cancel_pending_redemption() -> Result<String, String> {
+    let runtime = RUNTIME.get_or_init(|| Mutex::new(Runtime::default()));
+    let mut runtime = runtime.lock().map_err(|_| "Pavo Chat runtime lock poisoned".to_owned())?;
+    if runtime.pending_redemptions.len() != 1 {
+        return Err(if runtime.pending_redemptions.is_empty() {
+            "No hay ningún canje pendiente.".into()
+        } else {
+            "Hay varios canjes pendientes; no se canceló ninguno.".into()
+        });
+    }
+    let key = runtime.pending_redemptions.keys().next().cloned()
+        .ok_or_else(|| "No hay ningún canje pendiente.".to_owned())?;
+    runtime.pending_redemptions.remove(&key);
+    Ok(format!("Canje {} cancelado. No se descontaron puntos.", key.2))
+}
+
 /// Cancel a reserved reward when command execution fails; no points were deducted.
+pub fn cancel_redemption(platform: &str, user_id: &str, reward_id: &str) {/// Cancel a reserved reward when command execution fails; no points were deducted.
 pub fn cancel_redemption(platform: &str, user_id: &str, reward_id: &str) {
     if let Some(runtime) = RUNTIME.get() {
         if let Ok(mut runtime) = runtime.lock() {
