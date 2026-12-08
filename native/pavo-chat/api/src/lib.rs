@@ -89,4 +89,19 @@ mod tests {
         let bad = Reward { commands: vec!["say hello; op {player}".into()], ..good };
         assert!(bad.validate().is_err());
     }
+    #[test]
+    fn one_reward_parses_into_an_ordered_command_sequence() {
+        let catalogue = "troll|Combo troll|500|effect give {player} minecraft:slowness 10 2 true ;; playsound minecraft:entity.creeper.primed master {player} ~ ~ ~ 1 1";
+        let rewards = Reward::parse_catalogue(catalogue);
+        assert_eq!(rewards.len(), 1);
+        assert_eq!(rewards[0].commands.len(), 2);
+        let mut economy = Economy::default();
+        let now = Instant::now();
+        economy.award("twitch", "viewer-7", "viewer", 500, Duration::ZERO, now);
+        let executed = economy.redeem("twitch", "viewer-7", &rewards[0], "Streamer", now).unwrap();
+        assert_eq!(executed.len(), 2);
+        assert!(executed[0].contains("Streamer"));
+        assert!(executed[1].contains("Streamer"));
+    }
+
 }
