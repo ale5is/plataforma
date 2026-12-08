@@ -182,6 +182,21 @@ mod tests {
     }
 
     #[test]
+    fn accepted_provider_messages_are_drained_once_for_the_real_chat() {
+        let mut config = Settings::default();
+        config.chat.enabled = true;
+        config.chat.show_twitch = true;
+        config.twitch.enabled = true;
+        replace(config);
+        commands::handle("pavochat on");
+        let unique = format!("chat-drain-{}", std::process::id());
+        let _ = ingest(message("runtime-drain-1", &unique, "hello from stream"), "Streamer", Instant::now());
+        let drained = drain_chat_messages();
+        assert!(drained.iter().any(|m| m.user_id == unique && m.body == "hello from stream"));
+        assert!(!drain_chat_messages().iter().any(|m| m.user_id == unique));
+    }
+
+    #[test]
     fn viewer_commands_return_shop_balance_and_allowlisted_redemption() {
         let mut config = Settings::default();
         config.twitch.enabled = true;
