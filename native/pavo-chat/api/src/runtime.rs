@@ -228,6 +228,11 @@ pub fn drain_actions() -> Vec<PendingAction> {
     let Ok(mut runtime) = RUNTIME.get_or_init(|| Mutex::new(Runtime::default())).lock() else {
         return Vec::new();
     };
+    if !commands::enabled() || !settings::current().chat.enabled {
+        runtime.pending_actions.clear();
+        runtime.pending_redemptions.clear();
+        return Vec::new();
+    }
     runtime.pending_actions.drain(..).collect()
 }
 
