@@ -1391,20 +1391,19 @@ impl HudAtlas {
         // A multiple of 1024 rather than a power of two: the default resources
         // need 4096x5120 (8192 rows before), Faithful 32x 4096x12288 (16384).
         let mut sprites = HashMap::new();
-        for ((name, w, h, data), (px, py)) in images.iter_mut().zip(placements) {
-            for row in 0..*h {
+        for ((name, w, h, data), (px, py)) in images.into_iter().zip(placements) {
+            for row in 0..h {
                 let src = &data[(row * w * 4) as usize..((row + 1) * w * 4) as usize];
                 let dst = (((py + row) * width + px) * 4) as usize;
                 pixels[dst..dst + (w * 4) as usize].copy_from_slice(src);
             }
-            // Release each decoded image as soon as it has been copied. This
-            // avoids keeping the complete source set alive beside the atlas.
-            drop(std::mem::take(data));
-            let b = u32::from(bordered.contains(name));
+            // The source image is dropped at the end of this iteration,
+            // immediately after its pixels have been copied into the atlas.
+            let b = u32::from(bordered.contains(&name));
             let (px, py, w, h) = (px + b, py + b, w - 2 * b, h - 2 * b);
-            let (gw, gh) = gui_sizes.get(name).copied().unwrap_or((w, h));
+            let (gw, gh) = gui_sizes.get(&name).copied().unwrap_or((w, h));
             sprites.insert(
-                name.clone(),
+                name,
                 Rect {
                     u0: px as f32 / width as f32,
                     v0: py as f32 / height as f32,
