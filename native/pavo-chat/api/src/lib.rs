@@ -51,6 +51,31 @@ impl Hooks for PavoChat {
             let line = format!("{platform}{}: {}", message.display_name, message.body);
             host.client_chat_line(Text::literal(line));
         }
+        for action in runtime::drain_actions() {
+            host.client_chat_line(Text::literal(format!("[PavoCoins] {}", action.reply)));
+            if action.commands.is_empty() { continue; }
+            let mut sent_all = true;
+            for command in &action.commands {
+                if host.client_send_chat(&format!("/{command}")).is_err() {
+                    sent_all = false;
+                    break;
+                }
+            }
+            if let (Some(platform), Some(user_id), Some(reward_id)) =
+                (action.platform.as_deref(), action.user_id.as_deref(), action.reward_id.as_deref()) {
+                if sent_all {
+                    if let Err(error) = runtime::complete_redemption(platform, user_id, reward_id) {
+                        runtime::cancel_redemption(platform, user_id, reward_id);
+                        host.client_chat_line(Text::literal(format!("[PavoCoins] No se pudo confirmar el canje: {error}")));
+                    } else {
+                        host.client_chat_line(Text::literal("[PavoCoins] Recompensa enviada al servidor."));
+                    }
+                } else {
+                    runtime::cancel_redemption(platform, user_id, reward_id);
+                    host.client_chat_line(Text::literal("[PavoCoins] No se pudo enviar la recompensa. No se descontaron puntos."));
+                }
+            }
+        }
     }
 
     fn register_configs(&self, _host: &mut dyn Host, event: &mut RegisterConfigsEvent<'_>) {
