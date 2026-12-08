@@ -72,7 +72,13 @@ pub struct CoinsSettings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self::parse(DEFAULT_CONFIG).expect("built-in Pavo Chat config is valid")
+        Self {
+            chat: ChatSettings::default(),
+            twitch: ProviderSettings { enabled: true, channel: "ale5is14".into() },
+            kick: ProviderSettings { enabled: true, channel: "ale5is".into() },
+            youtube: ProviderSettings { enabled: true, channel: String::new() },
+            pavocoins: CoinsSettings::default(),
+        }
     }
 }
 impl Default for ChatSettings {
@@ -113,5 +119,22 @@ pub fn current() -> Settings {
 pub fn replace(settings: Settings) {
     if let Ok(mut current) = SETTINGS.get_or_init(|| RwLock::new(Settings::default())).write() {
         *current = settings;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn defaults_match_the_documented_config_without_recursive_deserialization() {
+        let defaults = Settings::default();
+        assert!(defaults.chat.enabled);
+        assert_eq!(defaults.twitch.channel, "ale5is14");
+        assert_eq!(defaults.kick.channel, "ale5is");
+        assert_eq!(defaults.pavocoins.display_name, "PavoCoins");
+        let parsed = Settings::parse(DEFAULT_CONFIG).unwrap();
+        assert_eq!(parsed.twitch.channel, defaults.twitch.channel);
+        assert_eq!(parsed.kick.channel, defaults.kick.channel);
     }
 }
