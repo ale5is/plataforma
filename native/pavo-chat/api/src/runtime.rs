@@ -151,11 +151,16 @@ pub fn complete_redemption(platform: &str, user_id: &str, reward_id: &str) -> Re
     let runtime = RUNTIME.get_or_init(|| Mutex::new(Runtime::default()));
     let mut runtime = runtime.lock().map_err(|_| "Pavo Chat runtime lock poisoned".to_owned())?;
     let key = (platform.to_ascii_lowercase(), user_id.to_owned(), reward.id.clone());
-    if runtime.pending_redemptions.remove(&key).is_none() {
-        return Err("redemption is not pending".into());
+    let prepared_at = runtime.pending_redemptions.get(&key).copied()
+        .ok_or_else(|| "redemption is not pending".to_owned())?;
+    let now = Instant::now();
+    if now.saturating_duration_since(prepared_at) > std::time::Duration::from_secs(30) {
+        runtime.pending_redemptions.remove(&key);
+        return Err("redemption reservation expired".into());
     }
-    runtime.economy.commit_redeem(platform, user_id, &reward, Instant::now())
+    runtime.economy.commit_redeem(platform, user_id, &reward, now)
         .map_err(|error| error.to_owned())?;
+    runtime.pending_redemptions.remove(&key);
     persist_ledger(&runtime);
     Ok(())
 }
