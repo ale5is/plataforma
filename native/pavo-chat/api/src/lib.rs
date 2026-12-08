@@ -9,7 +9,7 @@ mod settings;
 
 use horizon_client::mod_api::{
     CommandEvent, CommandsEvent, ConfigLoadingEvent, ConfigReloadingEvent, Flow, Hooks, Host,
-    NativeConfig, NativeConfigKind, RegisterConfigsEvent,
+    NativeConfig, NativeConfigKind, RegisterConfigsEvent, Text,
 };
 
 pub fn hooks() -> Box<dyn Hooks> {
@@ -23,8 +23,9 @@ impl Hooks for PavoChat {
         event.commands.push("pavochat");
     }
 
-    fn command(&self, _host: &mut dyn Host, event: &mut CommandEvent<'_>) -> Flow {
-        if commands::handle(&event.command) {
+    fn command(&self, host: &mut dyn Host, event: &mut CommandEvent<'_>) -> Flow {
+        if let Some(message) = commands::handle(&event.command) {
+            host.client_action_bar(Text::literal(message), false);
             Flow::Cancel
         } else {
             Flow::Continue
