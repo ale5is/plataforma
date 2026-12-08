@@ -112,9 +112,9 @@ mod tests {
     use super::*;
     use crate::settings::{replace, Settings};
 
-    fn message(id: &str, body: &str) -> ChatMessage {
+    fn message(id: &str, user_id: &str, body: &str) -> ChatMessage {
         ChatMessage {
-            platform: "twitch".into(), event_id: id.into(), user_id: "viewer-42".into(),
+            platform: "twitch".into(), event_id: id.into(), user_id: user_id.into(),
             display_name: "Viewer".into(), body: body.into(),
         }
     }
@@ -126,12 +126,12 @@ mod tests {
         config.chat.enabled = true;
         replace(config);
         commands::handle("pavochat on");
-        assert_eq!(ingest(message("runtime-1", "hello"), "Streamer", Instant::now()), IngestResult::MessageAccepted);
-        assert_eq!(ingest(message("runtime-1", "hello again"), "Streamer", Instant::now()), IngestResult::DuplicateOrInvalid);
+        assert_eq!(ingest(message("runtime-1", "viewer-feed-test", "hello"), "Streamer", Instant::now()), IngestResult::MessageAccepted);
+        assert_eq!(ingest(message("runtime-1", "viewer-feed-test", "hello again"), "Streamer", Instant::now()), IngestResult::DuplicateOrInvalid);
         let mut config = Settings::default();
         config.twitch.enabled = false;
         replace(config);
-        assert_eq!(ingest(message("runtime-2", "hello"), "Streamer", Instant::now()), IngestResult::ProviderDisabled);
+        assert_eq!(ingest(message("runtime-2", "viewer-feed-test", "hello"), "Streamer", Instant::now()), IngestResult::ProviderDisabled);
     }
 
     #[test]
@@ -141,9 +141,9 @@ mod tests {
         config.pavocoins.points_per_interval = 1000;
         replace(config);
         let now = Instant::now();
-        let _ = ingest(message("runtime-3", "hello"), "Streamer", now);
-        assert!(matches!(ingest(message("runtime-4", "!coins"), "Streamer", now), IngestResult::Reply(text) if text.contains("1000")));
-        assert!(matches!(ingest(message("runtime-5", "!shop"), "Streamer", now), IngestResult::Reply(text) if text.contains("diamond")));
-        assert!(matches!(ingest(message("runtime-6", "!redeem diamond"), "Streamer", now), IngestResult::Redeem { commands, .. } if commands[0].contains("Streamer")));
+        let _ = ingest(message("runtime-3", "viewer-coin-test", "hello"), "Streamer", now);
+        assert!(matches!(ingest(message("runtime-4", "viewer-coin-test", "!coins"), "Streamer", now), IngestResult::Reply(text) if text.contains("1000")));
+        assert!(matches!(ingest(message("runtime-5", "viewer-coin-test", "!shop"), "Streamer", now), IngestResult::Reply(text) if text.contains("diamond")));
+        assert!(matches!(ingest(message("runtime-6", "viewer-coin-test", "!redeem diamond"), "Streamer", now), IngestResult::Redeem { commands, .. } if commands[0].contains("Streamer")));
     }
 }
