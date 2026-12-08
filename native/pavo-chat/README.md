@@ -7,9 +7,10 @@ relay are not required. Received messages are inserted into Horizon's actual
 chat history. The mod does not provide TTS, a floating bubble, a horizontal
 ticker or a separate chat HUD.
 
-The branch still needs CI validation, a final native bundle build and an
-in-game installation test before it can be called installable. PavoCoins
-reward command dispatch and the graphical reward editor are separate work.
+The native source bundle is built as a registry-format .hnmod by
+`tools/package_pavo_chat_hnmod.py` and validated with Horizon's registry
+reader in CI. A successful CI artifact is still not proof of an in-game
+installation or live provider connectivity.
 
 ## Implemented
 
@@ -35,15 +36,19 @@ reward command dispatch and the graphical reward editor are separate work.
   !redeem <id> decision logic.
 - Reward catalogue validation and ordered command sequences. Viewer input
   selects only a reward ID; it cannot inject commands.
-- Two-phase redemption API: reserve commands without charging, then call
-  runtime::complete_redemption only after the host confirms every server command
-  succeeded; call runtime::cancel_redemption on failure.
+- Reward dispatch sends only owner-configured command sequences through the
+  game chat. The client API confirms that the commands were submitted, not that
+  the remote server executed them. The streamer must inspect the server result
+  and use /pavochat confirm to charge the viewer, or /pavochat cancel to release
+  the reservation without charging. Only one reward can await confirmation.
 - Automatic PavoCoins ledger load on first accepted provider event and atomic
   save after each interval award or successful redemption. The filename is
   configurable as a safe local filename in the client config.
 - Explicit runtime::load_ledger(path) and runtime::save_ledger(path) APIs remain
   available for hosts that manage their own lifecycle.
-- CI runs the unit tests and an optimized native-library build.
+- CI runs unit tests, an optimized native-library build, creates a source-only
+  .hnmod with the exact Horizon, horizon-mixins and hook API pins, validates it
+  with Horizon's native bundle reader, and uploads the artifact plus SHA-256.
 
 ## Not implemented yet
 
@@ -54,11 +59,12 @@ reward command dispatch and the graphical reward editor are separate work.
 | Kick chat connection | Native public chatroom/Pusher transport; undocumented endpoint |
 | External PavoTTS bridge | Removed; not required |
 | Normal in-game chat history insertion | Implemented |
-| Dispatching reward command sequences to active server | Pending |
+| Dispatching reward command sequences to active server | Client submission implemented; remote server execution cannot be acknowledged by the client API, so streamer confirmation is required |
 | Automatic ledger load and save after awards/redemptions | Implemented |
 | Final shutdown flush | Pending (balances are already saved on each change) |
 | Graphical reward editor (add/edit/delete/reorder/price) | Pending |
-| .hnmod packaging and in-game install test | Pending |
+| .hnmod packaging | CI packager and registry-reader validation implemented; awaiting CI result |
+| In-game install and live provider test | Pending |
 
 ## Files
 
@@ -95,10 +101,11 @@ reward command dispatch and the graphical reward editor are separate work.
    exposes one; never use display name when a stable ID is available.
 3. Deduplicate provider event IDs and award points no more than once per
    configured interval.
-4. Ignore bot and channel-owner awards when configured.
+4. Ignore bots and channel owners when the provider supplies explicit role metadata. Twitch broadcaster badges/room IDs, Kick sender role flags, and YouTube owner badges are recognized; arbitrary bot accounts cannot be inferred when the provider omits bot metadata.
 5. Execute only owner-defined reward commands; never evaluate viewer-provided
    command text.
-6. Charge only after the host confirms the complete command sequence succeeded;
-   cancel the reservation without charging if dispatch fails.
+6. The client cannot confirm remote command execution. Charge only after the
+   streamer manually verifies the server result and uses /pavochat confirm;
+   /pavochat cancel releases the pending reservation without charging.
 7. Do not advertise this mod as installable until a native .hnmod bundle is
    built against the target client and verified in-game.
