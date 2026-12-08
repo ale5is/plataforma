@@ -2323,9 +2323,14 @@ fn pipeline(
         }
         let has_api = api::stage(&fresh, &mods, &declared, &resolution)?;
         if has_api {
-            // Add path packages to Cargo.lock before the locked dependency check.
+            // Resolve the staged API packages online: the earlier fetch covers Horizon's lockfile,
+            // not optional/transitive dependencies introduced by a mod API. Offline metadata can
+            // therefore fail on a missing sparse-index entry (for example futures-macro) before
+            // the locked dependency check below can explain whether the crate is permitted.
+            // Metadata updates only the temporary staged lockfile; lock_crates then verifies every
+            // resolved package against Horizon's original lockfile and fetches the host crates.
             let mut metadata = cargo(&rust, &fresh, "metadata");
-            metadata.args(["--offline", "--format-version", "1"]);
+            metadata.args(["--format-version", "1"]);
             run(metadata, "Resolving trait mod crates", |_| {})?;
         }
         // Absolute: the compiler runs from elsewhere (`compile`).
