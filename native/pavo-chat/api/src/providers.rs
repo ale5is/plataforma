@@ -214,8 +214,8 @@ async fn kick_loop() {
             continue;
         };
 
-        // This is the same public-channel Pusher transport used by PavoTTS Native.
-        // Kick's documented Events API is webhook-only and requires a public callback.
+        // Kick's public-channel Pusher transport. Its documented Events API is
+        // webhook-only and requires a publicly reachable callback.
         let ws_url = "wss://ws-us2.pusher.com/app/34bf7a0ff419a2a775b9?protocol=7&client=js&version=8.5.0&flash=false";
         let mut request = match ws_url.into_client_request() {
             Ok(request) => request,
@@ -818,6 +818,14 @@ mod tests {
         assert_eq!(parsed.2, "Ale S");
         assert_eq!(parsed.3, "hola desde Twitch");
         assert!(!parsed.4);
+        assert!(parsed.5);
+    }
+
+    #[test]
+    fn twitch_explicit_bot_tag_is_preserved_for_coin_filters() {
+        let line = r#"@badges=;display-name=Helper;id=evt-bot;is-bot=1;user-id=77 :helper!helper@helper.tmi.twitch.tv PRIVMSG #ale :automated message"#;
+        let parsed = parse_twitch_privmsg(line).unwrap();
+        assert!(parsed.4);
         assert!(!parsed.5);
     }
 
@@ -840,6 +848,18 @@ mod tests {
         assert_eq!(parsed.3, "hola Kick");
         assert!(parsed.4);
         assert!(!parsed.5);
+    }
+
+    #[test]
+    fn kick_channel_owner_flag_is_preserved_for_coin_filters() {
+        let data = json!({
+            "id": "kick-owner-event",
+            "sender": {"id": 1, "username": "streamer", "is_channel_owner": true},
+            "content": "owner message"
+        });
+        let parsed = parse_kick_message(&data, "{}").unwrap();
+        assert!(!parsed.4);
+        assert!(parsed.5);
     }
 
     #[test]
