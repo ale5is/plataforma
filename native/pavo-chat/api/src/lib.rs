@@ -36,9 +36,6 @@ impl Hooks for PavoChat {
 
     fn gui_layer_post(&self, host: &mut dyn Host, event: &mut GuiLayerPostEvent<'_>) {
         bridge::start_once();
-        if event.layer != "chat" {
-            return;
-        }
         let config = settings::current();
         for message in runtime::drain_chat_messages() {
             let platform = if config.chat.show_platform_badge {
