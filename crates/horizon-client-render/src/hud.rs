@@ -366,7 +366,14 @@ const MAX_HUD_ATLAS_BYTES: u64 = 128 * 1024 * 1024;
 /// at their requested size.
 fn shrink_packed_image(image: &mut PackedImage, min_side: u32, bordered: bool) -> bool {
     let (name, width, height, pixels) = image;
-    if name.starts_with("horizon/") {
+    // Bitmap font sheets must retain their original texel dimensions:
+    // FontSet caches glyph UVs and advances against the source sheet. Resizing
+    // the packed sheet independently makes every GUI glyph sample the wrong
+    // texels, producing corrupted menu labels and HUD text.
+    if name.starts_with("horizon/")
+        || name.starts_with("font/")
+        || name.contains(":font/")
+    {
         return false;
     }
     let (old_width, old_height) = (*width, *height);
@@ -3070,6 +3077,15 @@ mod tests {
         let mut image = ("horizon/map0".to_owned(), 128, 128, vec![7; 128 * 128 * 4]);
         assert!(!shrink_packed_image(&mut image, 64, false));
         assert_eq!((image.1, image.2), (128, 128));
+    }
+
+    #[test]
+    fn bitmap_font_sheets_are_not_downscaled() {
+        for name in ["font/ascii", "minecraft:font/ascii"] {
+            let mut image = (name.to_owned(), 256, 256, vec![7; 256 * 256 * 4]);
+            assert!(!shrink_packed_image(&mut image, 64, false), "{name}");
+            assert_eq!((image.1, image.2), (256, 256), "{name}");
+        }
     }
 
     /// The mod image slot is paid only by a game with a native mod loaded.

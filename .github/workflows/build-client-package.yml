@@ -318,10 +318,28 @@ jobs:
               raise SystemExit(f"Immutable client tag client@{sys.argv[2]} already exists.")
           PY
 
-      - name: Publish a new immutable versioned client release
+      - name: Update stable client tag after package validation
+        shell: bash
+        env:
+          CLIENT_VERSION: ${{ needs.build.outputs.client_version }}
+        run: |
+          set -euo pipefail
+          immutable_tag="client@$CLIENT_VERSION"
+          if git ls-remote --exit-code --tags origin "refs/tags/$immutable_tag" >/dev/null 2>&1; then
+            echo "::error::Immutable client tag $immutable_tag already exists."
+            exit 1
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag "$immutable_tag" "$GITHUB_SHA"
+          git push origin "refs/tags/$immutable_tag"
+          git tag -f client "$GITHUB_SHA"
+          git push origin refs/tags/client --force
+
+      - name: Publish the stable client channel release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: client@${{ needs.build.outputs.client_version }}
+          tag_name: client
           target_commitish: ${{ github.sha }}
           name: PavoHorizon client@${{ needs.build.outputs.client_version }}
           body: |
@@ -333,8 +351,8 @@ jobs:
           files: |
             dist/PavoHorizon-client-windows-x64.zip
             dist/SHA256SUMS
-          overwrite_files: false
+          overwrite_files: true
           fail_on_unmatched_files: true
           draft: false
           prerelease: false
-          make_latest: false
+          make_latest: true
