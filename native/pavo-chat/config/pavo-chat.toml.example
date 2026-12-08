@@ -31,3 +31,5 @@ points_per_interval = 10
 ignore_bots = true
 ignore_owner = false
 balance_file = "pavocoins-balances.json"
+# Additional known bot accounts to exclude when ignore_bots is true.
+bot_usernames = ["nightbot", "streamelements", "moobot", "fossabot", "streamlabs", "wizebot", "botrix", "sery_bot"]
