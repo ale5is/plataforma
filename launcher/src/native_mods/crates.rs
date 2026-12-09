@@ -545,11 +545,11 @@ checksum = "def"
         // Enabling futures-util's async-await-macro feature in an API crate would add it
         // transitively, even though futures-util itself is already in Horizon's lock.
         let horizon_lock = format!(
-            "{LOCK}\\n[[package]]\\nname = \"futures-util\"\\nversion = \"0.3.34\"\\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\\nchecksum = \"futures-util-checksum\"\\ndependencies = [\\n \"futures-core\",\\n \"futures-task\",\\n \"pin-project-lite\",\\n \"slab\",\\n]\\n"
+            "{LOCK}\n[[package]]\nname = \"futures-util\"\nversion = \"0.3.34\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\nchecksum = \"futures-util-checksum\"\ndependencies = [\n \"futures-core\",\n \"futures-task\",\n \"pin-project-lite\",\n \"slab\",\n]\n"
         );
         let horizon = downloaded(&horizon_lock).unwrap();
         let staged_lock = format!(
-            "{horizon_lock}\\n[[package]]\\nname = \"futures-macro\"\\nversion = \"0.3.34\"\\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\\nchecksum = \"futures-macro-checksum\"\\n"
+            "{horizon_lock}\n[[package]]\nname = \"futures-macro\"\nversion = \"0.3.34\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\nchecksum = \"futures-macro-checksum\"\n"
         );
         let staged = downloaded(&staged_lock).unwrap();
         let err = refused(
