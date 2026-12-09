@@ -548,6 +548,12 @@ checksum = "def"
             "{LOCK}\n[[package]]\nname = \"futures-util\"\nversion = \"0.3.34\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\nchecksum = \"futures-util-checksum\"\ndependencies = [\n \"futures-core\",\n \"futures-task\",\n \"pin-project-lite\",\n \"slab\",\n]\n"
         );
         let horizon = downloaded(&horizon_lock).unwrap();
+        let allowed = [wants("pavo_chat", "futures-util", "0.3")];
+        assert_eq!(
+            refused(&horizon, Some(&horizon), &allowed, &["pavo_chat"]),
+            None,
+            "the locked futures-util version is allowed without the extra macro"
+        );
         let staged_lock = format!(
             "{horizon_lock}\n[[package]]\nname = \"futures-macro\"\nversion = \"0.3.34\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\nchecksum = \"futures-macro-checksum\"\n"
         );
