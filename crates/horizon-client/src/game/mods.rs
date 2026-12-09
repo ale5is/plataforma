@@ -293,9 +293,10 @@ fn build_uses_native_image(built: &str) -> bool {
     let Ok(info) = serde_json::from_str::<serde_json::Value>(built) else {
         return false;
     };
-    info["mods"]
-        .as_array()
-        .is_some_and(|mods| mods.iter().any(|m| m["native_image"].as_bool().unwrap_or(true)))
+    info["mods"].as_array().is_some_and(|mods| {
+        mods.iter()
+            .any(|m| m["native_image"].as_bool().unwrap_or(true))
+    })
 }
 
 /// Whether the executable was built with a mod that needs the shared HUD image
@@ -611,11 +612,17 @@ mod tests {
     fn only_mods_that_opt_in_reserve_the_shared_image_slot() {
         assert!(!build_uses_native_image(""));
         assert!(!build_uses_native_image(r#"{"mods":[]}"#));
-        assert!(!build_uses_native_image(r#"{"mods":[{"id":"pavo_chat","native_image":false}]}"#));
-        assert!(build_uses_native_image(r#"{"mods":[{"id":"worldmap","native_image":true}]}"#));
+        assert!(!build_uses_native_image(
+            r#"{"mods":[{"id":"pavo_chat","native_image":false}]}"#
+        ));
+        assert!(build_uses_native_image(
+            r#"{"mods":[{"id":"worldmap","native_image":true}]}"#
+        ));
         // Old native-mod builds had no capability field and reserved the slot for every mod.
         assert!(build_uses_native_image(r#"{"mods":[{"id":"legacy_mod"}]}"#));
-        assert!(build_uses_native_image(r#"{"mods":[{"id":"text_mod","native_image":false},{"id":"map_mod","native_image":true}]}"#));
+        assert!(build_uses_native_image(
+            r#"{"mods":[{"id":"text_mod","native_image":false},{"id":"map_mod","native_image":true}]}"#
+        ));
     }
     /// A minimal `.hnmod` the registry accepts: its manifest and its mixin's.
     fn hnmod(dir: &std::path::Path, id: &str) {
