@@ -560,7 +560,9 @@ checksum = "def"
         )
         .expect("the optional macro dependency must be rejected");
         assert!(
-            err.starts_with("pavo_chat needs futures-macro 0.3.34, which isn't in Horizon's Cargo.lock"),
+            err.starts_with(
+                "pavo_chat needs futures-macro 0.3.34, which isn't in Horizon's Cargo.lock"
+            ),
             "{err}"
         );
     }
