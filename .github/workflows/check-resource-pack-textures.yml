@@ -123,11 +123,13 @@ jobs:
 
 
       - name: Build Windows game executable
+        if: github.event_name != 'push'
         env:
           RUSTFLAGS: -C target-feature=+crt-static
         run: cargo build --release --locked -p horizon-client --bin horizon-client
 
       - name: Create minimal client ZIP
+        if: github.event_name != 'push'
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force dist | Out-Null
@@ -154,6 +156,7 @@ jobs:
           Write-Host ("Verified PavoHorizon client archive: {0} bytes, PE x64." -f $archive.Length)
 
       - name: Upload verified client artifact
+        if: github.event_name != 'push'
         uses: actions/upload-artifact@v4
         with:
           name: PavoHorizon-client-diagnostic-windows-x64
