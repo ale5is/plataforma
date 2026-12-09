@@ -85,7 +85,10 @@ fn parse_remote_releases(releases: &serde_json::Value) -> Result<Vec<RemoteRelea
     // versions that have not yet been migrated, but never let its mutable URL shadow an
     // immutable client@X.Y.Z release.
     for release in legacy {
-        if !versioned.iter().any(|existing: &RemoteRelease| existing.tag == release.tag) {
+        if !versioned
+            .iter()
+            .any(|existing: &RemoteRelease| existing.tag == release.tag)
+        {
             versioned.push(release);
         }
     }
@@ -1361,8 +1364,8 @@ mod tests {
             releases[1].url.contains("/download/client@1.0.0/"),
             "the immutable release must win over the mutable client channel"
         );
-        let legacy_only = parse_remote_releases(&serde_json::json!([client_release_fixture()]))
-            .unwrap();
+        let legacy_only =
+            parse_remote_releases(&serde_json::json!([client_release_fixture()])).unwrap();
         assert_eq!(legacy_only[0].tag, "client@1.0.0");
         assert!(
             legacy_only[0].url.contains("/download/client/"),
