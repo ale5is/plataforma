@@ -658,6 +658,8 @@ pub struct Bundle {
     pub api: Option<String>,
     /// True when the manifest has content for horizon-mixins.
     pub mixins_content: bool,
+    /// The mod uses `native_mod_image` and needs the shared HUD atlas image slot.
+    pub native_image: bool,
     /// Its `[[injection]]` entries, for the build's warnings. Read leniently:
     /// an entry the launcher cannot make sense of is left out, horizon-mixins
     /// refuses it when it applies.
@@ -872,6 +874,11 @@ fn bundle(dir: &Path, mixins: Option<String>) -> Result<Bundle, String> {
     let mixins_content = value
         .keys()
         .any(|key| !["mod", "compatibility", "api", "dependencies"].contains(&key.as_str()));
+    let native_image = value
+        .get("mod")
+        .and_then(|m| m.get("native_image"))
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
     // Reject links before copying the bundle into the incoming folder.
     files_with_api(dir, api.as_deref())?;
     let id = need("id")?;
@@ -888,6 +895,7 @@ fn bundle(dir: &Path, mixins: Option<String>) -> Result<Bundle, String> {
         injections,
         api,
         mixins_content,
+        native_image,
     })
 }
 
@@ -2441,6 +2449,7 @@ fn pipeline(
                 "id": m.id,
                 "version": m.version,
                 "sha256": digests.get(&m.id).cloned().flatten(),
+                "native_image": m.native_image,
             })).collect::<Vec<_>>(),
         });
         install(base, &version, target, &binary, &about, |dir| {
@@ -3362,6 +3371,7 @@ mod tests {
             injections: Vec::new(),
             api: None,
             mixins_content: false,
+            native_image: false,
         };
         let never = || -> Result<String, String> { panic!("a pin wins") };
         fn get(b: &Bundle) -> Option<&String> {
@@ -3401,6 +3411,7 @@ mod tests {
             injections: Vec::new(),
             api: None,
             mixins_content: false,
+            native_image: false,
         };
         // A: the pin (an older Nightly); B: the Nightly the player picked.
         let picked = || -> Result<String, String> { Ok(B.into()) };
@@ -3437,6 +3448,7 @@ mod tests {
             injections: Vec::new(),
             api: None,
             mixins_content: false,
+            native_image: false,
         };
         let c = "c".repeat(40);
         // a is the oldest commit, then b, then c.
@@ -3543,6 +3555,7 @@ mod tests {
             injections: Vec::new(),
             api: None,
             mixins_content: false,
+            native_image: false,
         };
         let c = "c".repeat(40);
         // A (the game) has hook points v1, B v2, C none.
@@ -3603,6 +3616,7 @@ mod tests {
             injections: Vec::new(),
             api: None,
             mixins_content: false,
+            native_image: false,
         };
         let (c, d) = ("c".repeat(40), "d".repeat(40));
         // A (the old build's revision) has hook points v1, B (the installed game) v7.
@@ -3669,6 +3683,7 @@ mod tests {
             injections: Vec::new(),
             api: None,
             mixins_content: true,
+            native_image: false,
         };
         // A (the pin) has hook points v2 and no catalog; B (the game) v359 and one.
         let at = |r: &str| match r.as_bytes()[0] {
