@@ -1552,6 +1552,11 @@ mod tests {
         assert_eq!(glyph.offset, 0.5);
         assert!(glyph.rect.is_none());
         assert!(metrics.take_patches().is_empty());
+        assert!(
+            rendered.take_patches().is_empty(),
+            "measuring rendered text must not rasterize glyphs"
+        );
+        assert!(rendered.glyph_styled('A', &alt).rect.is_some());
         assert!(!rendered.take_patches().is_empty());
         let _ = std::fs::remove_dir_all(root);
     }
