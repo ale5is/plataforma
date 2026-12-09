@@ -1087,6 +1087,11 @@ impl Font {
             }
         }
         let glyph = found.unwrap_or(self.missing);
+        // Chat can contain arbitrary Unicode. Keep the measurement cache bounded even if a
+        // session receives an unending stream of distinct codepoints.
+        if set.metrics.len() >= 16_384 {
+            set.metrics.clear();
+        }
         set.metrics.insert(key, glyph);
         glyph
     }
