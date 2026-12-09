@@ -1,0 +1,139 @@
+name: Publish immutable PavoHorizon client version releases
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - ".github/workflows/publish-client-versioned-releases.yml"
+  workflow_run:
+    workflows:
+      - Build and publish PavoHorizon Windows x64 client
+    types:
+      - completed
+
+permissions:
+  actions: read
+  contents: write
+
+concurrency:
+  group: pavohorizon-client-versioned-releases
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: >-
+      (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'workflow_run' &&
+       github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.head_branch == 'main')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Publish available immutable client releases
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EVENT_NAME: ${{ github.event_name }}
+          CURRENT_RUN_ID: ${{ github.event.workflow_run.id }}
+          CURRENT_EVENT: ${{ github.event.workflow_run.event }}
+        run: |
+          set -euo pipefail
+
+          publish_artifact() {
+            local dir="$1"
+            local archive="$dir/PavoHorizon-client-windows-x64.zip"
+            local sums="$dir/SHA256SUMS"
+            local metadata="$dir/build.json"
+            test -s "$archive" || { echo "::error::Missing client archive in $dir"; return 1; }
+            test -s "$sums" || { echo "::error::Missing SHA256SUMS in $dir"; return 1; }
+            unzip -tq "$archive"
+            unzip -p "$archive" PavoHorizon-BUILD.json > "$metadata"
+            python3 - "$metadata" > "$dir/build-fields.txt" <<'PY'
+          import json, sys
+          with open(sys.argv[1], encoding="utf-8-sig") as f:
+              data = json.load(f)
+          print(data.get("version", ""), data.get("commit", ""), data.get("product", ""),
+                data.get("platform", ""), data.get("architecture", ""), data.get("minecraft_version", ""))
+          PY
+            local version commit product platform architecture minecraft_version
+            read -r version commit product platform architecture minecraft_version < "$dir/build-fields.txt"
+            [[ "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9]*)$ ]] || {
+              echo "::error::Invalid stable client version in package metadata: $version"
+              return 1
+            }
+            [[ "$product" == "PavoHorizon" && "$platform" == "windows" &&
+               "$architecture" == "x86_64" && "$minecraft_version" == "26.3" ]] || {
+              echo "::error::Client package metadata does not match Windows x64 PavoHorizon."
+              return 1
+            }
+            (cd "$dir" && sha256sum --check --strict SHA256SUMS)
+            local tag="client@$version"
+            local tag_sha
+            tag_sha="$(git ls-remote --tags origin "refs/tags/$tag" | awk 'NR == 1 { print $1 }')"
+            [[ -n "$tag_sha" && "$tag_sha" == "$commit" ]] || {
+              echo "::error::Immutable tag $tag does not point to the package commit $commit."
+              return 1
+            }
+            local archive_sha
+            archive_sha="$(sha256sum "$archive" | awk '{ print $1 }')"
+            local existing
+            existing="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" 2>/dev/null || true)"
+            if [[ -n "$existing" ]]; then
+              local existing_sha
+              existing_sha="$(jq -r '.assets[]? | select(.name == "PavoHorizon-client-windows-x64.zip") | .digest // empty' <<< "$existing")"
+              if [[ "$existing_sha" != "sha256:$archive_sha" ]]; then
+                echo "::error::Existing immutable release $tag has a different package digest; refusing to overwrite it."
+                return 1
+              fi
+              echo "Immutable release $tag already exists and its package digest matches."
+              return 0
+            fi
+
+            gh release create "$tag" "$archive" "$sums" \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "PavoHorizon client@$version" \
+              --notes "Official unsigned PavoHorizon Windows x64 client release. This version has its own immutable tag; earlier stable versions remain available for rollback. SHA-256 detects accidental corruption only; it is not a digital signature. Minecraft JAR files are not bundled." \
+              --verify-tag
+            local release_id
+            release_id="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" --jq '.id')"
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/$release_id" -f make_latest=false >/dev/null
+            echo "Published immutable release $tag ($archive_sha)."
+          }
+
+          # Recover 1.0.8 from the verified artifact of its original successful build.
+          # The mutable 'client' release is overwritten on every new stable publication.
+          if ! gh api "repos/$GITHUB_REPOSITORY/releases/tags/client@1.0.8" >/dev/null 2>&1; then
+            mkdir -p dist/client-1.0.8
+            gh run download 48392277314 --repo "$GITHUB_REPOSITORY" \
+              --name PavoHorizon-client-windows-x64-package --dir dist/client-1.0.8
+            publish_artifact dist/client-1.0.8
+          fi
+
+          # A workflow_run event names the exact successful build. On the initial push,
+          # also find the successful build for the current mutable client tag if it already
+          # finished before this listener was installed.
+          run_id="$CURRENT_RUN_ID"
+          if [[ "$EVENT_NAME" == "push" ]]; then
+            client_sha="$(git ls-remote --tags origin refs/tags/client | awk 'NR == 1 { print $1 }')"
+            run_id="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs?per_page=100" |
+              jq -r --arg sha "$client_sha" '.workflow_runs
+                | map(select(.name == "Build and publish PavoHorizon Windows x64 client"
+                  and .head_branch == "main" and .head_sha == $sha and .conclusion == "success"))
+                | sort_by(.created_at) | last | .id // empty')"
+          fi
+          if [[ -n "$run_id" ]]; then
+            mkdir -p dist/current
+            if gh run download "$run_id" --repo "$GITHUB_REPOSITORY" \
+              --name PavoHorizon-client-windows-x64-package --dir dist/current; then
+              publish_artifact dist/current
+            elif [[ "$EVENT_NAME" == "workflow_run" && "$CURRENT_EVENT" != "schedule" ]]; then
+              echo "::error::The successful client build $run_id has no package artifact."
+              exit 1
+            else
+              echo "No package artifact exists for this scheduled no-op."
+            fi
+          else
+            echo "No completed package build matches the current client tag yet; the workflow_run listener will publish it when ready."
+          fi
