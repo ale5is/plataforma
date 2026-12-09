@@ -2947,10 +2947,8 @@ mod tests {
     /// with a small font sheet so layout changes cannot silently corrupt text.
     #[test]
     fn native_mod_image_slot_preserves_bitmap_font_pixels() {
-        let root = std::env::temp_dir().join(format!(
-            "horizon-mod-font-atlas-{}",
-            std::process::id()
-        ));
+        let root =
+            std::env::temp_dir().join(format!("horizon-mod-font-atlas-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         let textures = root.join("assets/minecraft/textures/font");
         let fonts = root.join("assets/minecraft/font");
@@ -2967,7 +2965,11 @@ mod tests {
             .flat_map(|y| {
                 (0..16u32).flat_map(move |x| {
                     let ink = x == y || x + y == 15 || (y == 8 && (4..=11).contains(&x));
-                    if ink { [255, 255, 255, 255] } else { [0, 0, 0, 0] }
+                    if ink {
+                        [255, 255, 255, 255]
+                    } else {
+                        [0, 0, 0, 0]
+                    }
                 })
             })
             .collect();
