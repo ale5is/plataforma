@@ -917,7 +917,7 @@ fn source_uses_native_mod_image(root: &Path) -> bool {
             } else if kind.is_file()
                 && path.extension().is_some_and(|extension| extension == "rs")
                 && fs::read_to_string(path)
-                    .is_ok_and(|source| source.contains("native_mod_image"))
+                    .is_ok_and(|source| source.contains("native_mod_image("))
             {
                 return true;
             }
