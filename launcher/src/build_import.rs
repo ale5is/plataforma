@@ -1291,7 +1291,7 @@ mod tests {
     }
 
     #[test]
-    fn immutable_client_tags_are_sorted_by_semver_and_keep_the_legacy_release() {
+    fn immutable_client_releases_are_sorted_and_preferred_over_legacy_duplicates() {
         let mut newest = client_release_fixture();
         newest["tag_name"] = serde_json::json!("client@1.0.3");
         newest["name"] = serde_json::json!("PavoHorizon client@1.0.3");
@@ -1325,6 +1325,13 @@ mod tests {
         assert!(
             releases[1].url.contains("/download/client@1.0.0/"),
             "the immutable release must win over the mutable client channel"
+        );
+        let legacy_only = parse_remote_releases(&serde_json::json!([client_release_fixture()]))
+            .unwrap();
+        assert_eq!(legacy_only[0].tag, "client@1.0.0");
+        assert!(
+            legacy_only[0].url.contains("/download/client/"),
+            "the legacy channel remains a fallback until its versioned release exists"
         );
     }
 
