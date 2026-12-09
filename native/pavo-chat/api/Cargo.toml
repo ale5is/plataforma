@@ -9,7 +9,7 @@ path = "src/lib.rs"
 [dependencies]
 horizon-client = { git = "https://github.com/ale5is/plataforma", rev = "c5ab0d06dd93d276c83075f6f25713b030dc0816", default-features = false }
 log = "0.4.34"
-futures-util = "0.3"
+futures-util = { version = "0.3", default-features = false, features = ["std", "sink"] }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 tokio = { version = "1", features = ["rt-multi-thread", "time", "net", "macros"] }
 tokio-tungstenite = { version = "0.26", default-features = false, features = ["connect", "handshake", "rustls-tls-webpki-roots"] }
