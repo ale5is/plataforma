@@ -265,6 +265,8 @@ struct Launcher {
     importing_build: bool,
     pavo_download_progress: Option<f32>,
     pavo_installing_tag: Option<String>,
+    /// Whether the current PavoHorizon install was explicitly chosen by the player.
+    pavo_select_after_install: bool,
     import_error: Option<String>,
     /// The PavoHorizon client channel and its install pipeline.
     pavo_releases: Load<Vec<build_import::RemoteRelease>>,
@@ -591,6 +593,7 @@ impl Launcher {
             importing_build: false,
             pavo_download_progress: None,
             pavo_installing_tag: None,
+            pavo_select_after_install: false,
             import_error: None,
             pavo_releases: Load::Loading,
             native_step: None,
@@ -1133,7 +1136,7 @@ impl Launcher {
                         });
                         if update_available {
                             if let Some(latest) = latest {
-                                self.install_pavo_build(&latest, cx);
+                                self.install_pavo_build(&latest, false, cx);
                             }
                         } else if let Some(tag) =
                             installed_pavo.filter(|tag| !backend::is_prepared(tag))
@@ -1149,7 +1152,7 @@ impl Launcher {
                             self.prepare_version(tag, backend::MinecraftFrom::Mojang);
                         } else if !has_installed_pavo {
                             if let Some(latest) = latest {
-                                self.install_pavo_build(&latest, cx);
+                                self.install_pavo_build(&latest, true, cx);
                             }
                         }
                     }
@@ -1393,7 +1396,10 @@ impl Launcher {
                 Msg::DiskUse(disk) => self.disk = disk,
                 Msg::Imported(result) => {
                     self.importing_build = false;
-                    self.pavo_installing_tag = None;
+                    let was_pavo_install = self.pavo_installing_tag.take().is_some();
+                    let select_after_install =
+                        !was_pavo_install || std::mem::take(&mut self.pavo_select_after_install);
+                    self.pavo_select_after_install = false;
                     self.installed = backend::installed();
                     match result {
                         // `build_import::import` saved the selection; this keeps the window's copy.
@@ -1410,7 +1416,12 @@ impl Launcher {
                                         !build_import::is_pavo(selected)
                                             && self.installed.iter().any(|v| v == selected)
                                     });
-                                if !keep_external {
+                                let keep_selected_pavo = build_import::preserve_selected_pavo_version(
+                                    self.settings.selected.as_deref(),
+                                    &self.installed,
+                                    !select_after_install,
+                                );
+                                if !keep_external && !keep_selected_pavo {
                                     self.settings.selected = Some(tag.clone());
                                     let _ = self.save_settings();
                                 }
@@ -1801,6 +1812,7 @@ impl Launcher {
     fn install_pavo_build(
         &mut self,
         release: &build_import::RemoteRelease,
+        select_after_install: bool,
         cx: &mut Context<Self>,
     ) {
         if self.importing_build
@@ -1812,6 +1824,7 @@ impl Launcher {
         }
         let release = release.clone();
         self.pavo_installing_tag = Some(release.tag.clone());
+        self.pavo_select_after_install = select_after_install;
         self.importing_build = true;
         self.pavo_download_progress = Some(0.0);
         self.import_error = None;
@@ -1866,6 +1879,7 @@ impl Launcher {
         }
         self.importing_build = false;
         self.pavo_installing_tag = None;
+        self.pavo_select_after_install = false;
         self.import_error = Some(error);
     }
 
@@ -1951,7 +1965,7 @@ impl Launcher {
                         disabled(button)
                     } else {
                         button.on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                            this.install_pavo_build(&release, cx);
+                            this.install_pavo_build(&release, true, cx);
                         }))
                     };
                     button.into_any_element()
