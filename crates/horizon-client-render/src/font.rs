@@ -104,6 +104,8 @@ struct FontSet {
     providers: Vec<Provider>,
     /// Every char drawn looks up here, so the hasher is Fx, not SipHash.
     glyphs: crate::fast_hash::FxHashMap<char, Glyph>,
+    /// Provider metrics used by wrapping and width calculations; no atlas pixels are allocated.
+    metrics: crate::fast_hash::FxHashMap<(char, bool, bool), Glyph>,
     /// `SelectedGlyphs.nonFishy` of the characters whose first glyph has a fishy advance (the
     /// others use `glyphs`): what obfuscated text draws.
     non_fishy: crate::fast_hash::FxHashMap<char, Glyph>,
@@ -716,6 +718,7 @@ impl Font {
         FontSet {
             providers,
             glyphs: Default::default(),
+            metrics: Default::default(),
             non_fishy: Default::default(),
             by_width: None,
         }
@@ -1003,6 +1006,88 @@ impl Font {
         }
         out
     }
+    /// Metrics for layout only. Unlike `glyph_of`, this never reserves or rasterizes
+    /// atlas pixels, so wrapping a long/off-screen chat history cannot fill the drawable
+    /// glyph region before the visible text is rendered.
+    fn metrics_glyph(&self, id: &str, c: char) -> Glyph {
+        let (uniform, japanese) = (self.uniform, self.japanese);
+        let mut cache = self.cache.borrow_mut();
+        let Some((_, set)) = cache.sets.iter_mut().find(|(key, _)| key == id) else {
+            return self.missing;
+        };
+        let key = (c, uniform, japanese);
+        if let Some(glyph) = set.metrics.get(&key) {
+            return *glyph;
+        }
+
+        let mut found = None;
+        for provider in &mut set.providers {
+            match provider {
+                Provider::Space(advances) => {
+                    if let Some(advance) = advances.get(&c) {
+                        found = Some(Glyph {
+                            rect: None,
+                            left: 0.0,
+                            top: 0.0,
+                            right: 0.0,
+                            bottom: 0.0,
+                            advance: *advance,
+                            offset: 1.0,
+                        });
+                        break;
+                    }
+                }
+                Provider::Bitmap(filter, glyphs) if filter.passes(uniform, japanese) => {
+                    match glyphs.get(&c) {
+                        Some(BitmapGlyph::Atlas(glyph)) => {
+                            found = Some(Glyph { rect: None, ..*glyph });
+                            break;
+                        }
+                        Some(BitmapGlyph::Sheet(cell)) => {
+                            found = Some(Glyph {
+                                rect: None,
+                                ..cell.glyph
+                            });
+                            break;
+                        }
+                        _ => {}
+                    }
+                }
+                Provider::Unihex(filter, def, glyphs) if filter.passes(uniform, japanese) => {
+                    let glyphs = glyphs.get_or_insert_with(|| load_hex(&self.root, def));
+                    if let Some(hex) = glyphs.get(&u32::from(c)) {
+                        let width = hex.right.saturating_sub(hex.left) + 1;
+                        found = Some(Glyph {
+                            rect: None,
+                            left: 0.0,
+                            top: 0.0,
+                            right: width as f32 / 2.0,
+                            bottom: 8.0,
+                            advance: hex_advance(hex),
+                            offset: 0.5,
+                        });
+                        break;
+                    }
+                }
+                Provider::TrueType(filter, ttf) if filter.passes(uniform, japanese) => {
+                    if let Some(id) = ttf.ids.get(&c) {
+                        found = Some(Glyph {
+                            rect: None,
+                            advance: ttf.advance(*id),
+                            offset: 1.0,
+                            ..self.missing
+                        });
+                        break;
+                    }
+                }
+                _ => {}
+            }
+        }
+        let glyph = found.unwrap_or(self.missing);
+        set.metrics.insert(key, glyph);
+        glyph
+    }
+
     /// A character's advance in `set` (its first provider that has it, fishy or not, as the
     /// by-width table of `FontSet.reload` takes it), without rasterizing it.
     fn provider_advance(&self, set: &mut FontSet, c: char) -> Option<f32> {
@@ -1049,7 +1134,7 @@ impl Font {
         if c == '\u{fffc}' && style.inline_object.is_some() {
             return 8.0;
         }
-        let g = self.glyph_styled(c, style);
+        let g = self.metrics_glyph(style.font.as_deref().unwrap_or(DEFAULT), c);
         g.advance + if style.is_bold() { g.offset } else { 0.0 }
     }
     /// Font.width of plain text (legacy codes are formatting, not glyphs).
@@ -1059,7 +1144,7 @@ impl Font {
         }
         crate::bidi::visual_str(s)
             .chars()
-            .map(|c| self.glyph(c).advance)
+            .map(|c| self.metrics_glyph(DEFAULT, c).advance)
             .sum::<f32>()
             .ceil()
     }
@@ -1469,6 +1554,34 @@ mod tests {
         assert!(metrics.take_patches().is_empty());
         assert!(!rendered.take_patches().is_empty());
         let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn measuring_and_wrapping_text_does_not_rasterize_dynamic_glyphs() {
+        let sheet = png(8, 8, |x, _| x < 4);
+        let default = br#"{"providers":[{"type":"bitmap","file":"pack:font/s.png","ascent":7,"chars":["a"]}]}"#;
+        let root = root(
+            "measure-without-rasterizing",
+            &[
+                ("assets/minecraft/font/default.json", default),
+                ("assets/pack/textures/font/s.png", &sheet),
+            ],
+        );
+        let font = load(&root);
+        let _ = std::fs::remove_dir_all(&root);
+
+        let measured = font.advance('a', &Style::default());
+        assert_eq!(font.width("a"), measured.ceil());
+        assert_eq!(font.wrap_components(&Text::literal("a"), 10).len(), 1);
+        assert!(
+            font.take_patches().is_empty(),
+            "measuring and wrapping must not allocate dynamic atlas pixels"
+        );
+
+        let drawn = font.glyph('a');
+        assert_eq!(drawn.advance, measured);
+        assert!(drawn.rect.is_some());
+        assert_eq!(font.take_patches().len(), 1);
     }
 
     #[test]
