@@ -19,9 +19,9 @@ instance they are installed in.
 
 ## Native mod images
 
-A native mod that calls `Host::native_mod_image` must include an empty opt-in marker named `data/native-image` in its bundle. For a source-folder mod, put it at the bundle root's `data/native-image`; inside a registry `.hnmod`, put it at `mixins/<mod-id>/data/native-image`.
+A native mod that calls `Host::native_mod_image` can include an empty opt-in marker named `data/native-image` in its bundle. For a source-folder mod, put it at the bundle root's `data/native-image`; inside a registry `.hnmod`, put it at `mixins/<mod-id>/data/native-image`. Direct `native_mod_image(` calls in Rust source are also detected automatically, so existing mods that call the method directly keep working when rebuilt; use the marker for indirect or generated calls.
 
-Leave the marker out for mods that draw text, existing resource-pack sprites, or no images. This keeps the extra 1024×1024 slot out of the shared atlas and avoids changing texture packing for mods that do not use it. Older native builds without the recorded capability retain their previous slot behavior until rebuilt.
+Leave the marker out of mods that draw text, existing resource-pack sprites, or no images. This keeps the extra 1024×1024 slot out of the shared atlas and avoids changing texture packing for mods that do not use it. Older native builds without the recorded capability retain their previous slot behavior until rebuilt.
 
 ## Compilation cache
 
