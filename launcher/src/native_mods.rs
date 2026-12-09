@@ -876,7 +876,10 @@ fn bundle(dir: &Path, mixins: Option<String>) -> Result<Bundle, String> {
         .any(|key| !["mod", "compatibility", "api", "dependencies"].contains(&key.as_str()));
     // An explicit data marker avoids adding a private key to [mod], which is
     // parsed independently by horizon-mixins and may reject unknown fields.
-    let native_image = dir.join("data/native-image").is_file();
+    // Also recognize direct calls in existing mod sources so rebuilding an
+    // older image-using mod does not silently remove its API capability.
+    let native_image =
+        dir.join("data/native-image").is_file() || source_uses_native_mod_image(dir);
     // Reject links before copying the bundle into the incoming folder.
     files_with_api(dir, api.as_deref())?;
     let id = need("id")?;
@@ -895,6 +898,32 @@ fn bundle(dir: &Path, mixins: Option<String>) -> Result<Bundle, String> {
         mixins_content,
         native_image,
     })
+}
+
+/// Direct use of the image-upload host method opts a bundle in even without the marker.
+fn source_uses_native_mod_image(root: &Path) -> bool {
+    let mut pending = vec![root.to_owned()];
+    while let Some(dir) = pending.pop() {
+        let Ok(entries) = fs::read_dir(dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let Ok(kind) = entry.file_type() else {
+                continue;
+            };
+            if kind.is_dir() {
+                pending.push(path);
+            } else if kind.is_file()
+                && path.extension().is_some_and(|extension| extension == "rs")
+                && fs::read_to_string(path)
+                    .is_ok_and(|source| source.contains("native_mod_image"))
+            {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 fn is_revision(text: &str) -> bool {
@@ -3161,6 +3190,17 @@ mod tests {
              [[injection]]\nid = \"second\"\nhook = \"frame\"\nkind = \"HEAD\"\n",
         )];
         assert!(warn_conflicts(&mods).is_empty());
+    }
+
+    #[test]
+    fn a_direct_native_mod_image_call_keeps_older_mods_compatible() {
+        let source = bundle_of("source_image", "");
+        fs::write(
+            source.dir.join("hook.rs"),
+            "fn hook(host: &mut dyn Host) { host.native_mod_image(1, 1, &[]); }",
+        )
+        .unwrap();
+        assert!(bundle(&source.dir, None).unwrap().native_image);
     }
 
     #[test]
