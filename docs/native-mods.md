@@ -17,6 +17,19 @@ switch. The first install shows a trust notice, and every build waits behind a r
 after a review (its later releases are checked by machine); and they play in a game of their own, built for the
 instance they are installed in.
 
+## Native mod images
+
+A native mod that calls `Host::native_mod_image` must explicitly reserve the shared HUD atlas image slot in its `horizon-mixin.toml`:
+
+```toml
+[mod]
+id = "example"
+version = "1.0.0"
+native_image = true
+```
+
+Leave `native_image` unset (or `false`) for mods that draw text, existing resource-pack sprites, or no images. This keeps the extra 1024×1024 slot out of the shared atlas and avoids changing texture packing for mods that do not use it. Older native builds without this field retain their previous slot behavior until rebuilt.
+
 ## Compilation cache
 
 Native builds share `native/target/fast` (Performance and Dev) and `native/target/release`.
