@@ -273,6 +273,20 @@ pub fn pavo_release_tag(version: &str) -> Option<String> {
         .map(str::to_owned)
 }
 
+/// During an automatic update, keep an explicitly selected older stable build active if it is
+/// still installed. A manual version choice, or a missing selection, selects the newly installed
+/// release instead.
+pub fn preserve_selected_pavo_version(
+    selected: Option<&str>,
+    installed: &[String],
+    automatic_update: bool,
+) -> bool {
+    automatic_update
+        && selected.is_some_and(|selected| {
+            selected.starts_with("client@") && installed.iter().any(|tag| tag == selected)
+        })
+}
+
 /// The game version whose files an installed PavoHorizon client is based on.
 pub fn pavo_base(version: &str) -> Option<String> {
     let record = fs::read_to_string(backend::version_dir(version).join(PAVO_RECORD)).ok()?;
@@ -1276,6 +1290,27 @@ mod tests {
                 "digest": "sha256:41e3600bb2c4c5695693a0666ad238a2b48325a401a164c5dd3e97e496dd23f6"
             }]
         })
+    }
+
+    #[test]
+    fn automatic_updates_preserve_a_still_installed_older_selection() {
+        let installed = vec!["client@1.0.8".to_string(), "client@1.0.9".to_string()];
+        assert!(preserve_selected_pavo_version(
+            Some("client@1.0.8"),
+            &installed,
+            true
+        ));
+        assert!(!preserve_selected_pavo_version(
+            Some("client@1.0.8"),
+            &installed,
+            false
+        ));
+        assert!(!preserve_selected_pavo_version(
+            Some("client@1.0.7"),
+            &installed,
+            true
+        ));
+        assert!(!preserve_selected_pavo_version(None, &installed, true));
     }
 
     #[test]
