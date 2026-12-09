@@ -283,13 +283,28 @@ fn build_lists_mods(built: &str) -> bool {
         .unwrap_or(false)
 }
 
-/// Whether the game playing was built with native mods: the launcher writes their ids into
-/// [`BUILD_INFO`] beside the executable, and a release or Nightly has no such file.
-pub(super) fn built_with_native_mods() -> bool {
+/// Whether a built-in native mod declares `native_image = true` in its
+/// `[mod]` manifest. Older build records did not store this opt-in, so preserve
+/// their former behavior and keep the slot available for those builds.
+fn build_uses_native_image(built: &str) -> bool {
+    if !build_lists_mods(built) {
+        return false;
+    }
+    let Ok(info) = serde_json::from_str::<serde_json::Value>(built) else {
+        return false;
+    };
+    info["mods"]
+        .as_array()
+        .is_some_and(|mods| mods.iter().any(|m| m["native_image"].as_bool().unwrap_or(true)))
+}
+
+/// Whether the executable was built with a mod that needs the shared HUD image
+/// slot. Mods that only draw text or existing sprites no longer change the atlas.
+pub(super) fn built_with_native_mod_image() -> bool {
     std::env::current_exe()
         .ok()
         .and_then(|exe| std::fs::read_to_string(exe.with_file_name(BUILD_INFO)).ok())
-        .is_some_and(|built| build_lists_mods(&built))
+        .is_some_and(|built| build_uses_native_image(&built))
 }
 
 /// The native mods the launcher built this game with, `id version, id version`, for the crash
@@ -591,6 +606,17 @@ mod tests {
         assert!(build_lists_mods(r#"{"mods":[{"id":"worldmap"}]}"#));
     }
 
+
+    #[test]
+    fn only_mods_that_opt_in_reserve_the_shared_image_slot() {
+        assert!(!build_uses_native_image(""));
+        assert!(!build_uses_native_image(r#"{"mods":[]}"#));
+        assert!(!build_uses_native_image(r#"{"mods":[{"id":"pavo_chat","native_image":false}]}"#));
+        assert!(build_uses_native_image(r#"{"mods":[{"id":"worldmap","native_image":true}]}"#));
+        // Old native-mod builds had no capability field and reserved the slot for every mod.
+        assert!(build_uses_native_image(r#"{"mods":[{"id":"legacy_mod"}]}"#));
+        assert!(build_uses_native_image(r#"{"mods":[{"id":"text_mod","native_image":false},{"id":"map_mod","native_image":true}]}"#));
+    }
     /// A minimal `.hnmod` the registry accepts: its manifest and its mixin's.
     fn hnmod(dir: &std::path::Path, id: &str) {
         let horizon = "a".repeat(40);
