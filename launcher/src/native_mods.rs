@@ -878,8 +878,7 @@ fn bundle(dir: &Path, mixins: Option<String>) -> Result<Bundle, String> {
     // parsed independently by horizon-mixins and may reject unknown fields.
     // Also recognize direct calls in existing mod sources so rebuilding an
     // older image-using mod does not silently remove its API capability.
-    let native_image =
-        dir.join("data/native-image").is_file() || source_uses_native_mod_image(dir);
+    let native_image = dir.join("data/native-image").is_file() || source_uses_native_mod_image(dir);
     // Reject links before copying the bundle into the incoming folder.
     files_with_api(dir, api.as_deref())?;
     let id = need("id")?;
@@ -916,8 +915,7 @@ fn source_uses_native_mod_image(root: &Path) -> bool {
                 pending.push(path);
             } else if kind.is_file()
                 && path.extension().is_some_and(|extension| extension == "rs")
-                && fs::read_to_string(path)
-                    .is_ok_and(|source| source.contains("native_mod_image("))
+                && fs::read_to_string(path).is_ok_and(|source| source.contains("native_mod_image("))
             {
                 return true;
             }
