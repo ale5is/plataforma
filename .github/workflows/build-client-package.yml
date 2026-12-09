@@ -383,6 +383,7 @@ jobs:
             dist/PavoHorizon-client-windows-x64.zip
             dist/SHA256SUMS
           fail_on_unmatched_files: true
+          overwrite_files: true
           draft: false
           prerelease: false
           make_latest: true
