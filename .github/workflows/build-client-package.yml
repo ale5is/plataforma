@@ -380,7 +380,7 @@ jobs:
           fi
           for name in PavoHorizon-client-windows-x64.zip SHA256SUMS; do
             asset_id="$(gh api "repos/$GITHUB_REPOSITORY/releases/$release_id/assets" \
-              --jq --arg name "$name" '.[] | select(.name == $name) | .id' | head -n 1)"
+              --jq ".[] | select(.name == \"$name\") | .id" | head -n 1)"
             if [[ -n "$asset_id" ]]; then
               gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/assets/$asset_id"
               echo "Removed previous mutable channel asset $name."
