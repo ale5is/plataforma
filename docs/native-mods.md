@@ -3347,6 +3347,10 @@ path = "engine"
 ```
 
 The package may use only crates and versions in Horizon's `Cargo.lock`, like mixin crates.
+Cargo features are part of that restriction: default or optional features can add transitive crates
+that Horizon does not use. For example, Horizon's lock has `futures-util 0.3.34` without
+`futures-macro`; enabling `futures-util`'s `async-await-macro` feature is therefore refused.
+Disable default features when necessary and enable only the features the source actually needs.
 The folder contains a Rust package with a `horizon-client` dependency. Its library exports
 `pub fn hooks() -> Box<dyn horizon_client::mod_api::Hooks>`. The launcher links this package
 into a generated game executable and calls `hooks()` in dependency order (a mod after the mods it
