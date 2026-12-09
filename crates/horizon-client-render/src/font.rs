@@ -1575,21 +1575,17 @@ mod tests {
                 ("assets/pack/textures/font/s.png", &sheet),
             ],
         );
-        let font = Font::load(
-            &root,
-            &HashMap::new(),
-            &[],
-            (16, 8),
-            (10, 8),
-            white(),
-        );
+        let font = Font::load(&root, &HashMap::new(), &[], (16, 8), (10, 8), white());
         let _ = std::fs::remove_dir_all(&root);
 
         assert!(font.glyph('a').rect.is_some());
         let _ = font.take_patches();
         let unavailable = font.glyph('b');
         assert!(unavailable.rect.is_none(), "the tiny atlas must be full");
-        assert_eq!(unavailable.advance, 6.0, "the draw path uses its fallback for this frame");
+        assert_eq!(
+            unavailable.advance, 6.0,
+            "the draw path uses its fallback for this frame"
+        );
 
         let measured = font.advance('b', &Style::default());
         assert!(
