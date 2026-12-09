@@ -58,31 +58,48 @@ pub fn remote_releases() -> Result<Vec<RemoteRelease>, String> {
     parse_remote_releases(&releases)
 }
 
-/// Keeps valid stable client releases, including the original mutable tag for old installs.
+/// Keeps valid stable client releases, preferring immutable versioned releases over the
+/// legacy mutable `client` channel when both describe the same version.
 fn parse_remote_releases(releases: &serde_json::Value) -> Result<Vec<RemoteRelease>, String> {
     let list = releases
         .as_array()
         .ok_or_else(|| "GitHub returned an invalid PavoHorizon client release list.".to_string())?;
-    let mut parsed: Vec<_> = list
-        .iter()
-        .filter(|release| {
-            release["tag_name"]
-                .as_str()
-                .is_some_and(|tag| tag == "client" || tag.starts_with("client@"))
-        })
-        .filter_map(|release| parse_remote_release(release).ok())
-        .collect();
-    parsed.sort_by(|a, b| {
+    let mut versioned = Vec::new();
+    let mut legacy = Vec::new();
+    for release in list {
+        match release["tag_name"].as_str() {
+            Some(tag) if tag.starts_with("client@") => {
+                if let Ok(parsed) = parse_remote_release(release) {
+                    versioned.push(parsed);
+                }
+            }
+            Some("client") => {
+                if let Ok(parsed) = parse_remote_release(release) {
+                    legacy.push(parsed);
+                }
+            }
+            _ => {}
+        }
+    }
+    // The old channel's title is the only source of its version. Keep it as a fallback for
+    // versions that have not yet been migrated, but never let its mutable URL shadow an
+    // immutable client@X.Y.Z release.
+    for release in legacy {
+        if !versioned.iter().any(|existing: &RemoteRelease| existing.tag == release.tag) {
+            versioned.push(release);
+        }
+    }
+    versioned.sort_by(|a, b| {
         let version = |release: &RemoteRelease| {
             semver::Version::parse(release.tag.strip_prefix("client@").unwrap_or_default())
                 .expect("parse_remote_release validated the client version")
         };
         version(b).cmp(&version(a))
     });
-    if parsed.is_empty() {
+    if versioned.is_empty() {
         return Err("No published stable PavoHorizon client release is available.".into());
     }
-    Ok(parsed)
+    Ok(versioned)
 }
 
 /// Validates a stable versioned release (or the original `client` tag) and its only installable asset.
@@ -1285,9 +1302,15 @@ mod tests {
         prerelease["tag_name"] = serde_json::json!("client@1.0.4-rc.1");
         prerelease["name"] = serde_json::json!("PavoHorizon client@1.0.4-rc.1");
         prerelease["prerelease"] = serde_json::json!(true);
+        let mut immutable_legacy_version = client_release_fixture();
+        immutable_legacy_version["tag_name"] = serde_json::json!("client@1.0.0");
+        immutable_legacy_version["assets"][0]["browser_download_url"] = serde_json::json!(
+            "https://github.com/ale5is/plataforma/releases/download/client@1.0.0/PavoHorizon-client-windows-x64.zip"
+        );
         let releases = parse_remote_releases(&serde_json::json!([
             client_release_fixture(),
             prerelease,
+            immutable_legacy_version,
             newest
         ]))
         .unwrap();
@@ -1299,7 +1322,10 @@ mod tests {
             ["client@1.0.3", "client@1.0.0"]
         );
         assert!(releases[0].url.contains("/download/client@1.0.3/"));
-        assert!(releases[1].url.contains("/download/client/"));
+        assert!(
+            releases[1].url.contains("/download/client@1.0.0/"),
+            "the immutable release must win over the mutable client channel"
+        );
     }
 
     #[test]
