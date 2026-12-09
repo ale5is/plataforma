@@ -355,10 +355,15 @@ fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
 }
 /// A packed atlas image: sprite name, size and RGBA pixels.
 type PackedImage = (String, u32, u32, Vec<u8>);
-/// Maximum GPU allocation for the shared HUD atlas. Resource-pack images keep
-/// their original pixels; an atlas over this limit fails the reload rather than
-/// silently resampling textures and changing their visual detail.
-const MAX_HUD_ATLAS_BYTES: u64 = 128 * 1024 * 1024;
+/// Compute the RGBA8 atlas allocation size without imposing an arbitrary
+/// byte budget. The packer still enforces the GPU's maximum 2D texture side.
+fn atlas_pixel_bytes(width: u32, height: u32) -> Result<usize> {
+    let bytes = u64::from(width)
+        .checked_mul(u64::from(height))
+        .and_then(|pixels| pixels.checked_mul(4))
+        .ok_or("shared atlas byte size overflow")?;
+    usize::try_from(bytes).map_err(|_| "shared atlas does not fit address space".into())
+}
 
 /// A frame of an animated strip at `x, y`, nearest-resampled to the longer
 /// side of the frame: array layers are square, as `Sprites::load` keeps them
@@ -1359,10 +1364,8 @@ impl HudAtlas {
             }
         }
         images.sort_by(|a, b| b.2.cmp(&a.2).then(b.1.cmp(&a.1)));
-        // Keep every resource-pack sprite at its decoded dimensions. A hard
-        // allocation limit prevents GPU OOM, but never silently degrades the
-        // source images: if a pack exceeds it, the reload fails and the previous
-        // resources remain active.
+        // Keep every resource-pack sprite at its decoded dimensions; never
+        // downscale or reject a pack because of an arbitrary byte budget.
         let (width, placements, glyph_region) =
             Self::layout_leaving_out(&mut images, &mut animated, &cit_names, MAX_ATLAS_SIZE)?;
         let mut translucent: HashSet<String> = images
@@ -1376,31 +1379,31 @@ impl HudAtlas {
             .map(|(name, _, _, _)| name.clone())
             .collect();
         let height = (glyph_region + GLYPH_ROWS).next_multiple_of(1024);
-        let atlas_bytes = u64::from(width) * u64::from(height) * 4;
-        if atlas_bytes > MAX_HUD_ATLAS_BYTES {
-            return Err(format!(
-                "the shared atlas needs {atlas_bytes} bytes, over its {} MiB GPU memory budget",
-                MAX_HUD_ATLAS_BYTES / (1024 * 1024)
-            )
-            .into());
-        }
+        // No fixed byte ceiling: preserve every decoded resource-pack texel.
+        // Fallible reservation reports host-memory exhaustion cleanly instead
+        // of panicking while constructing the CPU-side upload buffer.
+        let atlas_len = atlas_pixel_bytes(width, height)?;
+        let mut pixels = Vec::new();
+        pixels.try_reserve_exact(atlas_len)?;
+        pixels.resize(atlas_len, 0);
         let present_names: HashSet<_> = images.iter().map(|image| image.0.as_str()).collect();
         translucent.retain(|name| present_names.contains(name.as_str()));
         // A multiple of 1024 rather than a power of two: the default resources
         // need 4096x5120 (8192 rows before), Faithful 32x 4096x12288 (16384).
-        let mut pixels = vec![0u8; (width * height * 4) as usize];
         let mut sprites = HashMap::new();
-        for ((name, w, h, data), (px, py)) in images.iter().zip(placements) {
-            for row in 0..*h {
+        for ((name, w, h, data), (px, py)) in images.into_iter().zip(placements) {
+            for row in 0..h {
                 let src = &data[(row * w * 4) as usize..((row + 1) * w * 4) as usize];
                 let dst = (((py + row) * width + px) * 4) as usize;
                 pixels[dst..dst + (w * 4) as usize].copy_from_slice(src);
             }
-            let b = u32::from(bordered.contains(name));
+            // The source image is dropped at the end of this iteration,
+            // immediately after its pixels have been copied into the atlas.
+            let b = u32::from(bordered.contains(&name));
             let (px, py, w, h) = (px + b, py + b, w - 2 * b, h - 2 * b);
-            let (gw, gh) = gui_sizes.get(name).copied().unwrap_or((w, h));
+            let (gw, gh) = gui_sizes.get(&name).copied().unwrap_or((w, h));
             sprites.insert(
-                name.clone(),
+                name,
                 Rect {
                     u0: px as f32 / width as f32,
                     v0: py as f32 / height as f32,
@@ -2919,6 +2922,15 @@ impl HudRenderer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shared_atlas_size_has_no_arbitrary_mib_ceiling() {
+        // The reported Faithful 32x atlas (192 MiB) and a larger 224 MiB
+        // atlas are both representable; only overflow/address-space limits apply.
+        assert_eq!(atlas_pixel_bytes(4096, 12288).unwrap(), 192 * 1024 * 1024);
+        assert_eq!(atlas_pixel_bytes(4096, 14336).unwrap(), 224 * 1024 * 1024);
+        assert!(atlas_pixel_bytes(u32::MAX, u32::MAX).is_err());
+    }
 
     /// The mod image slot is paid only by a game with a native mod loaded.
     #[test]
