@@ -51,7 +51,7 @@ jobs:
           fi
 
           files="$(git diff --name-only "$base" "$HEAD_SHA")"
-          if grep -Eq '^(\.github/workflows/(build-windows|check-resource-pack-textures|publish-client)\.yml$|launcher/|packaging/windows/|packaging/icons/horizon\.ico$|tools/ci/sign_release\.sh$|Cargo\.toml$|crates/(horizon-(core|bench|system-info|theme|cosmetics|mcp|prepare|friends|port-pack|mods|release-sign|protocol|world|mod-api-gen|items|assets|threads|anticheat|chat-filter|server-files|optifine|shader-api))/)' ; then
+          if grep -Eq '^(\.github/workflows/(build-windows|check-resource-pack-textures|publish-client)\.yml$|launcher/|packaging/windows/|packaging/icons/horizon\.ico$|tools/ci/sign_release\.sh$|Cargo\.toml$|crates/(horizon-(core|bench|system-info|theme|cosmetics|mcp|prepare|friends|port-pack|mods|release-sign|protocol|world|mod-api-gen|items|assets|threads|anticheat|chat-filter|server-files|optifine|shader-api))/)' <<< "$files"; then
             echo "launcher=true" >> "$GITHUB_OUTPUT"
           else
             echo "launcher=false" >> "$GITHUB_OUTPUT"
