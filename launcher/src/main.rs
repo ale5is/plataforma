@@ -1416,11 +1416,12 @@ impl Launcher {
                                         !build_import::is_pavo(selected)
                                             && self.installed.iter().any(|v| v == selected)
                                     });
-                                let keep_selected_pavo = build_import::preserve_selected_pavo_version(
-                                    self.settings.selected.as_deref(),
-                                    &self.installed,
-                                    !select_after_install,
-                                );
+                                let keep_selected_pavo =
+                                    build_import::preserve_selected_pavo_version(
+                                        self.settings.selected.as_deref(),
+                                        &self.installed,
+                                        !select_after_install,
+                                    );
                                 if !keep_external && !keep_selected_pavo {
                                     self.settings.selected = Some(tag.clone());
                                     let _ = self.save_settings();
