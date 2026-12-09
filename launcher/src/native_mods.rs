@@ -874,11 +874,9 @@ fn bundle(dir: &Path, mixins: Option<String>) -> Result<Bundle, String> {
     let mixins_content = value
         .keys()
         .any(|key| !["mod", "compatibility", "api", "dependencies"].contains(&key.as_str()));
-    let native_image = value
-        .get("mod")
-        .and_then(|m| m.get("native_image"))
-        .and_then(|v| v.as_bool())
-        .unwrap_or(false);
+    // An explicit data marker avoids adding a private key to [mod], which is
+    // parsed independently by horizon-mixins and may reject unknown fields.
+    let native_image = dir.join("data/native-image").is_file();
     // Reject links before copying the bundle into the incoming folder.
     files_with_api(dir, api.as_deref())?;
     let id = need("id")?;
@@ -3163,6 +3161,18 @@ mod tests {
              [[injection]]\nid = \"second\"\nhook = \"frame\"\nkind = \"HEAD\"\n",
         )];
         assert!(warn_conflicts(&mods).is_empty());
+    }
+
+    #[test]
+    fn native_image_atlas_slot_is_opted_in_with_a_data_marker() {
+        let plain = bundle_of("text_only", "");
+        assert!(!plain.native_image);
+
+        let marker = plain.dir.join("data/native-image");
+        fs::create_dir_all(marker.parent().unwrap()).unwrap();
+        fs::write(&marker, b"").unwrap();
+        let opted_in = bundle(&plain.dir, None).unwrap();
+        assert!(opted_in.native_image);
     }
 
     #[test]
