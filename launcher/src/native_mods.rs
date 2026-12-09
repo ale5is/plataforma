@@ -3279,10 +3279,15 @@ mod tests {
     fn a_registry_download_is_a_bundle_with_its_pins() {
         let d = dir("hnmod");
         write_native(&d.join("veinminer"), "veinminer", A, B);
+        let image_marker = d.join("veinminer/mixins/veinminer/data/native-image");
+        fs::create_dir_all(image_marker.parent().unwrap()).unwrap();
+        fs::write(&image_marker, b"").unwrap();
         write_bundle(&d.join("local"), "hello", "fn hook() {}");
         let found = bundles(&d).unwrap();
         assert_eq!(found.len(), 2);
         assert_eq!(found[1].id, "veinminer");
+        assert!(found[1].native_image, "the registry bundle keeps its image opt-in");
+        assert!(!found[0].native_image, "ordinary mods do not reserve the image slot");
         assert_eq!(found[1].dir, d.join("veinminer/mixins/veinminer"));
         assert_eq!(found[1].horizon.as_deref(), Some(A));
         assert_eq!(found[1].mixins.as_deref(), Some(B));
