@@ -540,6 +540,32 @@ checksum = "def"
     }
 
     #[test]
+    fn api_transitive_features_cannot_add_futures_macro() {
+        // Horizon uses futures-util 0.3.34 without its optional futures-macro dependency.
+        // Enabling futures-util's async-await-macro feature in an API crate would add it
+        // transitively, even though futures-util itself is already in Horizon's lock.
+        let horizon_lock = format!(
+            "{LOCK}\\n[[package]]\\nname = \"futures-util\"\\nversion = \"0.3.34\"\\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\\nchecksum = \"futures-util-checksum\"\\ndependencies = [\\n \"futures-core\",\\n \"futures-task\",\\n \"pin-project-lite\",\\n \"slab\",\\n]\\n"
+        );
+        let horizon = downloaded(&horizon_lock).unwrap();
+        let staged_lock = format!(
+            "{horizon_lock}\\n[[package]]\\nname = \"futures-macro\"\\nversion = \"0.3.34\"\\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\\nchecksum = \"futures-macro-checksum\"\\n"
+        );
+        let staged = downloaded(&staged_lock).unwrap();
+        let err = refused(
+            &horizon,
+            Some(&staged),
+            &[wants("pavo_chat", "futures-util", "0.3")],
+            &["pavo_chat"],
+        )
+        .expect("the optional macro dependency must be rejected");
+        assert!(
+            err.starts_with("pavo_chat needs futures-macro 0.3.34, which isn't in Horizon's Cargo.lock"),
+            "{err}"
+        );
+    }
+
+    #[test]
     fn every_dependency_table_of_every_mod_crate_is_read() {
         let stage =
             std::env::temp_dir().join(format!("horizon-native-crates-{}", std::process::id()));
