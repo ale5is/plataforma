@@ -120,7 +120,7 @@ jobs:
               echo "::error::The stable client channel tag is missing."
               exit 1
             fi
-            candidate_runs="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs?per_page=100" |
+            candidate_runs="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs?per_page=50" |
               jq -r '.workflow_runs
                 | map(select(.name == "Build and publish PavoHorizon Windows x64 client"
                   and .conclusion == "success"))
@@ -140,7 +140,6 @@ jobs:
               if [[ "$package_commit" == "$client_sha" ]]; then
                 publish_artifact "$dir"
                 found_current=true
-                break
               fi
             done <<< "$candidate_runs"
             if [[ "$found_current" != "true" ]]; then
