@@ -607,7 +607,6 @@ mod tests {
         assert!(build_lists_mods(r#"{"mods":[{"id":"worldmap"}]}"#));
     }
 
-
     #[test]
     fn only_mods_that_opt_in_reserve_the_shared_image_slot() {
         assert!(!build_uses_native_image(""));
