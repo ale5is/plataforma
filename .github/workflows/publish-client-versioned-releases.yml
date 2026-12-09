@@ -98,7 +98,7 @@ jobs:
               --verify-tag
             local release_id
             release_id="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" --jq '.id')"
-            gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/$release_id" -f make_latest=false >/dev/null
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/$release_id" -F make_latest=false >/dev/null
             echo "Published immutable release $tag ($archive_sha)."
           }
 
