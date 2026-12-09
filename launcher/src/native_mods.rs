@@ -3286,8 +3286,14 @@ mod tests {
         let found = bundles(&d).unwrap();
         assert_eq!(found.len(), 2);
         assert_eq!(found[1].id, "veinminer");
-        assert!(found[1].native_image, "the registry bundle keeps its image opt-in");
-        assert!(!found[0].native_image, "ordinary mods do not reserve the image slot");
+        assert!(
+            found[1].native_image,
+            "the registry bundle keeps its image opt-in"
+        );
+        assert!(
+            !found[0].native_image,
+            "ordinary mods do not reserve the image slot"
+        );
         assert_eq!(found[1].dir, d.join("veinminer/mixins/veinminer"));
         assert_eq!(found[1].horizon.as_deref(), Some(A));
         assert_eq!(found[1].mixins.as_deref(), Some(B));
