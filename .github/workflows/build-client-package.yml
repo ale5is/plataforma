@@ -286,7 +286,7 @@ jobs:
           HEAD_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
-          for attempt in $(seq 1 360); do
+          for ((attempt = 1; attempt <= 360; attempt++)); do
             runs="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/check-resource-pack-textures.yml/runs?head_sha=$HEAD_SHA&per_page=20")"
             check="$(jq -c --arg sha "$HEAD_SHA" '.workflow_runs
               | map(select(.head_sha == $sha and .head_branch == "main"))
