@@ -125,7 +125,7 @@
 //!
 //! API 356 adds a living entity drowning, with changeable drowning and damage and a read-only bubble count (`native_living_drown`).
 //!
-//! API 355 adds a mod's own picture in the HUD atlas (`native_mod_image`); its `[mod]` manifest must opt in with `native_image = true`.
+//! API 355 adds a mod's own picture in the HUD atlas (`native_mod_image`); its bundle opts in with `data/native-image`.
 //!
 //! API 354 adds A timed world border size change finished (`native_world_border_bounds_change_finish`).
 //!
