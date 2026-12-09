@@ -1853,6 +1853,7 @@ impl Launcher {
             Err(error) => {
                 self.importing_build = false;
                 self.pavo_installing_tag = None;
+                self.pavo_select_after_install = false;
                 self.import_error = Some(error);
                 return;
             }
