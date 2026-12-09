@@ -157,11 +157,15 @@ jobs:
             if gh run download "$CURRENT_RUN_ID" --repo "$GITHUB_REPOSITORY" \
               --name PavoHorizon-client-windows-x64-package --dir dist/current; then
               publish_artifact dist/current
-            elif [[ "$CURRENT_EVENT" != "schedule" ]]; then
-              echo "::error::The successful client build $CURRENT_RUN_ID has no package artifact."
-              exit 1
             else
-              echo "No package artifact exists for this scheduled no-op."
+              build_result="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CURRENT_RUN_ID/jobs?per_page=100" \
+                --jq '.jobs[] | select(.name == "build") | .conclusion' | head -n 1)"
+              if [[ "$CURRENT_EVENT" == "schedule" || "$build_result" == "skipped" ]]; then
+                echo "The client build job was skipped; no package needs publishing."
+              else
+                echo "::error::The successful client build $CURRENT_RUN_ID has no package artifact (build result: $build_result)."
+                exit 1
+              fi
             fi
           else
             echo "No client build run is associated with this event."
