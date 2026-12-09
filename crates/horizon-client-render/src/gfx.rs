@@ -2426,6 +2426,15 @@ impl Renderer {
         for texture in &self.sprite_textures {
             texture.destroy();
         }
+        // The previous renderer remains alive while its replacement is being
+        // constructed. Release its shared HUD atlas as well as the block sprite
+        // arrays: otherwise a large server pack must fit beside the old atlas
+        // during reload, even though the old renderer will never be drawn again.
+        // The GPU wait above makes destroying this texture safe with respect to
+        // all submissions that sampled it.
+        if let Some(atlas) = &self.hud.atlas_texture {
+            atlas.destroy();
+        }
         if let Some(maps) = &self.pbr_maps {
             for pair in maps {
                 for texture in pair {
