@@ -112,28 +112,51 @@ jobs:
           fi
 
           # A workflow_run event names the exact successful build. On the initial push,
-          # also find the successful build for the current mutable client tag if it already
-          # finished before this listener was installed.
-          run_id="$CURRENT_RUN_ID"
+          # search successful builds by their packaged commit: a merged-PR run's head_sha is
+          # the PR branch commit, while its package metadata correctly records the merge SHA.
           if [[ "$EVENT_NAME" == "push" ]]; then
             client_sha="$(git ls-remote --tags origin refs/tags/client | awk 'NR == 1 { print $1 }')"
-            run_id="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs?per_page=100" |
-              jq -r --arg sha "$client_sha" '.workflow_runs
+            if [[ -z "$client_sha" ]]; then
+              echo "::error::The stable client channel tag is missing."
+              exit 1
+            fi
+            candidate_runs="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs?per_page=100" |
+              jq -r '.workflow_runs
                 | map(select(.name == "Build and publish PavoHorizon Windows x64 client"
-                  and .head_branch == "main" and .head_sha == $sha and .conclusion == "success"))
-                | sort_by(.created_at) | last | .id // empty')"
-          fi
-          if [[ -n "$run_id" ]]; then
+                  and .conclusion == "success"))
+                | sort_by(.created_at) | reverse | .[].id')"
+            found_current=false
+            while IFS= read -r candidate; do
+              [[ -n "$candidate" ]] || continue
+              dir="dist/candidate-$candidate"
+              mkdir -p "$dir"
+              if ! gh run download "$candidate" --repo "$GITHUB_REPOSITORY" \
+                --name PavoHorizon-client-windows-x64-package --dir "$dir"; then
+                continue
+              fi
+              archive="$dir/PavoHorizon-client-windows-x64.zip"
+              [[ -s "$archive" ]] || continue
+              package_commit="$(unzip -p "$archive" PavoHorizon-BUILD.json | jq -r '.commit // empty')"
+              if [[ "$package_commit" == "$client_sha" ]]; then
+                publish_artifact "$dir"
+                found_current=true
+                break
+              fi
+            done <<< "$candidate_runs"
+            if [[ "$found_current" != "true" ]]; then
+              echo "No completed package artifact matches the current stable client tag yet; the workflow_run listener will publish it when ready."
+            fi
+          elif [[ -n "$CURRENT_RUN_ID" ]]; then
             mkdir -p dist/current
-            if gh run download "$run_id" --repo "$GITHUB_REPOSITORY" \
+            if gh run download "$CURRENT_RUN_ID" --repo "$GITHUB_REPOSITORY" \
               --name PavoHorizon-client-windows-x64-package --dir dist/current; then
               publish_artifact dist/current
-            elif [[ "$EVENT_NAME" == "workflow_run" && "$CURRENT_EVENT" != "schedule" ]]; then
-              echo "::error::The successful client build $run_id has no package artifact."
+            elif [[ "$CURRENT_EVENT" != "schedule" ]]; then
+              echo "::error::The successful client build $CURRENT_RUN_ID has no package artifact."
               exit 1
             else
               echo "No package artifact exists for this scheduled no-op."
             fi
           else
-            echo "No completed package build matches the current client tag yet; the workflow_run listener will publish it when ready."
+            echo "No client build run is associated with this event."
           fi
