@@ -1040,7 +1040,10 @@ impl Font {
                 Provider::Bitmap(filter, glyphs) if filter.passes(uniform, japanese) => {
                     match glyphs.get(&c) {
                         Some(BitmapGlyph::Atlas(glyph)) => {
-                            found = Some(Glyph { rect: None, ..*glyph });
+                            found = Some(Glyph {
+                                rect: None,
+                                ..*glyph
+                            });
                             break;
                         }
                         Some(BitmapGlyph::Sheet(cell)) => {
