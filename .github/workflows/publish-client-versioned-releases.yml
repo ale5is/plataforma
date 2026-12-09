@@ -159,7 +159,7 @@ jobs:
               publish_artifact dist/current
             else
               build_result="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CURRENT_RUN_ID/jobs?per_page=100" \
-                --jq '.jobs[] | select(.name == "build") | .conclusion' | head -n 1)"
+                --jq 'first(.jobs[] | select(.name == "build") | .conclusion) // empty')"
               if [[ "$CURRENT_EVENT" == "schedule" || "$build_result" == "skipped" ]]; then
                 echo "The client build job was skipped; no package needs publishing."
               else
