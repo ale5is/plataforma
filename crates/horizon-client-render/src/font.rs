@@ -1565,6 +1565,46 @@ mod tests {
     }
 
     #[test]
+    fn measuring_a_glyph_while_the_atlas_is_full_keeps_its_real_advance() {
+        let sheet = png(16, 8, |x, _| if x < 8 { x % 8 < 2 } else { x % 8 < 7 });
+        let default = br#"{"providers":[{"type":"bitmap","file":"pack:font/s.png","ascent":7,"chars":["ab"]}]}"#;
+        let root = root(
+            "full-atlas-real-advance",
+            &[
+                ("assets/minecraft/font/default.json", default),
+                ("assets/pack/textures/font/s.png", &sheet),
+            ],
+        );
+        let font = Font::load(
+            &root,
+            &HashMap::new(),
+            &[],
+            (16, 8),
+            (10, 8),
+            white(),
+        );
+        let _ = std::fs::remove_dir_all(&root);
+
+        assert!(font.glyph('a').rect.is_some());
+        let _ = font.take_patches();
+        let unavailable = font.glyph('b');
+        assert!(unavailable.rect.is_none(), "the tiny atlas must be full");
+        assert_eq!(unavailable.advance, 6.0, "the draw path uses its fallback for this frame");
+
+        let measured = font.advance('b', &Style::default());
+        assert!(
+            measured > unavailable.advance,
+            "layout must retain the bitmap provider's real advance while the atlas is full"
+        );
+        assert!(font.take_patches().is_empty());
+
+        font.begin_frame();
+        let recovered = font.glyph('b');
+        assert!(recovered.rect.is_some());
+        assert_eq!(recovered.advance, measured);
+    }
+
+    #[test]
     fn measuring_and_wrapping_text_does_not_rasterize_dynamic_glyphs() {
         let sheet = png(8, 8, |x, _| x < 4);
         let default = br#"{"providers":[{"type":"bitmap","file":"pack:font/s.png","ascent":7,"chars":["a"]}]}"#;
