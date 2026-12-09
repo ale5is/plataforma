@@ -126,6 +126,7 @@ jobs:
                   and .conclusion == "success"))
                 | sort_by(.created_at) | reverse | .[].id')"
             found_current=false
+            declare -A seen_versions=()
             while IFS= read -r candidate; do
               [[ -n "$candidate" ]] || continue
               dir="dist/candidate-$candidate"
@@ -136,8 +137,14 @@ jobs:
               fi
               archive="$dir/PavoHorizon-client-windows-x64.zip"
               [[ -s "$archive" ]] || continue
-              package_commit="$(unzip -p "$archive" PavoHorizon-BUILD.json | jq -r '.commit // empty')"
-              if [[ "$package_commit" == "$client_sha" ]]; then
+              metadata="$(unzip -p "$archive" PavoHorizon-BUILD.json)"
+              package_commit="$(jq -r '.commit // empty' <<< "$metadata")"
+              package_version="$(jq -r '.version // empty' <<< "$metadata")"
+              if [[ "$package_commit" == "$client_sha" && -n "$package_version" ]]; then
+                if [[ -n "${seen_versions[$package_version]:-}" ]]; then
+                  continue
+                fi
+                seen_versions[$package_version]=1
                 publish_artifact "$dir"
                 found_current=true
               fi
