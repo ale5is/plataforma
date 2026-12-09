@@ -2934,12 +2934,81 @@ mod tests {
 
     /// The mod image slot is paid only by a game with a native mod loaded.
     #[test]
-    fn the_mod_image_slot_exists_only_when_a_mod_is_loaded() {
+    fn the_mod_image_slot_exists_only_when_requested() {
         let root = Path::new("/nonexistent/horizon-test-assets");
         let plain = HudAtlas::build(root).unwrap();
         assert!(!plain.sprites.contains_key(MOD_IMAGE_SPRITE));
         let with_mod = HudAtlas::build_over_with_image(root, root, true).unwrap();
         assert!(with_mod.sprites.contains_key(MOD_IMAGE_SPRITE));
+    }
+
+    /// A native mod's optional image slot must not change bitmap font pixels or metrics.
+    #[test]
+    fn native_mod_image_slot_preserves_bitmap_font_pixels() {
+        let root =
+            std::env::temp_dir().join(format!("horizon-mod-font-atlas-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let textures = root.join("assets/minecraft/textures/font");
+        let fonts = root.join("assets/minecraft/font");
+        fs::create_dir_all(&textures).unwrap();
+        fs::create_dir_all(&fonts).unwrap();
+
+        let path = textures.join("ascii.png");
+        let file = std::io::BufWriter::new(fs::File::create(path).unwrap());
+        let mut encoder = png::Encoder::new(file, 16, 16);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_depth(png::BitDepth::Eight);
+        let mut writer = encoder.write_header().unwrap();
+        let pixels: Vec<u8> = (0..16u32)
+            .flat_map(|y| {
+                (0..16u32).flat_map(move |x| {
+                    let ink = x == y || x + y == 15 || (y == 8 && (4..=11).contains(&x));
+                    if ink {
+                        [255, 255, 255, 255]
+                    } else {
+                        [0, 0, 0, 0]
+                    }
+                })
+            })
+            .collect();
+        writer.write_image_data(&pixels).unwrap();
+        writer.finish().unwrap();
+        fs::write(
+            fonts.join("default.json"),
+            r#"{"providers":[{"type":"bitmap","file":"minecraft:font/ascii.png","ascent":7,"chars":["A"]}]}"#,
+        )
+        .unwrap();
+
+        let plain = HudAtlas::build_over_with_image(&root, &root, false).unwrap();
+        let with_mod = HudAtlas::build_over_with_image(&root, &root, true).unwrap();
+        let plain_glyph = plain.font.glyph('A');
+        let mod_glyph = with_mod.font.glyph('A');
+        assert_eq!(plain_glyph.advance, mod_glyph.advance);
+        assert!(plain_glyph.rect.is_some());
+        assert!(mod_glyph.rect.is_some());
+
+        let glyph_pixels = |atlas: &HudAtlas, glyph: crate::font::Glyph| {
+            let rect = glyph.rect.unwrap();
+            let (w, h) = rect.texels((atlas.width, atlas.height));
+            let (x, y) = (
+                (rect.u0 * atlas.width as f32).round() as usize,
+                (rect.v0 * atlas.height as f32).round() as usize,
+            );
+            let mut out = Vec::with_capacity((w * h * 4) as usize);
+            for row in 0..h as usize {
+                let start = ((y + row) * atlas.width as usize + x) * 4;
+                out.extend_from_slice(&atlas.pixels[start..start + w as usize * 4]);
+            }
+            out
+        };
+        assert_eq!(
+            glyph_pixels(&plain, plain_glyph),
+            glyph_pixels(&with_mod, mod_glyph),
+            "reserving horizon/modimage must not change the bitmap font texels"
+        );
+        assert!(!plain.sprites.contains_key(MOD_IMAGE_SPRITE));
+        assert!(with_mod.sprites.contains_key(MOD_IMAGE_SPRITE));
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
