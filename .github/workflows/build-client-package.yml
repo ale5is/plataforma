@@ -231,10 +231,12 @@ jobs:
        (github.event_name == 'schedule' && github.ref == 'refs/heads/main') ||
        (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))
     runs-on: ubuntu-latest
+    timeout-minutes: 120
     concurrency:
       group: pavohorizon-client-release
       cancel-in-progress: false
     permissions:
+      actions: read
       contents: write
     steps:
       - uses: actions/checkout@v4
@@ -276,6 +278,36 @@ jobs:
             exit 1
           fi
           (cd dist && sha256sum PavoHorizon-client-windows-x64.zip > SHA256SUMS && sha256sum --check --strict SHA256SUMS)
+
+      - name: Require resource-pack safety checks to pass before publishing
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          for attempt in $(seq 1 360); do
+            runs="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/check-resource-pack-textures.yml/runs?head_sha=$HEAD_SHA&per_page=20")"
+            check="$(jq -c --arg sha "$HEAD_SHA" '.workflow_runs
+              | map(select(.head_sha == $sha and .head_branch == "main"))
+              | sort_by(.created_at) | last // empty' <<< "$runs")"
+            if [[ -n "$check" ]]; then
+              status="$(jq -r '.status' <<< "$check")"
+              conclusion="$(jq -r '.conclusion // empty' <<< "$check")"
+              if [[ "$status" == "completed" ]]; then
+                if [[ "$conclusion" == "success" ]]; then
+                  echo "Resource-pack and renderer validation passed for $HEAD_SHA."
+                  exit 0
+                fi
+                echo "::error::Resource-pack and renderer validation ended with '$conclusion'; refusing to publish."
+                exit 1
+              fi
+            fi
+            echo "Waiting for resource-pack safety validation for $HEAD_SHA (attempt $attempt/360)..."
+            sleep 15
+          done
+          echo "::error::Timed out waiting for resource-pack and renderer validation; refusing to publish."
+          exit 1
 
       - name: Require a strictly newer immutable client release
         shell: bash
