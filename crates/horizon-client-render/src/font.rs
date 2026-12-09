@@ -1375,7 +1375,7 @@ impl Font {
     pub fn fit_reverse(&self, s: &str, width: f32) -> usize {
         let mut w = 0.0;
         for (i, c) in s.chars().rev().enumerate() {
-            w += self.glyph(c).advance;
+            w += self.metrics_glyph(DEFAULT, c).advance;
             if w > width {
                 return i;
             }
