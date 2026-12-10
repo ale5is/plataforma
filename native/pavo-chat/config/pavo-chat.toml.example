@@ -44,4 +44,5 @@ ignore_bots = true
 ignore_owner = false
 balance_file = "pavocoins-balances.json"
 # Additional known bot accounts to exclude when ignore_bots is true.
+# This list is also editable in Options > Mods > Pavo Chat > PavoCoins.
 bot_usernames = ["nightbot", "streamelements", "moobot", "fossabot", "streamlabs", "wizebot", "botrix", "sery_bot"]
