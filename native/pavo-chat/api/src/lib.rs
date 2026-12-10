@@ -39,6 +39,7 @@ fn editor_state() -> &'static Mutex<RewardEditorState> {
 
 #[derive(Default)]
 struct ChannelEditorState {
+    active: bool,
     channels: [String; 3],
     enabled: [bool; 3],
     chat_enabled: bool,
@@ -54,6 +55,7 @@ fn channel_editor() -> &'static Mutex<ChannelEditorState> {
 fn open_channel_editor(host: &mut dyn Host) {
     let config = settings::current();
     if let Ok(mut state) = channel_editor().lock() {
+        state.active = true;
         state.channels = [config.twitch.channel, config.kick.channel, config.youtube.channel];
         state.enabled = [config.twitch.enabled, config.kick.enabled, config.youtube.enabled];
         state.chat_enabled = config.chat.enabled;
@@ -150,6 +152,7 @@ bot_usernames = [{}]
 fn draw_channel_editor(host: &dyn Host, event: &mut ScreenRenderPostEvent<'_>) {
     if host.mod_screen() != Some("pavo_chat") { return; }
     let Ok(state) = channel_editor().lock() else { return; };
+    if !state.active { return; }
     let [ox, oy, sw, sh] = event.screen.rect;
     let w = 560.0_f32.min((sw - 16.0).max(320.0));
     let h = 340.0_f32.min((sh - 16.0).max(300.0));
@@ -181,6 +184,7 @@ fn draw_channel_editor(host: &dyn Host, event: &mut ScreenRenderPostEvent<'_>) {
 }
 fn click_channel_editor(host: &dyn Host, event: &mut ScreenMouseButtonPressedPreEvent<'_>) -> Flow {
     if host.mod_screen() != Some("pavo_chat") || event.button != 0 { return Flow::Continue; }
+    if !channel_editor().lock().map(|s| s.active).unwrap_or(false) { return Flow::Continue; }
     let [ox, oy, sw, sh] = event.screen.rect;
     let w = 560.0_f32.min((sw - 16.0).max(320.0));
     let h = 340.0_f32.min((sh - 16.0).max(300.0));
@@ -219,6 +223,7 @@ fn click_channel_editor(host: &dyn Host, event: &mut ScreenMouseButtonPressedPre
 }
 
 fn open_reward_editor(host: &mut dyn Host) {
+    if let Ok(mut config_state) = channel_editor().lock() { config_state.active = false; }
     if let Ok(mut state) = editor_state().lock() {
         state.rewards = economy::rewards();
         state.page = 0;
@@ -470,13 +475,14 @@ impl Hooks for PavoChat {
         host: &dyn Host,
         event: &mut ScreenMouseButtonPressedPreEvent<'_>,
     ) -> Flow {
-        let channel_flow = click_channel_editor(host, event);
-        if channel_flow == Flow::Cancel { return Flow::Cancel; }
+        if channel_editor().lock().map(|s| s.active).unwrap_or(false) {
+            return click_channel_editor(host, event);
+        }
         click_reward_editor(host, event)
     }
 
     fn screen_char_typed_pre(&self, _host: &dyn Host, event: &mut ScreenCharTypedPreEvent<'_>) {
-        if event.screen.id != "mod" { return; }
+        if event.screen.id != "mod" || !channel_editor().lock().map(|s| s.active).unwrap_or(false) { return; }
         let Ok(mut state) = channel_editor().lock() else { return; };
         if event.c.is_control() { return; }
         let value = &mut state.channels[state.focused.min(2)];
@@ -487,7 +493,7 @@ impl Hooks for PavoChat {
     }
 
     fn screen_key_pressed_pre(&self, host: &dyn Host, event: &mut ScreenKeyPressedPreEvent<'_>) {
-        if host.mod_screen() != Some("pavo_chat") { return; }
+        if host.mod_screen() != Some("pavo_chat") || !channel_editor().lock().map(|s| s.active).unwrap_or(false) { return; }
         if let Ok(mut state) = channel_editor().lock() {
             match event.key {
                 "key.keyboard.backspace" => {
