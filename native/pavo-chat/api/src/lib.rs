@@ -167,7 +167,7 @@ balance_file = {}
 bot_usernames = [{}]
 "#,
         config.chat.enabled, config.chat.show_twitch, config.chat.show_kick, config.chat.show_youtube,
-        config.chat.show_platform_badge, config.chat.max_visible_messages,
+        config.chat.show_platform_badge, config.chat.max_visible_messages, quote(&config.chat.message_format),
         config.twitch.enabled, quote(&config.twitch.channel), quote(&config.twitch.display_name), quote(&config.twitch.color),
         config.kick.enabled, quote(&config.kick.channel), quote(&config.kick.display_name), quote(&config.kick.color),
         config.youtube.enabled, quote(&config.youtube.channel), quote(&config.youtube.display_name), quote(&config.youtube.color),
