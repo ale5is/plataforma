@@ -363,9 +363,9 @@ fn click_channel_editor(host: &dyn Host, event: &mut ScreenMouseButtonPressedPre
         state.focused = (((my - (y + 72.0)) / 34.0).floor() as usize).min(3);
         return Flow::Cancel;
     } else if state.page == 2 && my >= y + 216.0 && my < y + 272.0 {
-        if my < y + 244.0 { state.coins_enabled = !state.coins_enabled; }
-        else if mx < x + 220.0 { state.ignore_bots = !state.ignore_bots; }
-        else { state.ignore_owner = !state.ignore_owner; }
+        if my < y + 244.0 { state.focused = 4; state.coins_enabled = !state.coins_enabled; }
+        else if mx < x + 220.0 { state.focused = 5; state.ignore_bots = !state.ignore_bots; }
+        else { state.focused = 6; state.ignore_owner = !state.ignore_owner; }
         return Flow::Cancel;
     }
     if my >= y + h - 38.0 {
@@ -793,7 +793,7 @@ impl Hooks for PavoChat {
                         state.focused = (state.focused + 1) % count;
                         event.canceled = true;
                     }
-                    "key.keyboard.enter" | "key.keyboard.space" => {
+                    "key.keyboard.enter" => {
                         if state.page == 2 {
                             match state.focused {
                                 4 => state.coins_enabled = !state.coins_enabled,
@@ -803,6 +803,15 @@ impl Hooks for PavoChat {
                             }
                         } else {
                             save_channel_editor(host, &mut state);
+                        }
+                        event.canceled = true;
+                    }
+                    "key.keyboard.space" if state.page == 2 && state.focused >= 4 => {
+                        match state.focused {
+                            4 => state.coins_enabled = !state.coins_enabled,
+                            5 => state.ignore_bots = !state.ignore_bots,
+                            6 => state.ignore_owner = !state.ignore_owner,
+                            _ => {}
                         }
                         event.canceled = true;
                     }
