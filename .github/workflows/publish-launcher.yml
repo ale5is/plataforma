@@ -139,8 +139,7 @@ jobs:
           done
           [[ "$(wc -l < dist/SHA256SUMS | tr -d ' ')" == "2" ]]
           (cd dist && sha256sum --check --strict SHA256SUMS)
-          signature_file="$(find dist -maxdepth 1 -type f -name '*.sig' -print -quit)"
-          [[ -z "$signature_file" ]]
+          ! find dist -maxdepth 1 -type f | grep -Eq '\.sig$'
 
       - name: Move the mutable launcher tag to this build
         shell: bash
