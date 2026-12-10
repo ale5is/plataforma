@@ -147,6 +147,32 @@ fn draw_reward_editor(host: &dyn Host, event: &mut ScreenRenderPostEvent<'_>) {
     }
 }
 
+fn reload_configs(host: &dyn Host) -> String {
+    let directory = match host.config_dir() {
+        Ok(directory) => directory,
+        Err(error) => return format!("No se pudo acceder a config/: {error}"),
+    };
+    let settings_path = directory.join("pavo_chat-client.toml");
+    let rewards_path = directory.join("pavo-chat").join("pavocoins-rewards.txt");
+
+    let settings_text = match std::fs::read_to_string(&settings_path) {
+        Ok(text) => text,
+        Err(error) => return format!("No se pudo leer pavo_chat-client.toml: {error}"),
+    };
+    let parsed = match settings::Settings::parse(&settings_text) {
+        Ok(settings) => settings,
+        Err(error) => return format!("Configuración inválida; se conservaron los valores anteriores: {error}"),
+    };
+    let rewards_text = match std::fs::read_to_string(&rewards_path) {
+        Ok(text) => text,
+        Err(error) => return format!("Canales cargados, pero no se pudo leer el catálogo PavoCoins: {error}"),
+    };
+
+    settings::replace(parsed);
+    economy::replace_rewards(economy::Reward::parse_catalogue(&rewards_text));
+    "Configuración y recompensas recargadas. Los canales se reconectarán automáticamente.".into()
+}
+
 fn wrap_preview(input: &str, limit: usize) -> Vec<String> {
     let mut lines = Vec::new();
     let mut line = String::new();
@@ -262,6 +288,10 @@ impl Hooks for PavoChat {
 
     fn command(&self, host: &mut dyn Host, event: &mut CommandEvent<'_>) -> Flow {
         if let Some(message) = handle_redemption_control(&event.command) {
+            host.client_action_bar(Text::literal(message), false);
+            Flow::Cancel
+        } else if event.command.split_whitespace().eq(["pavochat", "reload"]) {
+            let message = reload_configs(host);
             host.client_action_bar(Text::literal(message), false);
             Flow::Cancel
         } else if let Some(message) = commands::handle(&event.command) {
