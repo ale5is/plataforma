@@ -5,7 +5,7 @@ use crate::{chat::ChatMessage, commands, runtime, settings::{self, ProviderSetti
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{json, Value};
 use std::{
-    sync::{atomic::{AtomicBool, Ordering}, Once,
+    sync::{atomic::{AtomicBool, Ordering}, Once},
     time::{Duration, Instant},
 };
 use tokio_tungstenite::{
@@ -55,6 +55,7 @@ fn unchanged(platform: &str, initial: &ProviderSettings) -> bool {
 }
 
 fn emit(platform: &str, event_id: String, user_id: String, display_name: String, body: String, is_bot: bool, is_owner: bool) {
+    if STOPPING.load(Ordering::Acquire) { return; }
     let message = ChatMessage {
         platform: platform.to_owned(),
         event_id,
