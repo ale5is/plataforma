@@ -1,5 +1,5 @@
 use crate::{chat::{ChatMessage, MessageFeed}, commands, economy::{Economy, rewards}, settings};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Mutex, OnceLock, RwLock};
 use std::collections::{HashMap, VecDeque};
 use std::{path::{Path, PathBuf}, time::Instant};
 
@@ -35,11 +35,19 @@ pub struct PendingAction {
 }
 #[cfg(not(test))]
 static LEDGER_INITIALIZED: OnceLock<()> = OnceLock::new();
+static LEDGER_PATH: OnceLock<RwLock<Option<PathBuf>>> = OnceLock::new();
+
+/// Set the client-local ledger path from Horizon's config directory.
+pub fn set_ledger_path(path: PathBuf) {
+    if let Ok(mut current) = LEDGER_PATH.get_or_init(|| RwLock::new(None)).write() {
+        *current = Some(path);
+    }
+}
 
 #[cfg(not(test))]
 fn configured_ledger_path() -> PathBuf {
-    let file = settings::current().pavocoins.balance_file;
-    std::env::current_dir().unwrap_or_default().join(file)
+    LEDGER_PATH.get_or_init(|| RwLock::new(None)).read().ok().and_then(|path| path.clone())
+        .unwrap_or_else(|| std::env::current_dir().unwrap_or_default().join(settings::current().pavocoins.balance_file))
 }
 
 #[cfg(not(test))]
