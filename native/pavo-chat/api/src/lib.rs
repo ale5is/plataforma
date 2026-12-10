@@ -24,6 +24,7 @@ struct PavoChat;
 
 #[derive(Default)]
 struct RewardEditorState {
+    active: bool,
     rewards: Vec<economy::Reward>,
     page: usize,
     selected: usize,
@@ -106,6 +107,10 @@ fn channel_editor() -> &'static Mutex<ChannelEditorState> {
     CHANNEL_EDITOR.get_or_init(|| Mutex::new(ChannelEditorState::default()))
 }
 fn open_channel_editor(host: &mut dyn Host) {
+    if let Ok(mut rewards) = editor_state().lock() {
+        rewards.active = false;
+        rewards.close_requested = false;
+    }
     let config = settings::current();
     if let Ok(mut state) = channel_editor().lock() {
         state.active = true;
@@ -384,6 +389,7 @@ fn click_channel_editor(host: &dyn Host, event: &mut ScreenMouseButtonPressedPre
 fn open_reward_editor(host: &mut dyn Host) {
     if let Ok(mut config_state) = channel_editor().lock() { config_state.active = false; config_state.close_requested = false; }
     if let Ok(mut state) = editor_state().lock() {
+        state.active = true;
         state.close_requested = false;
         state.rewards = economy::rewards();
         state.page = 0;
@@ -393,6 +399,7 @@ fn open_reward_editor(host: &mut dyn Host) {
     }
     if !host.mod_screen_open("pavo_chat") {
         if let Ok(mut state) = editor_state().lock() {
+            state.active = false;
             state.status = "No se pudo abrir la ventana en esta pantalla.".into();
         }
     }
@@ -437,6 +444,7 @@ fn save_reward_editor(host: &dyn Host, state: &mut RewardEditorState) {
 fn draw_reward_editor(host: &dyn Host, event: &mut ScreenRenderPostEvent<'_>) {
     if host.mod_screen() != Some("pavo_chat") || channel_editor().lock().map(|s| s.active).unwrap_or(false) { return; }
     let Ok(state) = editor_state().lock() else { return; };
+    if !state.active { return; }
     let [ox, oy, sw, sh] = event.screen.rect;
     let w = 640.0_f32.min((sw - 16.0).max(320.0));
     let h = 480.0_f32.min((sh - 16.0).max(420.0));
@@ -540,7 +548,7 @@ fn wrap_preview(input: &str, limit: usize) -> Vec<String> {
 }
 
 fn click_reward_editor(host: &dyn Host, event: &mut ScreenMouseButtonPressedPreEvent<'_>) -> Flow {
-    if host.mod_screen() != Some("pavo_chat") || event.button != 0 || channel_editor().lock().map(|s| s.active).unwrap_or(false) { return Flow::Continue; }
+    if host.mod_screen() != Some("pavo_chat") || event.button != 0 || channel_editor().lock().map(|s| s.active).unwrap_or(false) || !editor_state().lock().map(|s| s.active).unwrap_or(false) { return Flow::Continue; }
     let [ox, oy, sw, sh] = event.screen.rect;
     let w = 640.0_f32.min((sw - 16.0).max(320.0));
     let h = 480.0_f32.min((sh - 16.0).max(420.0));
@@ -939,6 +947,7 @@ impl Hooks for PavoChat {
         let close_rewards = editor_state().lock().map(|mut state| {
             let close = state.close_requested;
             state.close_requested = false;
+            if close { state.active = false; }
             close
         }).unwrap_or(false);
         if close_channel || close_rewards { host.mod_screen_close("pavo_chat"); }
