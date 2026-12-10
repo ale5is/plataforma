@@ -85,6 +85,12 @@ struct ChannelEditorState {
     display_names: [String; 3],
     colors: [String; 3],
     message_format: String,
+    coins_enabled: bool,
+    coins_name: String,
+    coins_interval: String,
+    coins_points: String,
+    ignore_bots: bool,
+    ignore_owner: bool,
     enabled: [bool; 3],
     show: [bool; 3],
     chat_enabled: bool,
@@ -107,6 +113,12 @@ fn open_channel_editor(host: &mut dyn Host) {
         state.display_names = [config.twitch.display_name, config.kick.display_name, config.youtube.display_name];
         state.colors = [config.twitch.color, config.kick.color, config.youtube.color];
         state.message_format = config.chat.message_format;
+        state.coins_enabled = config.pavocoins.enabled;
+        state.coins_name = config.pavocoins.display_name;
+        state.coins_interval = config.pavocoins.award_interval_minutes.to_string();
+        state.coins_points = config.pavocoins.points_per_interval.to_string();
+        state.ignore_bots = config.pavocoins.ignore_bots;
+        state.ignore_owner = config.pavocoins.ignore_owner;
         state.enabled = [config.twitch.enabled, config.kick.enabled, config.youtube.enabled];
         state.show = [config.chat.show_twitch, config.chat.show_kick, config.chat.show_youtube];
         state.chat_enabled = config.chat.enabled;
@@ -142,6 +154,12 @@ fn save_channel_editor(host: &dyn Host, state: &mut ChannelEditorState) {
     config.kick.color = state.colors[1].trim().to_owned();
     config.youtube.color = state.colors[2].trim().to_owned();
     config.chat.message_format = state.message_format.trim().to_owned();
+    config.pavocoins.enabled = state.coins_enabled;
+    config.pavocoins.display_name = state.coins_name.trim().to_owned();
+    config.pavocoins.award_interval_minutes = state.coins_interval.parse().unwrap_or(config.pavocoins.award_interval_minutes);
+    config.pavocoins.points_per_interval = state.coins_points.parse().unwrap_or(config.pavocoins.points_per_interval);
+    config.pavocoins.ignore_bots = state.ignore_bots;
+    config.pavocoins.ignore_owner = state.ignore_owner;
     let quote = |value: &str| format!("{:?}", value);
     let bots = config.pavocoins.bot_usernames.iter().map(|name| quote(name)).collect::<Vec<_>>().join(", ");
     let content = format!(r#"[chat]
@@ -228,7 +246,7 @@ fn draw_channel_editor(host: &dyn Host, event: &mut ScreenRenderPostEvent<'_>) {
     let y = oy + (sh - h) * 0.5;
     host.fill(event.batch, [x, y, w, h], 0xE5101724);
     host.fill(event.batch, [x, y, w, 38.0], 0xFF20344D);
-    host.text(event.batch, if state.page == 0 { "Pavo Chat — Canales y filtros" } else { "Pavo Chat — Nombres, colores y formato" }, [x + 16.0, y + 13.0], 0xFFFFFF, true);
+    host.text(event.batch, if state.page == 0 { "Pavo Chat — Canales y filtros" } else if state.page == 1 { "Pavo Chat — Nombres, colores y formato" } else { "PavoCoins — Economía" }, [x + 16.0, y + 13.0], 0xFFFFFF, true);
     if state.page == 0 {
         host.text(event.batch, "Selecciona un canal y escribe su nombre o URL.", [x + 16.0, y + 52.0], 0xD6E2F0, false);
         let labels = ["Twitch", "Kick", "YouTube"];
@@ -246,8 +264,8 @@ fn draw_channel_editor(host: &dyn Host, event: &mut ScreenRenderPostEvent<'_>) {
         host.text(event.batch, if state.chat_enabled { "[X] Chat habilitado" } else { "[ ] Chat habilitado" }, [x + 18.0, yb], 0xFFFFFF, false);
         host.text(event.batch, if state.show_badge { "[X] Mostrar plataforma" } else { "[ ] Mostrar plataforma" }, [x + 210.0, yb], 0xFFFFFF, false);
         host.text(event.batch, &format!("Mensajes: {}   [-]   [+]", state.max_messages), [x + 18.0, yb + 22.0], 0xD6E2F0, false);
-    } else {
-        host.text(event.batch, "Selecciona un campo, escribe y usa Tab para avanzar.", [x + 16.0, y + 52.0], 0xD6E2F0, false);
+    } else if state.page == 1 {
+        host.text(event.batch, "Edita los nombres visibles, el color hexadecimal y el formato.", [x + 16.0, y + 52.0], 0xD6E2F0, false);
         let fields = [
             ("Nombre Twitch", state.display_names[0].as_str()),
             ("Color Twitch", state.colors[0].as_str()),
@@ -263,10 +281,26 @@ fn draw_channel_editor(host: &dyn Host, event: &mut ScreenRenderPostEvent<'_>) {
             host.fill(event.batch, [x + 148.0, row, w - 166.0, 24.0], if state.focused == i { 0xD13A5878 } else { 0x90232F40 });
             host.text(event.batch, value, [x + 156.0, row + 8.0], 0xFFFFFF, false);
         }
+    } else {
+        host.text(event.batch, "Configura el nombre de la moneda y la entrega periódica.", [x + 16.0, y + 52.0], 0xD6E2F0, false);
+        let fields = [
+            ("Nombre", state.coins_name.as_str()),
+            ("Intervalo (min)", state.coins_interval.as_str()),
+            ("Puntos por intervalo", state.coins_points.as_str()),
+        ];
+        for (i, (label, value)) in fields.iter().enumerate() {
+            let row = y + 82.0 + i as f32 * 42.0;
+            host.text(event.batch, label, [x + 18.0, row + 10.0], 0xD6E2F0, true);
+            host.fill(event.batch, [x + 190.0, row, w - 208.0, 30.0], if state.focused == i { 0xD13A5878 } else { 0x90232F40 });
+            host.text(event.batch, value, [x + 198.0, row + 10.0], 0xFFFFFF, false);
+        }
+        host.text(event.batch, if state.coins_enabled { "[X] PavoCoins habilitado" } else { "[ ] PavoCoins habilitado" }, [x + 18.0, y + 220.0], 0xFFFFFF, false);
+        host.text(event.batch, if state.ignore_bots { "[X] Ignorar bots" } else { "[ ] Ignorar bots" }, [x + 18.0, y + 248.0], 0xFFFFFF, false);
+        host.text(event.batch, if state.ignore_owner { "[X] Ignorar streamer" } else { "[ ] Ignorar streamer" }, [x + 230.0, y + 248.0], 0xFFFFFF, false);
     }
     let by = y + h - 34.0;
     host.fill(event.batch, [x + 14.0, by, 90.0, 24.0], 0xFF344B65);
-    host.text(event.batch, if state.page == 0 { "Visual" } else { "Canales" }, [x + 32.0, by + 8.0], 0xFFFFFF, true);
+    host.text(event.batch, match state.page { 0 => "Visual", 1 => "PavoCoins", _ => "Canales" }, [x + 24.0, by + 8.0], 0xFFFFFF, true);
     host.fill(event.batch, [x + w - 188.0, by, 82.0, 24.0], 0xFF365B7A);
     host.text(event.batch, "Guardar", [x + w - 170.0, by + 8.0], 0xFFFFFF, true);
     host.fill(event.batch, [x + w - 96.0, by, 82.0, 24.0], 0xFF4A3B42);
@@ -311,7 +345,7 @@ fn click_channel_editor(host: &dyn Host, event: &mut ScreenMouseButtonPressedPre
     }
     if my >= y + h - 38.0 {
         if mx < x + 110.0 {
-            state.page = 1 - state.page;
+            state.page = (state.page + 1) % 3;
             state.focused = 0;
         } else if mx >= x + w - 194.0 && mx < x + w - 100.0 {
             save_channel_editor(host, &mut state);
