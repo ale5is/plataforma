@@ -123,7 +123,8 @@ impl Settings {
         self.chat.max_visible_messages = self.chat.max_visible_messages.clamp(1, 20);
         self.pavocoins.award_interval_minutes = self.pavocoins.award_interval_minutes.clamp(1, 1440);
         self.pavocoins.points_per_interval = self.pavocoins.points_per_interval.clamp(1, 1_000_000);
-        self.pavocoins.display_name = self.pavocoins.display_name.chars().take(24).collect();
+        self.pavocoins.display_name = self.pavocoins.display_name.trim().chars().take(24).collect();
+        if self.pavocoins.display_name.is_empty() { self.pavocoins.display_name = "PavoCoins".into(); }
         self.chat.message_format = self.chat.message_format.chars().take(100).collect();
         if !self.chat.message_format.contains("{message}") { self.chat.message_format = "{platform} {name}: {message}".into(); }
         let balance_file = std::path::Path::new(&self.pavocoins.balance_file);
