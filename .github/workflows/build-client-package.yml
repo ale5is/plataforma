@@ -8,6 +8,7 @@ on:
     paths:
       - ".github/workflows/build-client-package.yml"
       - ".github/workflows/publish-client-versioned-releases.yml"
+      - ".github/workflows/publish-client-versioned-releases.yml"
       - ".github/scripts/package-pavohorizon-windows.ps1"
       - "tools/ci/download-reference-client.sh"
       - "Cargo.toml"
