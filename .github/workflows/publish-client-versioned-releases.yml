@@ -38,6 +38,36 @@ jobs:
         run: |
           set -euo pipefail
 
+          verify_existing_release() {
+            local tag="$1"
+            local expected_version="$2"
+            local expected_commit="$3"
+            local dir="$4"
+            local archive="$dir/PavoHorizon-client-windows-x64.zip"
+            local metadata="$dir/build.json"
+            mkdir -p "$dir" || return 1
+            gh release download "$tag" --repo "$GITHUB_REPOSITORY" \
+              --pattern PavoHorizon-client-windows-x64.zip \
+              --pattern SHA256SUMS --dir "$dir" >/dev/null 2>&1 || return 1
+            test -s "$archive" || return 1
+            test -s "$dir/SHA256SUMS" || return 1
+            unzip -tq "$archive" || return 1
+            (cd "$dir" && sha256sum --check --strict SHA256SUMS) || return 1
+            unzip -p "$archive" PavoHorizon-BUILD.json > "$metadata" || return 1
+            python3 - "$metadata" > "$dir/build-fields.txt" <<'PY'
+          import json, sys
+          with open(sys.argv[1], encoding="utf-8-sig") as f:
+              data = json.load(f)
+          print(data.get("version", ""), data.get("commit", ""), data.get("product", ""),
+                data.get("platform", ""), data.get("architecture", ""), data.get("minecraft_version", ""))
+          PY
+            local version commit product platform architecture minecraft_version
+            read -r version commit product platform architecture minecraft_version < "$dir/build-fields.txt"
+            [[ "$version" == "$expected_version" && "$commit" == "$expected_commit" &&
+               "$product" == "PavoHorizon" && "$platform" == "windows" &&
+               "$architecture" == "x86_64" && "$minecraft_version" == "26.3" ]] || return 1
+          }
+
           publish_artifact() {
             local dir="$1"
             local expected_tag="$2"
@@ -85,33 +115,33 @@ jobs:
             local existing
             existing="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" 2>/dev/null || true)"
             if [[ -n "$existing" ]]; then
-              local existing_sha existing_sums_sha existing_draft release_id
-              existing_sha="$(jq -r '.assets[]? | select(.name == "PavoHorizon-client-windows-x64.zip") | .digest // empty' <<< "$existing")"
-              existing_sums_sha="$(jq -r '.assets[]? | select(.name == "SHA256SUMS") | .digest // empty' <<< "$existing")"
+              local existing_draft release_id existing_dir
               existing_draft="$(jq -r '.draft // false' <<< "$existing")"
               release_id="$(jq -r '.id' <<< "$existing")"
-              if [[ "$existing_draft" == "true" ]]; then
-                if [[ "$existing_sha" == "sha256:$archive_sha" && "$existing_sums_sha" == "sha256:$sums_sha" ]]; then
+              existing_dir="$RUNNER_TEMP/existing-$version"
+              rm -rf "$existing_dir"
+              if verify_existing_release "$tag" "$version" "$commit" "$existing_dir"; then
+                if [[ "$existing_draft" == "true" ]]; then
                   gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/$release_id" \
                     -F draft=false -F make_latest=false >/dev/null || {
                       echo "::error::Could not publish the verified draft release $tag."
                       return 1
                     }
-                  echo "Published existing draft release $tag ($archive_sha)."
-                  return 0
+                  echo "Published verified existing draft release $tag."
+                else
+                  echo "Verified existing immutable release $tag; preserving its published package."
                 fi
+                return 0
+              fi
+              if [[ "$existing_draft" == "true" ]]; then
                 gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/$release_id" || {
-                  echo "::error::Could not remove stale unpublished draft $tag."
+                  echo "::error::Could not remove invalid unpublished draft $tag."
                   return 1
                 }
-                echo "Removed stale unpublished draft $tag; the verified artifact will replace it."
+                echo "Removed invalid unpublished draft $tag; the newly verified artifact will replace it."
               else
-                if [[ "$existing_sha" != "sha256:$archive_sha" || "$existing_sums_sha" != "sha256:$sums_sha" ]]; then
-                  echo "::error::Published immutable release $tag has different asset digests; refusing to overwrite it."
-                  return 1
-                fi
-                echo "Verified published immutable release $tag ($archive_sha)."
-                return 0
+                echo "::error::Published immutable release $tag failed ZIP, SHA-256, or build-metadata verification; refusing to overwrite it."
+                return 1
               fi
             fi
 
