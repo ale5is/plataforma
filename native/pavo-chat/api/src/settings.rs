@@ -9,18 +9,25 @@ show_kick = true
 show_youtube = true
 show_platform_badge = true
 max_visible_messages = 8
+message_format = "{platform} {name}: {message}"
 
 [twitch]
 enabled = true
 channel = "ale5is14"
+display_name = "Twitch"
+color = "#9147FF"
 
 [kick]
 enabled = true
 channel = "ale5is"
+display_name = "Kick"
+color = "#53FC18"
 
 [youtube]
 enabled = true
 channel = "@ale5is"
+display_name = "YouTube"
+color = "#FF3333"
 
 [pavocoins]
 enabled = true
@@ -52,6 +59,7 @@ pub struct ChatSettings {
     pub show_youtube: bool,
     pub show_platform_badge: bool,
     pub max_visible_messages: usize,
+    pub message_format: String,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -59,6 +67,8 @@ pub struct ChatSettings {
 pub struct ProviderSettings {
     pub enabled: bool,
     pub channel: String,
+    pub display_name: String,
+    pub color: String,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -78,18 +88,18 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             chat: ChatSettings::default(),
-            twitch: ProviderSettings { enabled: true, channel: "ale5is14".into() },
-            kick: ProviderSettings { enabled: true, channel: "ale5is".into() },
-            youtube: ProviderSettings { enabled: true, channel: "@ale5is".into() },
+            twitch: ProviderSettings { enabled: true, channel: "ale5is14".into(), display_name: "Twitch".into(), color: "#9147FF".into() },
+            kick: ProviderSettings { enabled: true, channel: "ale5is".into(), display_name: "Kick".into(), color: "#53FC18".into() },
+            youtube: ProviderSettings { enabled: true, channel: "@ale5is".into(), display_name: "YouTube".into(), color: "#FF3333".into() },
             pavocoins: CoinsSettings::default(),
         }
     }
 }
 impl Default for ChatSettings {
-    fn default() -> Self { Self { enabled: true, show_twitch: true, show_kick: true, show_youtube: true, show_platform_badge: true, max_visible_messages: 8 } }
+    fn default() -> Self { Self { enabled: true, show_twitch: true, show_kick: true, show_youtube: true, show_platform_badge: true, max_visible_messages: 8, message_format: "{platform} {name}: {message}".into() } }
 }
 impl Default for ProviderSettings {
-    fn default() -> Self { Self { enabled: false, channel: String::new() } }
+    fn default() -> Self { Self { enabled: false, channel: String::new(), display_name: String::new(), color: "#FFFFFF".into() } }
 }
 impl Default for CoinsSettings {
     fn default() -> Self { Self { enabled: true, display_name: "PavoCoins".into(), award_interval_minutes: 5, points_per_interval: 10, ignore_bots: true, ignore_owner: false, balance_file: "pavocoins-balances.json".into(), bot_usernames: vec!["nightbot".into(), "streamelements".into(), "moobot".into(), "fossabot".into(), "streamlabs".into(), "wizebot".into(), "botrix".into(), "sery_bot".into()] } }
@@ -114,6 +124,8 @@ impl Settings {
         self.pavocoins.award_interval_minutes = self.pavocoins.award_interval_minutes.clamp(1, 1440);
         self.pavocoins.points_per_interval = self.pavocoins.points_per_interval.clamp(1, 1_000_000);
         self.pavocoins.display_name = self.pavocoins.display_name.chars().take(24).collect();
+        self.chat.message_format = self.chat.message_format.chars().take(100).collect();
+        if !self.chat.message_format.contains("{message}") { self.chat.message_format = "{platform} {name}: {message}".into(); }
         let balance_file = std::path::Path::new(&self.pavocoins.balance_file);
         if balance_file.is_absolute() || balance_file.components().count() != 1
             || balance_file.file_name().is_none()
@@ -130,8 +142,12 @@ impl Settings {
             })
             .take(64)
             .collect();
-        for provider in [&mut self.twitch, &mut self.kick, &mut self.youtube] {
+        for (provider, fallback_name, fallback_color) in [(&mut self.twitch, "Twitch", "#9147FF"), (&mut self.kick, "Kick", "#53FC18"), (&mut self.youtube, "YouTube", "#FF3333")] {
             provider.channel = provider.channel.trim().trim_start_matches('#').chars().take(100).collect();
+            provider.display_name = provider.display_name.trim().chars().take(20).collect();
+            if provider.display_name.is_empty() { provider.display_name = fallback_name.into(); }
+            let color = provider.color.trim().trim_start_matches('#');
+            provider.color = if color.len() == 6 && color.chars().all(|c| c.is_ascii_hexdigit()) { format!("#{color}").to_ascii_uppercase() } else { fallback_color.into() };
         }
         self
     }
@@ -160,6 +176,8 @@ mod tests {
         assert!(defaults.chat.enabled);
         assert_eq!(defaults.twitch.channel, "ale5is14");
         assert_eq!(defaults.kick.channel, "ale5is");
+        assert_eq!(defaults.twitch.display_name, "Twitch");
+        assert_eq!(defaults.twitch.color, "#9147FF");
         assert_eq!(defaults.pavocoins.display_name, "PavoCoins");
         let parsed = Settings::parse(DEFAULT_CONFIG).unwrap();
         assert_eq!(parsed.twitch.channel, defaults.twitch.channel);
