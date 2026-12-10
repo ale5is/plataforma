@@ -49,7 +49,7 @@ fn load_reward_draft(state: &mut RewardEditorState) {
         state.draft_name = reward.name.clone();
         state.draft_cost = reward.cost.to_string();
         state.draft_commands = reward.commands.join(" ;; ");
-        state.selected_command = 0;
+        state.selected_command = state.selected_command.min(reward.commands.len().saturating_sub(1));
         state.focused = 0;
     } else {
         state.draft_id.clear();
@@ -433,6 +433,7 @@ fn click_reward_editor(host: &dyn Host, event: &mut ScreenMouseButtonPressedPreE
     }
     if (y + 370.0..y + 398.0).contains(&my) {
         if mx < x + 78.0 {
+            if let Err(error) = apply_reward_draft(&mut state) { state.status = error; return Flow::Cancel; }
             let id = format!("reward_{}", state.rewards.len() + 1);
             let mut unique = id.clone();
             let mut suffix = 2;
@@ -490,12 +491,14 @@ fn click_reward_editor(host: &dyn Host, event: &mut ScreenMouseButtonPressedPreE
             return Flow::Cancel;
         }
         if mx >= x + w - 194.0 && mx < x + w - 108.0 {
+            if let Err(error) = apply_reward_draft(&mut state) { state.status = error; return Flow::Cancel; }
             state.page = state.page.saturating_sub(1);
             state.selected = (state.page * EDITOR_PAGE_SIZE).min(state.rewards.len().saturating_sub(1));
             load_reward_draft(&mut state);
             return Flow::Cancel;
         }
         if mx >= x + w - 108.0 {
+            if let Err(error) = apply_reward_draft(&mut state) { state.status = error; return Flow::Cancel; }
             state.page = (state.page + 1).min(pages.saturating_sub(1));
             state.selected = (state.page * EDITOR_PAGE_SIZE).min(state.rewards.len().saturating_sub(1));
             load_reward_draft(&mut state);
