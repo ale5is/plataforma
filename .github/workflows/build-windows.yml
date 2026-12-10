@@ -4,6 +4,8 @@ on:
   pull_request:
     branches: [main]
     types: [opened, synchronize, reopened, ready_for_review]
+  push:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -49,7 +51,7 @@ jobs:
           fi
 
           files="$(git diff --name-only "$base" "$HEAD_SHA")"
-          if grep -Eq '^(\.github/workflows/(build-windows|check-resource-pack-textures|publish-client|publish-launcher)\.yml$|launcher/|packaging/windows/|packaging/icons/horizon\.ico$|Cargo\.toml$|crates/(horizon-(core|bench|system-info|theme|cosmetics|mcp|prepare|friends|port-pack|mods|protocol|world|mod-api-gen|items|assets|threads|anticheat|chat-filter|server-files|optifine|shader-api))/)' <<< "$files"; then
+          if printf '%s\n' "$files" | grep -Eq '^(\.github/workflows/(build-windows|check-resource-pack-textures|publish-client)\.yml$|launcher/|packaging/windows/|packaging/icons/horizon\.ico$|tools/ci/sign_release\.sh$|Cargo\.toml$|crates/(horizon-(core|bench|system-info|theme|cosmetics|mcp|prepare|friends|port-pack|mods|release-sign|protocol|world|mod-api-gen|items|assets|threads|anticheat|chat-filter|server-files|optifine|shader-api))/)' ; then
             echo "launcher=true" >> "$GITHUB_OUTPUT"
           else
             echo "launcher=false" >> "$GITHUB_OUTPUT"
@@ -109,6 +111,72 @@ jobs:
           Copy-Item target\release\horizon-launcher.exe ..\dist\PavoHorizon.exe
           if (-not (Test-Path ..\dist\PavoHorizon.exe)) { throw "PavoHorizon.exe was not produced" }
 
+      - name: Package PavoHorizon launcher update archive
+        run: |
+          $stage = Join-Path $PWD "..\dist\launcher-update"
+          New-Item -ItemType Directory -Force $stage | Out-Null
+          Copy-Item target\release\horizon-launcher.exe (Join-Path $stage "horizon-launcher.exe")
+          Compress-Archive -LiteralPath (Join-Path $stage "horizon-launcher.exe") -DestinationPath ..\dist\PavoHorizon-windows-x64.zip -CompressionLevel Optimal -Force
+          if ((Get-Item ..\dist\PavoHorizon-windows-x64.zip).Length -le 0) { throw "Launcher update ZIP is empty" }
+
+      - name: Sign PavoHorizon launcher update archive on protected main-branch pushes only
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        id: sign-update
+        shell: bash
+        env:
+          RELEASE_SIGNING_KEY: ${{ secrets.PAVOHORIZON_LAUNCHER_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          version="$(grep -m1 '^version' Cargo.toml | cut -d '"' -f2)"
+          test -n "$version"
+          public_key_file="../crates/horizon-release-sign/pavohorizon-launcher-keys.txt"
+          trusted_public_key="$(grep -E '^[A-Za-z0-9+/=]{40,}$' "$public_key_file" | head -n1 | tr -d '\r\n' || true)"
+          key_der="$(mktemp)"
+          pub_der="$(mktemp)"
+          pub_pem="$(mktemp)"
+          message="$(mktemp)"
+          signature="$(mktemp)"
+          trap 'rm -f "$key_der" "$pub_der" "$pub_pem" "$message" "$signature"' EXIT
+          signing_ready=0
+
+          if [[ -z "$trusted_public_key" ]]; then
+            echo "::error::No valid pinned launcher public key was found in $public_key_file."
+          elif [[ -z "$RELEASE_SIGNING_KEY" ]]; then
+            echo "::error::PAVOHORIZON_LAUNCHER_SIGNING_KEY is unavailable to this workflow run."
+          elif ! printf '%s' "$RELEASE_SIGNING_KEY" | base64 --decode > "$key_der" 2>/dev/null; then
+            echo "::error::PAVOHORIZON_LAUNCHER_SIGNING_KEY is not valid base64."
+          elif ! openssl pkey -inform DER -in "$key_der" -pubout -outform DER > "$pub_der" 2>/dev/null; then
+            echo "::error::Launcher signing secret is not a valid DER-encoded PKCS#8 Ed25519 private key."
+          else
+            derived_public_key="$(tail -c 32 "$pub_der" | base64 | tr -d '\r\n')"
+            if [[ "$derived_public_key" != "$trusted_public_key" ]]; then
+              echo "::error::Launcher private key does not match the pinned launcher public key."
+            else
+              echo "::notice::Launcher private key matches the pinned public key; creating and verifying the release signature."
+              if bash ../tools/ci/sign_release.sh "launcher@$version" ../dist/PavoHorizon-windows-x64.zip &&
+                 test -s ../dist/SHA256SUMS.sig; then
+                printf '\x30\x2a\x30\x05\x06\x03\x2b\x65\x70\x03\x21\x00' > "$pub_der"
+                printf '%s' "$trusted_public_key" | base64 --decode >> "$pub_der"
+                openssl pkey -inform DER -pubin -in "$pub_der" -out "$pub_pem"
+                printf 'horizon release launcher@%s\n' "$version" > "$message"
+                cat ../dist/SHA256SUMS >> "$message"
+                sed -n '1p' ../dist/SHA256SUMS.sig | base64 --decode > "$signature"
+                if openssl pkeyutl -verify -rawin -pubin -inkey "$pub_pem" -in "$message" -sigfile "$signature"; then
+                  signing_ready=1
+                  echo "::notice::Launcher release signature verified successfully."
+                else
+                  rm -f ../dist/SHA256SUMS ../dist/SHA256SUMS.sig
+                  echo "::error::Launcher release signature failed verification; the update archive will not be uploaded."
+                fi
+              else
+                rm -f ../dist/SHA256SUMS ../dist/SHA256SUMS.sig
+                echo "::error::Launcher release signing command failed; the update archive will not be uploaded."
+              fi
+            fi
+          fi
+
+          echo "update_signed=$([[ "$signing_ready" == "1" ]] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
       - name: Upload Windows installer
         uses: actions/upload-artifact@v4
         with:
@@ -121,5 +189,24 @@ jobs:
         with:
           name: PavoHorizon-standalone-windows-x64
           path: dist/PavoHorizon.exe
+          if-no-files-found: error
+
+      - name: Upload signed launcher update archive
+        if: steps.sign-update.outputs.update_signed == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: PavoHorizon-windows-x64
+          path: |
+            dist/PavoHorizon-windows-x64.zip
+            dist/SHA256SUMS
+            dist/SHA256SUMS.sig
+          if-no-files-found: error
+
+      - name: Upload signed launcher manifest when configured
+        if: steps.sign-update.outputs.update_signed == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: PavoHorizon-launcher-signature
+          path: dist/SHA256SUMS.sig
           if-no-files-found: error
 
