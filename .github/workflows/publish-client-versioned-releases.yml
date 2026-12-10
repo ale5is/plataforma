@@ -31,13 +31,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Publish available immutable client releases
+      - name: Recover every retained immutable client package
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          EVENT_NAME: ${{ github.event_name }}
-          CURRENT_RUN_ID: ${{ github.event.workflow_run.id }}
-          CURRENT_EVENT: ${{ github.event.workflow_run.event }}
         run: |
           set -euo pipefail
 
@@ -59,7 +56,7 @@ jobs:
           PY
             local version commit product platform architecture minecraft_version
             read -r version commit product platform architecture minecraft_version < "$dir/build-fields.txt"
-            [[ "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9]*)$ ]] || {
+            [[ "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || {
               echo "::error::Invalid stable client version in package metadata: $version"
               return 1
             }
@@ -71,7 +68,8 @@ jobs:
             (cd "$dir" && sha256sum --check --strict SHA256SUMS)
             local tag="client@$version"
             local tag_sha
-            tag_sha="$(git ls-remote --tags origin "refs/tags/$tag" | awk 'NR == 1 { print $1 }')"
+            tag_sha="$(git ls-remote --tags origin "refs/tags/$tag" "refs/tags/$tag^{}" |
+              awk '/\^\{\}$/ { peeled=$1 } END { if (peeled != "") print peeled; else if (NR > 0) print $1 }')"
             [[ -n "$tag_sha" && "$tag_sha" == "$commit" ]] || {
               echo "::error::Immutable tag $tag does not point to the package commit $commit."
               return 1
@@ -87,7 +85,7 @@ jobs:
                 echo "::error::Existing immutable release $tag has a different package digest; refusing to overwrite it."
                 return 1
               fi
-              echo "Immutable release $tag already exists and its package digest matches."
+              echo "Verified immutable release $tag ($archive_sha)."
               return 0
             fi
 
@@ -98,75 +96,53 @@ jobs:
               --verify-tag
             local release_id
             release_id="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" --jq '.id')"
-            gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/$release_id" -F make_latest=false >/dev/null
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/$release_id" -f make_latest=false >/dev/null
             echo "Published immutable release $tag ($archive_sha)."
           }
 
-          # Recover 1.0.8 from the verified artifact of its original successful build.
-          # The mutable 'client' release is overwritten on every new stable publication.
-          if ! gh api "repos/$GITHUB_REPOSITORY/releases/tags/client@1.0.8" >/dev/null 2>&1; then
-            mkdir -p dist/client-1.0.8
-            gh run download 48392277314 --repo "$GITHUB_REPOSITORY" \
-              --name PavoHorizon-client-windows-x64-package --dir dist/client-1.0.8
-            publish_artifact dist/client-1.0.8
-          fi
-
-          # A workflow_run event names the exact successful build. On the initial push,
-          # search successful builds by their packaged commit: a merged-PR run's head_sha is
-          # the PR branch commit, while its package metadata correctly records the merge SHA.
-          if [[ "$EVENT_NAME" == "push" ]]; then
-            client_sha="$(git ls-remote --tags origin refs/tags/client | awk 'NR == 1 { print $1 }')"
-            if [[ -z "$client_sha" ]]; then
-              echo "::error::The stable client channel tag is missing."
-              exit 1
-            fi
-            candidate_runs="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs?per_page=50" |
-              jq -r '.workflow_runs
-                | map(select(.name == "Build and publish PavoHorizon Windows x64 client"
-                  and .conclusion == "success"))
-                | sort_by(.created_at) | reverse | .[].id')"
-            found_current=false
-            declare -A seen_versions=()
-            while IFS= read -r candidate; do
-              [[ -n "$candidate" ]] || continue
-              dir="dist/candidate-$candidate"
-              mkdir -p "$dir"
-              if ! gh run download "$candidate" --repo "$GITHUB_REPOSITORY" \
-                --name PavoHorizon-client-windows-x64-package --dir "$dir"; then
-                continue
-              fi
-              archive="$dir/PavoHorizon-client-windows-x64.zip"
-              [[ -s "$archive" ]] || continue
-              metadata="$(unzip -p "$archive" PavoHorizon-BUILD.json)"
-              package_commit="$(jq -r '.commit // empty' <<< "$metadata")"
-              package_version="$(jq -r '.version // empty' <<< "$metadata")"
-              if [[ "$package_commit" == "$client_sha" && -n "$package_version" ]]; then
-                if [[ -n "${seen_versions[$package_version]:-}" ]]; then
+          # GitHub tags alone are not returned by the Releases API, which is what
+          # the launcher consumes. Rebuild the release catalog from every retained
+          # client@X.Y.Z tag whose original successful build artifact still exists.
+          tag_refs="$(git ls-remote --tags origin 'refs/tags/client@*' 'refs/tags/client@*^{}')"
+          python3 -c '
+          import re, sys
+          tags = {}
+          for line in sys.stdin:
+              fields = line.split()
+              if len(fields) != 2:
                   continue
-                fi
-                seen_versions[$package_version]=1
+              sha, ref = fields
+              peeled = ref.endswith("^{}")
+              tag = ref.removesuffix("^{}").removeprefix("refs/tags/")
+              if re.fullmatch(r"client@(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)", tag):
+                  if peeled or tag not in tags:
+                      tags[tag] = sha
+          for tag, sha in sorted(tags.items()):
+              print(tag, sha, sep="\t")
+          ' <<< "$tag_refs" > "$RUNNER_TEMP/client-tags.tsv"
+
+          while IFS=$'\t' read -r tag tag_sha; do
+            [[ -n "$tag" && -n "$tag_sha" ]] || continue
+            runs="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs?head_sha=$tag_sha&per_page=100")"
+            candidates="$(jq -r --arg sha "$tag_sha" '.workflow_runs
+              | map(select(.head_sha == $sha and .head_branch == "main"
+                and .conclusion == "success"
+                and .name == "Build and publish PavoHorizon Windows x64 client"))
+              | sort_by(.created_at) | reverse | .[].id' <<< "$runs")"
+            found=false
+            while IFS= read -r run_id; do
+              [[ -n "$run_id" ]] || continue
+              dir="$RUNNER_TEMP/client-package-$run_id"
+              rm -rf "$dir"
+              mkdir -p "$dir"
+              if gh run download "$run_id" --repo "$GITHUB_REPOSITORY" \
+                --name PavoHorizon-client-windows-x64-package --dir "$dir" >/dev/null 2>&1; then
                 publish_artifact "$dir"
-                found_current=true
+                found=true
+                break
               fi
-            done <<< "$candidate_runs"
-            if [[ "$found_current" != "true" ]]; then
-              echo "No completed package artifact matches the current stable client tag yet; the workflow_run listener will publish it when ready."
+            done <<< "$candidates"
+            if [[ "$found" != true ]]; then
+              echo "::warning::No retained verified package artifact was found for $tag ($tag_sha); no release was fabricated."
             fi
-          elif [[ -n "$CURRENT_RUN_ID" ]]; then
-            mkdir -p dist/current
-            if gh run download "$CURRENT_RUN_ID" --repo "$GITHUB_REPOSITORY" \
-              --name PavoHorizon-client-windows-x64-package --dir dist/current; then
-              publish_artifact dist/current
-            else
-              build_result="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CURRENT_RUN_ID/jobs?per_page=100" \
-                --jq 'first(.jobs[] | select(.name == "build") | .conclusion) // empty')"
-              if [[ "$CURRENT_EVENT" == "schedule" || "$build_result" == "skipped" ]]; then
-                echo "The client build job was skipped; no package needs publishing."
-              else
-                echo "::error::The successful client build $CURRENT_RUN_ID has no package artifact (build result: $build_result)."
-                exit 1
-              fi
-            fi
-          else
-            echo "No client build run is associated with this event."
-          fi
+          done < "$RUNNER_TEMP/client-tags.tsv"
