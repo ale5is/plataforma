@@ -109,9 +109,8 @@ jobs:
               echo "::error::Immutable tag $tag does not point to the package commit $commit."
               return 1
             }
-            local archive_sha sums_sha
+            local archive_sha
             archive_sha="$(sha256sum "$archive" | awk '{ print $1 }')"
-            sums_sha="$(sha256sum "$sums" | awk '{ print $1 }')"
             local existing
             existing="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" 2>/dev/null || true)"
             if [[ -n "$existing" ]]; then
