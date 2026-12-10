@@ -40,6 +40,7 @@ jobs:
 
           publish_artifact() {
             local dir="$1"
+            local expected_tag="$2"
             local archive="$dir/PavoHorizon-client-windows-x64.zip"
             local sums="$dir/SHA256SUMS"
             local metadata="$dir/build.json"
@@ -67,6 +68,10 @@ jobs:
             }
             (cd "$dir" && sha256sum --check --strict SHA256SUMS)
             local tag="client@$version"
+            if [[ "$tag" != "$expected_tag" ]]; then
+              echo "::warning::Artifact metadata is $tag, not $expected_tag; refusing to publish it under the wrong version."
+              return 2
+            fi
             local tag_sha
             tag_sha="$(git ls-remote --tags origin "refs/tags/$tag" "refs/tags/$tag^{}" |
               awk '/\^\{\}$/ { peeled=$1 } END { if (peeled != "") print peeled; else if (NR > 0) print $1 }')"
@@ -137,9 +142,15 @@ jobs:
               mkdir -p "$dir"
               if gh run download "$run_id" --repo "$GITHUB_REPOSITORY" \
                 --name PavoHorizon-client-windows-x64-package --dir "$dir" >/dev/null 2>&1; then
-                publish_artifact "$dir"
-                found=true
-                break
+                if publish_artifact "$dir" "$tag"; then
+                  found=true
+                  break
+                else
+                  result=$?
+                  if [[ "$result" -ne 2 ]]; then
+                    exit "$result"
+                  fi
+                fi
               fi
             done <<< "$candidates"
             if [[ "$found" != true ]]; then
