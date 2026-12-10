@@ -33,6 +33,7 @@ struct RewardEditorState {
     draft_name: String,
     draft_cost: String,
     draft_commands: String,
+    close_requested: bool,
     status: String,
 }
 
@@ -85,6 +86,7 @@ struct ChannelEditorState {
     display_names: [String; 3],
     colors: [String; 3],
     message_format: String,
+    bot_usernames: String,
     coins_enabled: bool,
     coins_name: String,
     coins_interval: String,
@@ -113,6 +115,7 @@ fn open_channel_editor(host: &mut dyn Host) {
         state.display_names = [config.twitch.display_name, config.kick.display_name, config.youtube.display_name];
         state.colors = [config.twitch.color, config.kick.color, config.youtube.color];
         state.message_format = config.chat.message_format;
+        state.bot_usernames = config.pavocoins.bot_usernames.join(", ");
         state.coins_enabled = config.pavocoins.enabled;
         state.coins_name = config.pavocoins.display_name;
         state.coins_interval = config.pavocoins.award_interval_minutes.to_string();
@@ -160,6 +163,7 @@ fn save_channel_editor(host: &dyn Host, state: &mut ChannelEditorState) {
     config.pavocoins.points_per_interval = state.coins_points.parse().unwrap_or(config.pavocoins.points_per_interval);
     config.pavocoins.ignore_bots = state.ignore_bots;
     config.pavocoins.ignore_owner = state.ignore_owner;
+    config.pavocoins.bot_usernames = state.bot_usernames.split(',').map(str::trim).filter(|name| !name.is_empty()).map(str::to_owned).collect();
     let quote = |value: &str| format!("{:?}", value);
     let bots = config.pavocoins.bot_usernames.iter().map(|name| quote(name)).collect::<Vec<_>>().join(", ");
     let content = format!(r#"[chat]
@@ -288,21 +292,23 @@ fn draw_channel_editor(host: &dyn Host, event: &mut ScreenRenderPostEvent<'_>) {
         let fields = [
             ("Nombre", state.coins_name.as_str()),
             ("Intervalo (min)", state.coins_interval.as_str()),
-            ("Puntos por intervalo", state.coins_points.as_str()),
+            ("Puntos / intervalo", state.coins_points.as_str()),
+            ("Bots (coma)", state.bot_usernames.as_str()),
         ];
         for (i, (label, value)) in fields.iter().enumerate() {
-            let row = y + 82.0 + i as f32 * 42.0;
+            let row = y + 72.0 + i as f32 * 34.0;
             host.text(event.batch, label, [x + 18.0, row + 10.0], 0xD6E2F0, true);
-            host.fill(event.batch, [x + 190.0, row, w - 208.0, 30.0], if state.focused == i { 0xD13A5878 } else { 0x90232F40 });
-            host.text(event.batch, value, [x + 198.0, row + 10.0], 0xFFFFFF, false);
+            host.fill(event.batch, [x + 190.0, row, w - 208.0, 28.0], if state.focused == i { 0xD13A5878 } else { 0x90232F40 });
+            let shown = value.chars().take(42).collect::<String>();
+            host.text(event.batch, &shown, [x + 198.0, row + 9.0], 0xFFFFFF, false);
         }
-        host.text(event.batch, if state.coins_enabled { "[X] PavoCoins habilitado" } else { "[ ] PavoCoins habilitado" }, [x + 18.0, y + 220.0], 0xFFFFFF, false);
+        host.text(event.batch, if state.coins_enabled { "[X] PavoCoins habilitado" } else { "[ ] PavoCoins habilitado" }, [x + 18.0, y + 222.0], 0xFFFFFF, false);
         host.text(event.batch, if state.ignore_bots { "[X] Ignorar bots" } else { "[ ] Ignorar bots" }, [x + 18.0, y + 248.0], 0xFFFFFF, false);
         host.text(event.batch, if state.ignore_owner { "[X] Ignorar streamer" } else { "[ ] Ignorar streamer" }, [x + 230.0, y + 248.0], 0xFFFFFF, false);
     }
     let by = y + h - 34.0;
     host.fill(event.batch, [x + 14.0, by, 90.0, 24.0], 0xFF344B65);
-    host.text(event.batch, match state.page { 0 => "Visual", 1 => "PavoCoins", _ => "Canales" }, [x + 24.0, by + 8.0], 0xFFFFFF, true);
+    host.text(event.batch, match state.page { 0 => "Canales", 1 => "Formato", _ => "PavoCoins" }, [x + 24.0, by + 8.0], 0xFFFFFF, true);
     host.fill(event.batch, [x + w - 188.0, by, 82.0, 24.0], 0xFF365B7A);
     host.text(event.batch, "Guardar", [x + w - 170.0, by + 8.0], 0xFFFFFF, true);
     host.fill(event.batch, [x + w - 96.0, by, 82.0, 24.0], 0xFF4A3B42);
@@ -344,8 +350,8 @@ fn click_channel_editor(host: &dyn Host, event: &mut ScreenMouseButtonPressedPre
     } else if state.page == 1 && (y + 72.0..y + 275.0).contains(&my) {
         state.focused = ((my - (y + 72.0)) / 29.0).floor() as usize;
         return Flow::Cancel;
-    } else if state.page == 2 && (y + 82.0..y + 208.0).contains(&my) {
-        state.focused = ((my - (y + 82.0)) / 42.0).floor() as usize;
+    } else if state.page == 2 && (y + 72.0..y + 210.0).contains(&my) {
+        state.focused = (((my - (y + 72.0)) / 34.0).floor() as usize).min(3);
         return Flow::Cancel;
     } else if state.page == 2 && my >= y + 216.0 && my < y + 272.0 {
         if my < y + 244.0 { state.coins_enabled = !state.coins_enabled; }
@@ -369,6 +375,7 @@ fn click_channel_editor(host: &dyn Host, event: &mut ScreenMouseButtonPressedPre
 fn open_reward_editor(host: &mut dyn Host) {
     if let Ok(mut config_state) = channel_editor().lock() { config_state.active = false; config_state.close_requested = false; }
     if let Ok(mut state) = editor_state().lock() {
+        state.close_requested = false;
         state.rewards = economy::rewards();
         state.page = 0;
         state.selected = 0;
@@ -472,6 +479,8 @@ fn draw_reward_editor(host: &dyn Host, event: &mut ScreenRenderPostEvent<'_>) {
     }
     host.fill(event.batch, [x + w - 190.0, y + h - 36.0, 84.0, 26.0], 0xFF276747);
     host.text(event.batch, "Guardar", [x + w - 172.0, y + h - 18.0], 0xFFFFFF, true);
+    host.fill(event.batch, [x + w - 96.0, y + h - 36.0, 82.0, 26.0], 0xFF4A3B42);
+    host.text(event.batch, "Cerrar", [x + w - 78.0, y + h - 18.0], 0xFFFFFF, true);
     host.text(event.batch, "Tab: cambiar campo · Enter: aplicar · Escape: cerrar", [x + 18.0, y + h - 18.0], 0xA9BED4, false);
     if !state.status.is_empty() { host.text(event.batch, &state.status, [x + 18.0, y + h - 52.0], 0xD6E2F0, false); }
 }
@@ -628,8 +637,12 @@ fn click_reward_editor(host: &dyn Host, event: &mut ScreenMouseButtonPressedPreE
             return Flow::Cancel;
         }
     }
-    if my >= y + h - 42.0 && mx >= x + w - 198.0 {
-        save_reward_editor(host, &mut state);
+    if my >= y + h - 42.0 {
+        if mx >= x + w - 198.0 && mx < x + w - 102.0 {
+            save_reward_editor(host, &mut state);
+        } else if mx >= x + w - 102.0 {
+            state.close_requested = true;
+        }
     }
     Flow::Cancel
 }
@@ -712,6 +725,7 @@ impl Hooks for PavoChat {
                     0 if !event.c.is_control() => { if state.coins_name.chars().count() < 24 { state.coins_name.push(event.c); appended = true; } }
                     1 if event.c.is_ascii_digit() => { if state.coins_interval.len() < 4 { state.coins_interval.push(event.c); appended = true; } }
                     2 if event.c.is_ascii_digit() => { if state.coins_points.len() < 8 { state.coins_points.push(event.c); appended = true; } }
+                    3 if !event.c.is_control() => { if state.bot_usernames.chars().count() < 512 { state.bot_usernames.push(event.c); appended = true; } }
                     _ => {}
                 }
             }
@@ -743,6 +757,7 @@ impl Hooks for PavoChat {
         if channel_editor().lock().map(|s| s.active).unwrap_or(false) {
             if let Ok(mut state) = channel_editor().lock() {
                 match event.key {
+                    "key.keyboard.escape" => { state.close_requested = true; event.canceled = true; }
                     "key.keyboard.backspace" => {
                         if state.page == 0 {
                             if let Some((index, _)) = state.channels[state.focused.min(2)].char_indices().last() { state.channels[state.focused.min(2)].truncate(index); }
@@ -754,10 +769,11 @@ impl Hooks for PavoChat {
                                 _ => {}
                             }
                         } else {
-                            match state.focused.min(2) {
+                            match state.focused.min(3) {
                                 0 => { state.coins_name.pop(); }
                                 1 => { state.coins_interval.pop(); }
                                 2 => { state.coins_points.pop(); }
+                                3 => { state.bot_usernames.pop(); }
                                 _ => {}
                             }
                         }
@@ -779,6 +795,7 @@ impl Hooks for PavoChat {
         }
         if let Ok(mut state) = editor_state().lock() {
             match event.key {
+                "key.keyboard.escape" => { state.close_requested = true; event.canceled = true; }
                 "key.keyboard.backspace" => {
                     match state.focused {
                         0 => { state.draft_id.pop(); }
@@ -835,9 +852,18 @@ impl Hooks for PavoChat {
     }
 
     fn gui_layer_post(&self, host: &mut dyn Host, _event: &mut GuiLayerPostEvent<'_>) {
-        if channel_editor().lock().map(|mut state| { let close = state.close_requested; state.close_requested = false; close }).unwrap_or(false) {
-            host.mod_screen_close("pavo_chat");
-        }
+        let close_channel = channel_editor().lock().map(|mut state| {
+            let close = state.close_requested;
+            state.close_requested = false;
+            if close { state.active = false; }
+            close
+        }).unwrap_or(false);
+        let close_rewards = editor_state().lock().map(|mut state| {
+            let close = state.close_requested;
+            state.close_requested = false;
+            close
+        }).unwrap_or(false);
+        if close_channel || close_rewards { host.mod_screen_close("pavo_chat"); }
         providers::start_once();
         let config = settings::current();
         for message in runtime::drain_chat_messages() {
