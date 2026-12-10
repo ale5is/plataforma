@@ -80,7 +80,11 @@ fn apply_reward_draft(state: &mut RewardEditorState) -> Result<(), String> {
 struct ChannelEditorState {
     active: bool,
     close_requested: bool,
+    page: usize,
     channels: [String; 3],
+    display_names: [String; 3],
+    colors: [String; 3],
+    message_format: String,
     enabled: [bool; 3],
     show: [bool; 3],
     chat_enabled: bool,
@@ -98,7 +102,11 @@ fn open_channel_editor(host: &mut dyn Host) {
     if let Ok(mut state) = channel_editor().lock() {
         state.active = true;
         state.close_requested = false;
+        state.page = 0;
         state.channels = [config.twitch.channel, config.kick.channel, config.youtube.channel];
+        state.display_names = [config.twitch.display_name, config.kick.display_name, config.youtube.display_name];
+        state.colors = [config.twitch.color, config.kick.color, config.youtube.color];
+        state.message_format = config.chat.message_format;
         state.enabled = [config.twitch.enabled, config.kick.enabled, config.youtube.enabled];
         state.show = [config.chat.show_twitch, config.chat.show_kick, config.chat.show_youtube];
         state.chat_enabled = config.chat.enabled;
@@ -127,6 +135,13 @@ fn save_channel_editor(host: &dyn Host, state: &mut ChannelEditorState) {
     config.twitch.channel = state.channels[0].trim().to_owned();
     config.kick.channel = state.channels[1].trim().to_owned();
     config.youtube.channel = state.channels[2].trim().to_owned();
+    config.twitch.display_name = state.display_names[0].trim().to_owned();
+    config.kick.display_name = state.display_names[1].trim().to_owned();
+    config.youtube.display_name = state.display_names[2].trim().to_owned();
+    config.twitch.color = state.colors[0].trim().to_owned();
+    config.kick.color = state.colors[1].trim().to_owned();
+    config.youtube.color = state.colors[2].trim().to_owned();
+    config.chat.message_format = state.message_format.trim().to_owned();
     let quote = |value: &str| format!("{:?}", value);
     let bots = config.pavocoins.bot_usernames.iter().map(|name| quote(name)).collect::<Vec<_>>().join(", ");
     let content = format!(r#"[chat]
@@ -213,29 +228,52 @@ fn draw_channel_editor(host: &dyn Host, event: &mut ScreenRenderPostEvent<'_>) {
     let y = oy + (sh - h) * 0.5;
     host.fill(event.batch, [x, y, w, h], 0xE5101724);
     host.fill(event.batch, [x, y, w, 38.0], 0xFF20344D);
-    host.text(event.batch, "Pavo Chat — Canales y configuración", [x + 16.0, y + 13.0], 0xFFFFFF, true);
-    host.text(event.batch, "Selecciona un canal y escribe su nombre o URL.", [x + 16.0, y + 52.0], 0xD6E2F0, false);
-    let labels = ["Twitch", "Kick", "YouTube"];
-    for i in 0..3 {
-        let row = y + 82.0 + i as f32 * 58.0;
-        host.fill(event.batch, [x + 14.0, row, w - 28.0, 48.0], if state.focused == i { 0xD13A5878 } else { 0x90232F40 });
-        host.text(event.batch, labels[i], [x + 24.0, row + 8.0], 0xFFFFFF, true);
-        host.text(event.batch, if state.enabled[i] { "Conectar: SI" } else { "Conectar: NO" }, [x + 104.0, row + 8.0], if state.enabled[i] { 0x72D6A0 } else { 0xF0A0A0 }, false);
-        host.text(event.batch, if state.show[i] { "Mostrar: SI" } else { "Mostrar: NO" }, [x + 218.0, row + 8.0], if state.show[i] { 0x72D6A0 } else { 0xF0A0A0 }, false);
-        let value = if state.channels[i].is_empty() { "(sin canal)" } else { &state.channels[i] };
-        host.text(event.batch, value, [x + 24.0, row + 29.0], 0xD6E2F0, false);
-        host.text(event.batch, "Editar", [x + w - 72.0, row + 18.0], 0xFFFFFF, true);
+    host.text(event.batch, if state.page == 0 { "Pavo Chat — Canales y filtros" } else { "Pavo Chat — Nombres, colores y formato" }, [x + 16.0, y + 13.0], 0xFFFFFF, true);
+    if state.page == 0 {
+        host.text(event.batch, "Selecciona un canal y escribe su nombre o URL.", [x + 16.0, y + 52.0], 0xD6E2F0, false);
+        let labels = ["Twitch", "Kick", "YouTube"];
+        for i in 0..3 {
+            let row = y + 82.0 + i as f32 * 58.0;
+            host.fill(event.batch, [x + 14.0, row, w - 28.0, 48.0], if state.focused == i { 0xD13A5878 } else { 0x90232F40 });
+            host.text(event.batch, labels[i], [x + 24.0, row + 8.0], 0xFFFFFF, true);
+            host.text(event.batch, if state.enabled[i] { "Conectar: SI" } else { "Conectar: NO" }, [x + 104.0, row + 8.0], if state.enabled[i] { 0x72D6A0 } else { 0xF0A0A0 }, false);
+            host.text(event.batch, if state.show[i] { "Mostrar: SI" } else { "Mostrar: NO" }, [x + 218.0, row + 8.0], if state.show[i] { 0x72D6A0 } else { 0xF0A0A0 }, false);
+            let value = if state.channels[i].is_empty() { "(sin canal)" } else { &state.channels[i] };
+            host.text(event.batch, value, [x + 24.0, row + 29.0], 0xD6E2F0, false);
+            host.text(event.batch, "Editar", [x + w - 72.0, row + 18.0], 0xFFFFFF, true);
+        }
+        let yb = y + 270.0;
+        host.text(event.batch, if state.chat_enabled { "[X] Chat habilitado" } else { "[ ] Chat habilitado" }, [x + 18.0, yb], 0xFFFFFF, false);
+        host.text(event.batch, if state.show_badge { "[X] Mostrar plataforma" } else { "[ ] Mostrar plataforma" }, [x + 210.0, yb], 0xFFFFFF, false);
+        host.text(event.batch, &format!("Mensajes: {}   [-]   [+]", state.max_messages), [x + 18.0, yb + 22.0], 0xD6E2F0, false);
+    } else {
+        host.text(event.batch, "Selecciona un campo, escribe y usa Tab para avanzar.", [x + 16.0, y + 52.0], 0xD6E2F0, false);
+        let fields = [
+            ("Nombre Twitch", state.display_names[0].as_str()),
+            ("Color Twitch", state.colors[0].as_str()),
+            ("Nombre Kick", state.display_names[1].as_str()),
+            ("Color Kick", state.colors[1].as_str()),
+            ("Nombre YouTube", state.display_names[2].as_str()),
+            ("Color YouTube", state.colors[2].as_str()),
+            ("Formato", state.message_format.as_str()),
+        ];
+        for (i, (label, value)) in fields.iter().enumerate() {
+            let row = y + 72.0 + i as f32 * 29.0;
+            host.text(event.batch, label, [x + 18.0, row + 10.0], 0xD6E2F0, true);
+            host.fill(event.batch, [x + 148.0, row, w - 166.0, 24.0], if state.focused == i { 0xD13A5878 } else { 0x90232F40 });
+            host.text(event.batch, value, [x + 156.0, row + 8.0], 0xFFFFFF, false);
+        }
     }
-    let yb = y + 270.0;
-    host.text(event.batch, if state.chat_enabled { "[X] Chat habilitado" } else { "[ ] Chat habilitado" }, [x + 18.0, yb], 0xFFFFFF, false);
-    host.text(event.batch, if state.show_badge { "[X] Mostrar plataforma" } else { "[ ] Mostrar plataforma" }, [x + 210.0, yb], 0xFFFFFF, false);
-    host.text(event.batch, &format!("Mensajes: {}   [-]   [+]", state.max_messages), [x + 18.0, yb + 22.0], 0xD6E2F0, false);
-    host.fill(event.batch, [x + w - 188.0, y + h - 34.0, 82.0, 24.0], 0xFF365B7A);
-    host.text(event.batch, "Guardar", [x + w - 170.0, y + h - 26.0], 0xFFFFFF, true);
-    host.fill(event.batch, [x + w - 96.0, y + h - 34.0, 82.0, 24.0], 0xFF4A3B42);
-    host.text(event.batch, "Cerrar", [x + w - 78.0, y + h - 26.0], 0xFFFFFF, true);
-    host.text(event.batch, &state.status, [x + 18.0, y + h - 22.0], 0xD6E2F0, false);
+    let by = y + h - 34.0;
+    host.fill(event.batch, [x + 14.0, by, 90.0, 24.0], 0xFF344B65);
+    host.text(event.batch, if state.page == 0 { "Visual" } else { "Canales" }, [x + 32.0, by + 8.0], 0xFFFFFF, true);
+    host.fill(event.batch, [x + w - 188.0, by, 82.0, 24.0], 0xFF365B7A);
+    host.text(event.batch, "Guardar", [x + w - 170.0, by + 8.0], 0xFFFFFF, true);
+    host.fill(event.batch, [x + w - 96.0, by, 82.0, 24.0], 0xFF4A3B42);
+    host.text(event.batch, "Cerrar", [x + w - 78.0, by + 8.0], 0xFFFFFF, true);
+    if !state.status.is_empty() { host.text(event.batch, &state.status, [x + 116.0, by + 8.0], 0xD6E2F0, false); }
 }
+
 fn click_channel_editor(host: &dyn Host, event: &mut ScreenMouseButtonPressedPreEvent<'_>) -> Flow {
     if host.mod_screen() != Some("pavo_chat") || event.button != 0 { return Flow::Continue; }
     if !channel_editor().lock().map(|s| s.active).unwrap_or(false) { return Flow::Continue; }
