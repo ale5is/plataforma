@@ -48,12 +48,15 @@ jobs:
             mkdir -p "$dir" || return 1
             gh release download "$tag" --repo "$GITHUB_REPOSITORY" \
               --pattern PavoHorizon-client-windows-x64.zip \
-              --pattern SHA256SUMS --dir "$dir" >/dev/null 2>&1 || return 1
-            test -s "$archive" || return 1
-            test -s "$dir/SHA256SUMS" || return 1
-            unzip -tq "$archive" || return 1
-            (cd "$dir" && sha256sum --check --strict SHA256SUMS) || return 1
-            unzip -p "$archive" PavoHorizon-BUILD.json > "$metadata" || return 1
+              --pattern SHA256SUMS --dir "$dir" >/dev/null 2>&1 || {
+                echo "::warning::Could not download assets from existing release $tag."
+                return 1
+              }
+            test -s "$archive" || { echo "::warning::Existing release $tag has no client ZIP."; return 1; }
+            test -s "$dir/SHA256SUMS" || { echo "::warning::Existing release $tag has no SHA256SUMS."; return 1; }
+            unzip -tq "$archive" || { echo "::warning::Existing release $tag has a corrupt ZIP."; return 1; }
+            (cd "$dir" && sha256sum --check --strict SHA256SUMS) || { echo "::warning::Existing release $tag failed its SHA-256 check."; return 1; }
+            unzip -p "$archive" PavoHorizon-BUILD.json > "$metadata" || { echo "::warning::Existing release $tag is missing build metadata."; return 1; }
             python3 - "$metadata" > "$dir/build-fields.txt" <<'PY'
           import json, sys
           with open(sys.argv[1], encoding="utf-8-sig") as f:
@@ -113,6 +116,14 @@ jobs:
             archive_sha="$(sha256sum "$archive" | awk '{ print $1 }')"
             local existing
             existing="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" 2>/dev/null || true)"
+            if [[ -n "$existing" ]]; then
+              local existing_tag existing_draft release_id existing_dir
+              existing_tag="$(jq -r '.tag_name // empty' <<< "$existing")"
+              if [[ "$existing_tag" != "$tag" ]]; then
+                echo "::warning::Release lookup for $tag returned tag '$existing_tag'; ignoring the unrelated channel release."
+                existing=""
+              fi
+            fi
             if [[ -n "$existing" ]]; then
               local existing_draft release_id existing_dir
               existing_draft="$(jq -r '.draft // false' <<< "$existing")"
