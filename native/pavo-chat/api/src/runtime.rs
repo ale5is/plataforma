@@ -90,6 +90,8 @@ fn ensure_ledger_loaded() {
     } else {
         runtime.economy = Economy::default();
     }
+    runtime.pending_redemptions.clear();
+    runtime.pending_actions.retain(|action| action.reward_id.is_none());
     *active_path = Some(path);
 }
 
@@ -173,6 +175,9 @@ pub fn ingest(message: ChatMessage, streamer_player: &str, now: Instant) -> Inge
     let mut words = message.body.split_whitespace();
     let Some(command) = words.next() else { return IngestResult::MessageAccepted; };
     let result = match command.to_ascii_lowercase().as_str() {
+        "!coins" | "!shop" | "!redeem" if config.pavocoins.enabled && !ledger_available() => {
+            IngestResult::Reply("PavoCoins no está disponible: no se pudo cargar o guardar el archivo de saldos. El archivo existente se conserva sin sobrescribir.".into())
+        }
         "!coins" if config.pavocoins.enabled && ledger_available() => {
             let balance = runtime.economy.balance(&message.platform, &message.user_id);
             IngestResult::Reply(format!("{} de {}: {}", config.pavocoins.display_name, message.display_name, balance))
@@ -238,6 +243,7 @@ pub fn ingest(message: ChatMessage, streamer_player: &str, now: Instant) -> Inge
 
 /// Commit a reserved reward after the host has executed every command successfully.
 pub fn complete_redemption(platform: &str, user_id: &str, reward_id: &str) -> Result<(), String> {
+    ensure_ledger_loaded();
     let reward = rewards().into_iter().find(|reward| reward.id == reward_id)
         .ok_or_else(|| "reward not found".to_owned())?;
     let runtime = RUNTIME.get_or_init(|| Mutex::new(Runtime::default()));
@@ -265,6 +271,10 @@ pub fn complete_redemption(platform: &str, user_id: &str, reward_id: &str) -> Re
 /// server actually executed the complete command sequence. Sending chat alone is
 /// not treated as proof of server execution.
 pub fn confirm_pending_redemption() -> Result<String, String> {
+    ensure_ledger_loaded();
+    if !ledger_available() {
+        return Err("PavoCoins no está disponible porque el archivo de saldos no pudo cargarse.".into());
+    }
     let runtime = RUNTIME.get_or_init(|| Mutex::new(Runtime::default()));
     let mut runtime = runtime.lock().map_err(|_| "Pavo Chat runtime lock poisoned".to_owned())?;
     if runtime.pending_redemptions.len() != 1 {
@@ -361,6 +371,7 @@ pub fn flush_ledger() -> Result<(), String> { Ok(()) }
 
 /// Drain provider replies and reward actions on the client render thread.
 pub fn drain_actions() -> Vec<PendingAction> {
+    ensure_ledger_loaded();
     let Ok(mut runtime) = RUNTIME.get_or_init(|| Mutex::new(Runtime::default())).lock() else {
         return Vec::new();
     };
