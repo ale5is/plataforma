@@ -20,7 +20,7 @@ installation or live provider connectivity.
 - Pavo Chat is registered in Options > Mods with an in-game configuration screen:
   channel names/URLs, independent connect and display filters, global chat,
   platform labels, per-platform colors, message format, message limit and
-  PavoCoins name/interval/points/bot exclusions and bot-name list are editable and saved to the
+  PavoCoins name/interval/points, bot exclusions and comma-separated bot-name list are editable and saved to the
   mod's client TOML.
 - The PavoCoins editor supports creating, editing and deleting rewards,
   changing IDs/names/prices, adding/removing commands, and reordering commands
