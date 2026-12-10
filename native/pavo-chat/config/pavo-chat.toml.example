@@ -12,18 +12,25 @@ show_kick = true
 show_youtube = true
 show_platform_badge = true
 max_visible_messages = 8
+message_format = "{platform} {name}: {message}"
 
 [twitch]
 enabled = true
 channel = "ale5is14"
+display_name = "Twitch"
+color = "#9147FF"
 
 [kick]
 enabled = true
 channel = "ale5is"
+display_name = "Kick"
+color = "#53FC18"
 
 [youtube]
 enabled = true
 channel = "@ale5is"
+display_name = "YouTube"
+color = "#FF3333"
 
 [pavocoins]
 enabled = true
