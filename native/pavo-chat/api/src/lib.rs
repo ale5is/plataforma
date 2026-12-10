@@ -186,7 +186,7 @@ bot_usernames = [{}]
         config.pavocoins.ignore_bots, config.pavocoins.ignore_owner,
         quote(&config.pavocoins.balance_file), bots
     );
-
+    content
 }
 
 fn save_channel_editor(host: &dyn Host, state: &mut ChannelEditorState) {
