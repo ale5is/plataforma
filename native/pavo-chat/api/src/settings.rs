@@ -1,7 +1,7 @@
 use serde::Deserialize;
 use std::sync::{OnceLock, RwLock};
 
-pub const DEFAULT_CONFIG: &str = r#"
+pub const DEFAULT_CONFIG: &str = r##"
 [chat]
 enabled = true
 show_twitch = true
@@ -38,7 +38,7 @@ ignore_bots = true
 ignore_owner = false
 balance_file = "pavocoins-balances.json"
 bot_usernames = ["nightbot", "streamelements", "moobot", "fossabot", "streamlabs", "wizebot", "botrix", "sery_bot"]
-"#;
+"##;
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(default)]
@@ -188,7 +188,7 @@ mod tests {
 
     #[test]
     fn platform_labels_colors_and_chat_format_are_configurable_and_sanitized() {
-        let parsed = Settings::parse(r#"
+        let parsed = Settings::parse(r##"
 [chat]
 message_format = "{platform} | {name}: {message}"
 
@@ -197,7 +197,7 @@ enabled = true
 channel = "mychannel"
 display_name = "My Stream"
 color = "#12abEF"
-"#).unwrap();
+"##).unwrap();
         assert_eq!(parsed.chat.message_format, "{platform} | {name}: {message}");
         assert_eq!(parsed.twitch.display_name, "My Stream");
         assert_eq!(parsed.twitch.color, "#12ABEF");
