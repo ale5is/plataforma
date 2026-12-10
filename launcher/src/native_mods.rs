@@ -658,6 +658,8 @@ pub struct Bundle {
     pub api: Option<String>,
     /// True when the manifest has content for horizon-mixins.
     pub mixins_content: bool,
+    /// The mod uses `native_mod_image` and needs the shared HUD atlas image slot.
+    pub native_image: bool,
     /// Its `[[injection]]` entries, for the build's warnings. Read leniently:
     /// an entry the launcher cannot make sense of is left out, horizon-mixins
     /// refuses it when it applies.
@@ -872,6 +874,11 @@ fn bundle(dir: &Path, mixins: Option<String>) -> Result<Bundle, String> {
     let mixins_content = value
         .keys()
         .any(|key| !["mod", "compatibility", "api", "dependencies"].contains(&key.as_str()));
+    // An explicit data marker avoids adding a private key to [mod], which is
+    // parsed independently by horizon-mixins and may reject unknown fields.
+    // Also recognize direct calls in existing mod sources so rebuilding an
+    // older image-using mod does not silently remove its API capability.
+    let native_image = dir.join("data/native-image").is_file() || source_uses_native_mod_image(dir);
     // Reject links before copying the bundle into the incoming folder.
     files_with_api(dir, api.as_deref())?;
     let id = need("id")?;
@@ -888,7 +895,33 @@ fn bundle(dir: &Path, mixins: Option<String>) -> Result<Bundle, String> {
         injections,
         api,
         mixins_content,
+        native_image,
     })
+}
+
+/// Direct use of the image-upload host method opts a bundle in even without the marker.
+fn source_uses_native_mod_image(root: &Path) -> bool {
+    let mut pending = vec![root.to_owned()];
+    while let Some(dir) = pending.pop() {
+        let Ok(entries) = fs::read_dir(dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let Ok(kind) = entry.file_type() else {
+                continue;
+            };
+            if kind.is_dir() {
+                pending.push(path);
+            } else if kind.is_file()
+                && path.extension().is_some_and(|extension| extension == "rs")
+                && fs::read_to_string(path).is_ok_and(|source| source.contains("native_mod_image("))
+            {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 fn is_revision(text: &str) -> bool {
@@ -2441,6 +2474,7 @@ fn pipeline(
                 "id": m.id,
                 "version": m.version,
                 "sha256": digests.get(&m.id).cloned().flatten(),
+                "native_image": m.native_image,
             })).collect::<Vec<_>>(),
         });
         install(base, &version, target, &binary, &about, |dir| {
@@ -3157,6 +3191,29 @@ mod tests {
     }
 
     #[test]
+    fn a_direct_native_mod_image_call_keeps_older_mods_compatible() {
+        let source = bundle_of("source_image", "");
+        fs::write(
+            source.dir.join("hook.rs"),
+            "fn hook(host: &mut dyn Host) { host.native_mod_image(1, 1, &[]); }",
+        )
+        .unwrap();
+        assert!(bundle(&source.dir, None).unwrap().native_image);
+    }
+
+    #[test]
+    fn native_image_atlas_slot_is_opted_in_with_a_data_marker() {
+        let plain = bundle_of("text_only", "");
+        assert!(!plain.native_image);
+
+        let marker = plain.dir.join("data/native-image");
+        fs::create_dir_all(marker.parent().unwrap()).unwrap();
+        fs::write(&marker, b"").unwrap();
+        let opted_in = bundle(&plain.dir, None).unwrap();
+        assert!(opted_in.native_image);
+    }
+
+    #[test]
     fn a_manifest_without_injections_builds_an_empty_list() {
         let mods = [bundle_of("alpha", "")];
         assert!(mods[0].injections.is_empty());
@@ -3260,10 +3317,21 @@ mod tests {
     fn a_registry_download_is_a_bundle_with_its_pins() {
         let d = dir("hnmod");
         write_native(&d.join("veinminer"), "veinminer", A, B);
+        let image_marker = d.join("veinminer/mixins/veinminer/data/native-image");
+        fs::create_dir_all(image_marker.parent().unwrap()).unwrap();
+        fs::write(&image_marker, b"").unwrap();
         write_bundle(&d.join("local"), "hello", "fn hook() {}");
         let found = bundles(&d).unwrap();
         assert_eq!(found.len(), 2);
         assert_eq!(found[1].id, "veinminer");
+        assert!(
+            found[1].native_image,
+            "the registry bundle keeps its image opt-in"
+        );
+        assert!(
+            !found[0].native_image,
+            "ordinary mods do not reserve the image slot"
+        );
         assert_eq!(found[1].dir, d.join("veinminer/mixins/veinminer"));
         assert_eq!(found[1].horizon.as_deref(), Some(A));
         assert_eq!(found[1].mixins.as_deref(), Some(B));
@@ -3362,6 +3430,7 @@ mod tests {
             injections: Vec::new(),
             api: None,
             mixins_content: false,
+            native_image: false,
         };
         let never = || -> Result<String, String> { panic!("a pin wins") };
         fn get(b: &Bundle) -> Option<&String> {
@@ -3401,6 +3470,7 @@ mod tests {
             injections: Vec::new(),
             api: None,
             mixins_content: false,
+            native_image: false,
         };
         // A: the pin (an older Nightly); B: the Nightly the player picked.
         let picked = || -> Result<String, String> { Ok(B.into()) };
@@ -3437,6 +3507,7 @@ mod tests {
             injections: Vec::new(),
             api: None,
             mixins_content: false,
+            native_image: false,
         };
         let c = "c".repeat(40);
         // a is the oldest commit, then b, then c.
@@ -3543,6 +3614,7 @@ mod tests {
             injections: Vec::new(),
             api: None,
             mixins_content: false,
+            native_image: false,
         };
         let c = "c".repeat(40);
         // A (the game) has hook points v1, B v2, C none.
@@ -3603,6 +3675,7 @@ mod tests {
             injections: Vec::new(),
             api: None,
             mixins_content: false,
+            native_image: false,
         };
         let (c, d) = ("c".repeat(40), "d".repeat(40));
         // A (the old build's revision) has hook points v1, B (the installed game) v7.
@@ -3669,6 +3742,7 @@ mod tests {
             injections: Vec::new(),
             api: None,
             mixins_content: true,
+            native_image: false,
         };
         // A (the pin) has hook points v2 and no catalog; B (the game) v359 and one.
         let at = |r: &str| match r.as_bytes()[0] {
