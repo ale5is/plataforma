@@ -40,6 +40,7 @@ fn editor_state() -> &'static Mutex<RewardEditorState> {
 #[derive(Default)]
 struct ChannelEditorState {
     active: bool,
+    close_requested: bool,
     channels: [String; 3],
     enabled: [bool; 3],
     chat_enabled: bool,
@@ -56,6 +57,7 @@ fn open_channel_editor(host: &mut dyn Host) {
     let config = settings::current();
     if let Ok(mut state) = channel_editor().lock() {
         state.active = true;
+        state.close_requested = false;
         state.channels = [config.twitch.channel, config.kick.channel, config.youtube.channel];
         state.enabled = [config.twitch.enabled, config.kick.enabled, config.youtube.enabled];
         state.chat_enabled = config.chat.enabled;
@@ -216,7 +218,7 @@ fn click_channel_editor(host: &dyn Host, event: &mut ScreenMouseButtonPressedPre
         if mx >= x + w - 194.0 && mx < x + w - 100.0 {
             save_channel_editor(host, &mut state);
         } else if mx >= x + w - 100.0 {
-            host.mod_screen_close("pavo_chat");
+            state.close_requested = true;
         }
     }
     Flow::Cancel
@@ -263,7 +265,7 @@ fn save_reward_editor(host: &dyn Host, state: &mut RewardEditorState) {
 }
 
 fn draw_reward_editor(host: &dyn Host, event: &mut ScreenRenderPostEvent<'_>) {
-    if host.mod_screen() != Some("pavo_chat") {
+    if host.mod_screen() != Some("pavo_chat") || channel_editor().lock().map(|s| s.active).unwrap_or(false) {
         return;
     }
     let Ok(state) = editor_state().lock() else { return; };
@@ -374,7 +376,7 @@ fn wrap_preview(input: &str, limit: usize) -> Vec<String> {
 }
 
 fn click_reward_editor(host: &dyn Host, event: &mut ScreenMouseButtonPressedPreEvent<'_>) -> Flow {
-    if host.mod_screen() != Some("pavo_chat") || event.button != 0 {
+    if host.mod_screen() != Some("pavo_chat") || event.button != 0 || channel_editor().lock().map(|s| s.active).unwrap_or(false) {
         return Flow::Continue;
     }
     let [origin_x, origin_y, screen_w, screen_h] = event.screen.rect;
@@ -510,10 +512,6 @@ impl Hooks for PavoChat {
                     save_channel_editor(host, &mut state);
                     event.canceled = true;
                 }
-                "key.keyboard.escape" => {
-                    host.mod_screen_close("pavo_chat");
-                    event.canceled = true;
-                }
                 _ => {}
             }
         }
@@ -536,6 +534,9 @@ impl Hooks for PavoChat {
     }
 
     fn gui_layer_post(&self, host: &mut dyn Host, _event: &mut GuiLayerPostEvent<'_>) {
+        if channel_editor().lock().map(|mut state| { let close = state.close_requested; state.close_requested = false; close }).unwrap_or(false) {
+            host.mod_screen_close("pavo_chat");
+        }
         providers::start_once();
         let config = settings::current();
         for message in runtime::drain_chat_messages() {
