@@ -172,6 +172,21 @@ pub(super) fn stage(
         super::sync(&source, &dest)?;
         let path = dest.join("Cargo.toml");
         let mut manifest = read(&path)?;
+        // The API crate is now a member of Horizon's staged workspace. An empty
+        // `[workspace]` is useful when the mod is tested standalone, but keeping it
+        // here makes Cargo report multiple workspace roots. Preserve the source
+        // manifest and remove only this staging-only marker.
+        if manifest
+            .get("workspace")
+            .is_some_and(|workspace| workspace.as_table().is_some_and(|table| table.is_empty()))
+        {
+            manifest.remove("workspace");
+        } else if manifest.contains_key("workspace") {
+            return Err(format!(
+                "{}: a native API crate cannot declare its own non-empty [workspace] when staged inside Horizon's workspace",
+                path.display()
+            ));
+        }
         let package = manifest
             .get("package")
             .and_then(|p| p.get("name"))
@@ -387,6 +402,11 @@ mod tests {
     #[test]
     fn stages_api_without_a_dependency_cycle() {
         let dir = fixture("[mod]\nid = 'example'\nversion = '1'\n[api]\npath = 'engine'\n");
+        // Standalone API crates may declare an empty workspace to support direct cargo test.
+        let source_manifest = dir.join("engine/Cargo.toml");
+        let mut source = fs::read_to_string(&source_manifest).unwrap();
+        source.push_str("\n[workspace]\n");
+        fs::write(&source_manifest, source).unwrap();
         let bundle = super::super::bundle(&dir, None).unwrap();
         let stage_dir = dir.join("workspace");
         fs::create_dir_all(stage_dir.join("crates/horizon-client")).unwrap();
@@ -405,6 +425,8 @@ mod tests {
             .any(|v| v.as_str() == Some("native-api/example")));
         assert!(members.iter().any(|v| v.as_str() == Some(GAME)));
         let engine = read(&stage_dir.join("native-api/example/Cargo.toml")).unwrap();
+        assert!(!engine.contains_key("workspace"));
+        assert!(read(&source_manifest).unwrap().contains_key("workspace"));
         assert_eq!(
             engine["dependencies"]["horizon-client"]["path"].as_str(),
             Some("../../crates/horizon-client")
