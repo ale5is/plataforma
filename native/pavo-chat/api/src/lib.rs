@@ -703,8 +703,8 @@ impl Hooks for PavoChat {
         click_reward_editor(host, event)
     }
 
-    fn screen_char_typed_pre(&self, _host: &dyn Host, event: &mut ScreenCharTypedPreEvent<'_>) {
-        if event.screen.id != "mod" || event.c.is_control() { return; }
+    fn screen_char_typed_pre(&self, host: &dyn Host, event: &mut ScreenCharTypedPreEvent<'_>) {
+        if host.mod_screen() != Some("pavo_chat") || event.c.is_control() { return; }
         if channel_editor().lock().map(|s| s.active).unwrap_or(false) {
             let Ok(mut state) = channel_editor().lock() else { return; };
             let mut appended = false;
