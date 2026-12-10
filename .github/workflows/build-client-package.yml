@@ -45,6 +45,7 @@ on:
       - "tools/prepare_native_client.py"
 
 permissions:
+  actions: read
   contents: read
 
 concurrency:
@@ -56,6 +57,7 @@ concurrency:
 jobs:
   preflight:
     runs-on: ubuntu-latest
+    timeout-minutes: 120
     outputs:
       should_build: ${{ steps.check.outputs.should_build }}
     steps:
@@ -70,8 +72,29 @@ jobs:
         env:
           EVENT_NAME: ${{ github.event_name }}
           HEAD_SHA: ${{ github.sha }}
+          RUN_ID: ${{ github.run_id }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          if [[ "$EVENT_NAME" != "pull_request" ]]; then
+            active_id=""
+            for ((attempt = 1; attempt <= 360; attempt++)); do
+              active_runs="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/build-client-package.yml/runs?branch=main&per_page=100")"
+              active_id="$(jq -r --arg current "$RUN_ID" '.workflow_runs
+                | map(select((.id | tostring) != $current
+                  and .head_branch == "main"
+                  and .name == "Build and publish PavoHorizon Windows x64 client"
+                  and .status == "in_progress"))
+                | sort_by(.created_at) | last | .id // empty' <<< "$active_runs")"
+              [[ -n "$active_id" ]] || break
+              echo "Waiting for active client build $active_id before allocating another stable version (attempt $attempt/360)..."
+              sleep 15
+            done
+            if [[ -n "$active_id" ]]; then
+              echo "::error::Timed out waiting for the active client build; refusing to allocate a possibly duplicate version."
+              exit 1
+            fi
+          fi
           latest_client_sha="$(git ls-remote --tags origin refs/tags/client | awk 'NR == 1 { print $1 }')"
           if [[ -n "$latest_client_sha" ]]; then
             git fetch --no-tags origin "$latest_client_sha"
