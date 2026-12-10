@@ -705,22 +705,10 @@ impl Hooks for PavoChat {
         click_reward_editor(host, event)
     }
 
-    fn screen_char_typed_pre(
-        &self,
-        host: &dyn Host,
-        event: &mut ScreenCharTypedPreEvent<'_>,
-    ) -> Flow {
-        if host.mod_screen() != Some("pavo_chat")
-            || event.screen.id != "mod"
-            || event.c.is_control()
-        {
-            return Flow::Continue;
-        }
-
+    fn screen_char_typed_pre(&self, host: &dyn Host, event: &mut ScreenCharTypedPreEvent<'_>) -> Flow {
+        if host.mod_screen() != Some("pavo_chat") || event.c.is_control() { return Flow::Continue; }
         if channel_editor().lock().map(|state| state.active).unwrap_or(false) {
-            let Ok(mut state) = channel_editor().lock() else {
-                return Flow::Continue;
-            };
+            let Ok(mut state) = channel_editor().lock() else { return Flow::Continue; };
             let mut appended = false;
             if state.page == 0 {
                 let value = &mut state.channels[state.focused.min(2)];
@@ -733,7 +721,7 @@ impl Hooks for PavoChat {
                 match field {
                     0 | 2 | 4 => {
                         let target = &mut state.display_names[field / 2];
-                        if target.chars().count() < 20 {
+                        if target.chars().count() < 20 && !event.c.is_control() {
                             target.push(event.c);
                             appended = true;
                         }
@@ -748,7 +736,7 @@ impl Hooks for PavoChat {
                         }
                     }
                     6 => {
-                        if state.message_format.chars().count() < 100 {
+                        if state.message_format.chars().count() < 100 && !event.c.is_control() {
                             state.message_format.push(event.c);
                             appended = true;
                         }
@@ -757,86 +745,58 @@ impl Hooks for PavoChat {
                 }
             } else {
                 match state.focused {
-                    0 if state.coins_name.chars().count() < 24 => {
-                        state.coins_name.push(event.c);
-                        appended = true;
+                    0 if !event.c.is_control() => {
+                        if state.coins_name.chars().count() < 24 {
+                            state.coins_name.push(event.c);
+                            appended = true;
+                        }
                     }
-                    1 if event.c.is_ascii_digit() && state.coins_interval.len() < 4 => {
-                        state.coins_interval.push(event.c);
-                        appended = true;
+                    1 if event.c.is_ascii_digit() => {
+                        if state.coins_interval.len() < 4 {
+                            state.coins_interval.push(event.c);
+                            appended = true;
+                        }
                     }
-                    2 if event.c.is_ascii_digit() && state.coins_points.len() < 8 => {
-                        state.coins_points.push(event.c);
-                        appended = true;
+                    2 if event.c.is_ascii_digit() => {
+                        if state.coins_points.len() < 8 {
+                            state.coins_points.push(event.c);
+                            appended = true;
+                        }
                     }
-                    3 if state.bot_usernames.chars().count() < 512 => {
-                        state.bot_usernames.push(event.c);
-                        appended = true;
+                    3 if !event.c.is_control() => {
+                        if state.bot_usernames.chars().count() < 512 {
+                            state.bot_usernames.push(event.c);
+                            appended = true;
+                        }
                     }
                     _ => {}
                 }
             }
             return if appended { Flow::Cancel } else { Flow::Continue };
         }
-
-        let Ok(mut state) = editor_state().lock() else {
-            return Flow::Continue;
-        };
-        if !state.active {
-            return Flow::Continue;
-        }
-
+        let Ok(mut state) = editor_state().lock() else { return Flow::Continue; };
         let appended = match state.focused {
             0 if event.c.is_ascii_alphanumeric() || matches!(event.c, '_' | '-') => {
-                if state.draft_id.len() < 32 {
-                    state.draft_id.push(event.c);
-                    true
-                } else {
-                    false
-                }
+                if state.draft_id.len() < 32 { state.draft_id.push(event.c); true } else { false }
             }
             1 if !event.c.is_control() => {
-                if state.draft_name.chars().count() < 64 {
-                    state.draft_name.push(event.c);
-                    true
-                } else {
-                    false
-                }
+                if state.draft_name.chars().count() < 64 { state.draft_name.push(event.c); true } else { false }
             }
             2 if event.c.is_ascii_digit() => {
-                if state.draft_cost.len() < 20 {
-                    state.draft_cost.push(event.c);
-                    true
-                } else {
-                    false
-                }
+                if state.draft_cost.len() < 12 { state.draft_cost.push(event.c); true } else { false }
             }
             3 if !event.c.is_control() => {
-                if state.draft_commands.chars().count() < 4096 {
-                    state.draft_commands.push(event.c);
-                    true
-                } else {
-                    false
-                }
+                if state.draft_commands.len() < 2048 { state.draft_commands.push(event.c); true } else { false }
             }
             _ => false,
         };
         if appended { Flow::Cancel } else { Flow::Continue }
     }
 
-    fn screen_key_pressed_pre(
-        &self,
-        host: &dyn Host,
-        event: &mut ScreenKeyPressedPreEvent<'_>,
-    ) -> Flow {
-        if host.mod_screen() != Some("pavo_chat") {
-            return Flow::Continue;
-        }
-
+    fn screen_key_pressed_pre(&self, host: &dyn Host, event: &mut ScreenKeyPressedPreEvent<'_>) -> Flow {
+        if host.mod_screen() != Some("pavo_chat") { return Flow::Continue; }
         if channel_editor().lock().map(|state| state.active).unwrap_or(false) {
-            let Ok(mut state) = channel_editor().lock() else {
-                return Flow::Continue;
-            };
+            let Ok(mut state) = channel_editor().lock() else { return Flow::Continue; };
             return match event.key {
                 "key.keyboard.escape" => {
                     state.close_requested = true;
@@ -845,8 +805,8 @@ impl Hooks for PavoChat {
                 "key.keyboard.backspace" => {
                     if state.page == 0 {
                         let index = state.focused.min(2);
-                        if let Some((byte_index, _)) = state.channels[index].char_indices().last() {
-                            state.channels[index].truncate(byte_index);
+                        if let Some((position, _)) = state.channels[index].char_indices().last() {
+                            state.channels[index].truncate(position);
                         }
                     } else if state.page == 1 {
                         match state.focused.min(6) {
@@ -896,13 +856,7 @@ impl Hooks for PavoChat {
                 _ => Flow::Continue,
             };
         }
-
-        let Ok(mut state) = editor_state().lock() else {
-            return Flow::Continue;
-        };
-        if !state.active {
-            return Flow::Continue;
-        }
+        let Ok(mut state) = editor_state().lock() else { return Flow::Continue; };
         match event.key {
             "key.keyboard.escape" => {
                 state.close_requested = true;
@@ -930,10 +884,7 @@ impl Hooks for PavoChat {
                 Flow::Cancel
             }
             "key.keyboard.up" | "key.keyboard.down" => {
-                let count = state.draft_commands.split(";;")
-                    .filter(|command| !command.trim().is_empty())
-                    .count()
-                    .max(1);
+                let count = state.draft_commands.split(";;").filter(|s| !s.trim().is_empty()).count().max(1);
                 if event.key == "key.keyboard.up" {
                     state.selected_command = state.selected_command.saturating_sub(1);
                 } else {
@@ -943,15 +894,6 @@ impl Hooks for PavoChat {
                 Flow::Cancel
             }
             _ => Flow::Continue,
-        }
-    }
-
-    fn client_stopping(&self, _host: &dyn Host, _event: &mut ClientStoppingEvent) {
-        providers::stop();
-        if let Err(error) = runtime::flush_ledger() {
-            log::warn!("Pavo Chat: final PavoCoins ledger flush failed: {error}");
-        } else {
-            log::info!("Pavo Chat: final PavoCoins ledger flush completed");
         }
     }
 
