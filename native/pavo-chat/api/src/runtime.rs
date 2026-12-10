@@ -1,5 +1,5 @@
 use crate::{chat::{ChatMessage, MessageFeed}, commands, economy::{Economy, rewards}, settings};
-use std::sync::{Mutex, OnceLock, RwLock};
+use std::sync::{atomic::{AtomicBool, Ordering}, Mutex, OnceLock, RwLock};
 use std::collections::{HashMap, VecDeque};
 use std::{path::{Path, PathBuf}, time::Instant};
 
@@ -36,6 +36,8 @@ pub struct PendingAction {
 #[cfg(not(test))]
 static LEDGER_INITIALIZED: OnceLock<()> = OnceLock::new();
 static LEDGER_PATH: OnceLock<RwLock<Option<PathBuf>>> = OnceLock::new();
+#[cfg(not(test))]
+static LEDGER_LOAD_FAILED: AtomicBool = AtomicBool::new(false);
 
 /// Set the client-local ledger path from Horizon's config directory.
 pub fn set_ledger_path(path: PathBuf) {
@@ -56,7 +58,8 @@ fn ensure_ledger_loaded() {
         let path = configured_ledger_path();
         if path.exists() {
             if let Err(error) = load_ledger(&path) {
-                log::warn!("Pavo Chat: could not load PavoCoins ledger: {error}");
+                LEDGER_LOAD_FAILED.store(true, Ordering::Release);
+                log::warn!("Pavo Chat: could not load PavoCoins ledger; refusing to overwrite it: {error}");
             }
         }
     });
@@ -64,6 +67,10 @@ fn ensure_ledger_loaded() {
 
 #[cfg(not(test))]
 fn persist_ledger(runtime: &Runtime) {
+    if LEDGER_LOAD_FAILED.load(Ordering::Acquire) {
+        log::warn!("Pavo Chat: ledger was not loaded; refusing to overwrite the existing file");
+        return;
+    }
     let path = configured_ledger_path();
     if let Err(error) = runtime.economy.save_atomic(&path) {
         log::warn!("Pavo Chat: could not save PavoCoins ledger: {error}");
@@ -292,6 +299,19 @@ pub fn save_ledger(path: &Path) -> Result<(), String> {
     let runtime = runtime.lock().map_err(|_| "Pavo Chat runtime lock poisoned".to_owned())?;
     runtime.economy.save_atomic(path)
 }
+
+/// Load the existing snapshot before the final shutdown write, and never replace a corrupt ledger.
+#[cfg(not(test))]
+pub fn flush_ledger() -> Result<(), String> {
+    ensure_ledger_loaded();
+    if LEDGER_LOAD_FAILED.load(Ordering::Acquire) {
+        return Err("the existing PavoCoins ledger could not be loaded; it was left untouched".into());
+    }
+    save_ledger(&configured_ledger_path())
+}
+
+#[cfg(test)]
+pub fn flush_ledger() -> Result<(), String> { Ok(()) }
 
 /// Drain provider replies and reward actions on the client render thread.
 pub fn drain_actions() -> Vec<PendingAction> {
