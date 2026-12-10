@@ -1,6 +1,8 @@
 # Pavo Chat settings. Horizon creates this as config/pavo_chat-client.toml.
 # Edit the channel values below; changes are detected automatically (or use /pavochat reload).
 # Each channel accepts a channel name/handle; provider URLs are also accepted.
+# Options > Mods > Pavo Chat can edit these settings without editing this file.
+# message_format placeholders: {platform}, {name}, {message}.
 # Provider transports run directly inside the native mod. No external chat
 # bridge or loopback relay is required. Twitch uses anonymous IRC, Kick uses its public
 # channel chat transport, and YouTube uses its public live-chat page data.

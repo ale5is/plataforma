@@ -16,13 +16,17 @@ installation or live provider connectivity.
 
 - Native Horizon hook crate pinned to the tested Horizon API revision.
 - Client settings and reward catalogue registration/reload.
-- Pavo Chat is registered in Options > Mods with its own settings page and an
-  in-game PavoCoins editor: browse reward entries, inspect their command
-  sequences, adjust prices in steps, and save the catalogue back to
-  config/pavo-chat/pavocoins-rewards.txt. Command sequences themselves remain
-  editable in that file.
-- `/pavochat on|off|toggle|status|reload` with action-bar feedback. `reload` reads `config/pavo_chat-client.toml` and `config/pavo-chat/pavocoins-rewards.txt`; provider loops reconnect when channel values change.
-- Twitch, Kick and YouTube channels are configured in the mod's own `config/pavo_chat-client.toml` file under `[twitch]`, `[kick]` and `[youtube]`. Horizon creates this file on first launch from the registered defaults and watches it for changes. The example is `config/pavo-chat.toml.example`.
+- Pavo Chat is registered in Options > Mods with an in-game configuration screen:
+  channel names/URLs, independent connect and display filters, global chat,
+  platform labels, per-platform colors, message format, message limit and
+  PavoCoins name/interval/points/bot exclusions are editable and saved to the
+  mod's client TOML.
+- The PavoCoins editor supports creating, editing and deleting rewards,
+  changing IDs/names/prices, adding/removing commands, and reordering commands
+  in a reward sequence. The catalogue is saved to
+  config/pavo-chat/pavocoins-rewards.txt; commands are validated before save.
+- `/pavochat on|off|toggle|status|reload` with action-bar feedback. `reload` rereads the client config and, when present, the reward catalogue; provider loops reconnect when channel values change.
+- Twitch, Kick and YouTube channels are configurable both in Options > Mods > Pavo Chat and in the mod's own `config/pavo_chat-client.toml` under `[twitch]`, `[kick]` and `[youtube]`. Horizon creates the file on first launch and watches it for changes. Each provider has an editable display name and hex color; `[chat].message_format` accepts `{platform}`, `{name}` and `{message}`.
 - Validated message model and bounded event-deduplicated feed.
 - Native Twitch IRC-over-WebSocket reader with PING/PONG handling, display
   names, provider user IDs and message-event IDs.
@@ -47,9 +51,10 @@ installation or live provider connectivity.
   the remote server executed them. The streamer must inspect the server result
   and use /pavochat confirm to charge the viewer, or /pavochat cancel to release
   the reservation without charging. Only one reward can await confirmation.
-- Automatic PavoCoins ledger load on first accepted provider event and atomic
-  save after each interval award or successful redemption. The filename is
-  configurable as a safe local filename in the client config.
+- Automatic PavoCoins ledger load from the Horizon config directory, atomic
+  save after each interval award or confirmed redemption, and a guarded final
+  flush on client shutdown. A corrupt existing ledger is never overwritten.
+  The filename remains configurable as a safe local filename.
 - Explicit runtime::load_ledger(path) and runtime::save_ledger(path) APIs remain
   available for hosts that manage their own lifecycle.
 - CI runs unit tests, an optimized native-library build, creates a source-only
@@ -66,15 +71,15 @@ installation or live provider connectivity.
 | Normal in-game chat history insertion | Implemented |
 | Dispatching reward command sequences to active server | Client submission implemented; remote server execution cannot be acknowledged by the client API, so streamer confirmation is required |
 | Automatic ledger load and save after awards/redemptions | Implemented |
-| Final shutdown flush | No separate flush is needed: every balance mutation is atomically persisted immediately after an award or confirmed redemption |
-| Graphical reward editor | Price browsing and adjustment implemented in Options > Mods; command text and add/remove/reorder remain in the catalogue file |
-| Channel configuration | Available in the mod's `config/pavo_chat-client.toml`; editable while the game is open and hot-reloaded, or with `/pavochat reload` |
+| Final shutdown flush | Implemented with a guarded client-stopping hook; corrupt ledgers are left untouched |
+| Graphical reward editor | Create/edit/delete rewards, edit fields and command sequences, add/remove/reorder commands, change prices, and save catalogue implemented in source; final CI and in-game verification pending |
+| In-game configuration | Channels, connect/display filters, labels, colors, message format, message limit and PavoCoins settings implemented in Options > Mods; final CI and in-game verification pending |
 | .hnmod packaging | CI packager, registry-reader validation and SHA-256 artifact upload implemented |
 | In-game install and live provider test | Pending |
 
 ## Files
 
-- config/pavo-chat.toml.example: safe default configuration.
+- config/pavo-chat.toml.example: safe default configuration, including channel names, display labels, colors and message format.
 - config/pavocoins-rewards.txt: editable catalogue; ;; separates commands
   in one reward.
 - api/src/chat.rs: validated message model and bounded feed.
@@ -82,7 +87,7 @@ installation or live provider connectivity.
 - api/src/economy.rs: rewards, balance ledger, validation and persistence.
 - api/src/runtime.rs: normalized event ingestion, viewer commands, filtered
   message snapshots, pending chat queue, two-phase redemption and ledger APIs.
-- api/src/lib.rs: native Horizon hook registration and config handling.
+- api/src/lib.rs: native Horizon hook registration, in-game configuration/reward editors and config handling.
 
 ## Provider architecture requirements
 

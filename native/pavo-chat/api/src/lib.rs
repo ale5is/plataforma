@@ -210,6 +210,7 @@ bot_usernames = [{}]
         quote(&config.pavocoins.balance_file), bots
     );
     let result = (|| -> Result<(), String> {
+        let parsed = settings::Settings::parse(&content).map_err(|error| error.to_string())?;
         let directory = host.config_dir()?;
         let path = directory.join("pavo_chat-client.toml");
         let temporary = path.with_extension("toml.tmp");
@@ -226,8 +227,9 @@ bot_usernames = [{}]
         } else {
             std::fs::rename(&temporary, &path).map_err(|error| error.to_string())?;
         }
-        let parsed = settings::Settings::parse(&content).map_err(|error| error.to_string())?;
+        let ledger_path = directory.join(parsed.pavocoins.balance_file.clone());
         settings::replace(parsed);
+        runtime::set_ledger_path(ledger_path);
         Ok(())
     })();
     state.status = match result {
@@ -491,12 +493,17 @@ fn reload_configs(host: &dyn Host) -> String {
         Err(error) => return format!("Configuración inválida; se conservaron los valores anteriores: {error}"),
     };
     let rewards_text = match std::fs::read_to_string(&rewards_path) {
-        Ok(text) => text,
-        Err(error) => return format!("Canales cargados, pero no se pudo leer el catálogo PavoCoins: {error}"),
+        Ok(text) => Some(text),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+        Err(error) => return format!("No se pudo leer el catálogo PavoCoins: {error}"),
     };
 
+    let ledger_path = directory.join(parsed.pavocoins.balance_file.clone());
     settings::replace(parsed);
-    economy::replace_rewards(economy::Reward::parse_catalogue(&rewards_text));
+    runtime::set_ledger_path(ledger_path);
+    if let Some(rewards_text) = rewards_text {
+        economy::replace_rewards(economy::Reward::parse_catalogue(&rewards_text));
+    }
     "Configuración y recompensas recargadas. Los canales se reconectarán automáticamente.".into()
 }
 
