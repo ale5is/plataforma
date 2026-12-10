@@ -187,6 +187,30 @@ mod tests {
     }
 
     #[test]
+    fn platform_labels_colors_and_chat_format_are_configurable_and_sanitized() {
+        let parsed = Settings::parse(r#"
+[chat]
+message_format = "{platform} | {name}: {message}"
+
+[twitch]
+enabled = true
+channel = "mychannel"
+display_name = "My Stream"
+color = "#12abEF"
+"#).unwrap();
+        assert_eq!(parsed.chat.message_format, "{platform} | {name}: {message}");
+        assert_eq!(parsed.twitch.display_name, "My Stream");
+        assert_eq!(parsed.twitch.color, "#12ABEF");
+        let fallback = Settings::parse(r#"
+[twitch]
+display_name = ""
+color = "not-a-color"
+"#).unwrap();
+        assert_eq!(fallback.twitch.display_name, "Twitch");
+        assert_eq!(fallback.twitch.color, "#9147FF");
+    }
+
+    #[test]
     fn provider_channels_are_loaded_from_the_mod_config_and_sanitized() {
         let parsed = Settings::parse(r#"
 [twitch]
