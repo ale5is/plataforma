@@ -101,7 +101,7 @@ jobs:
               --verify-tag || { echo "::error::Could not create immutable release $tag"; return 1; }
             local release_id
             release_id="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" --jq '.id')" || { echo "::error::Could not verify created release $tag"; return 1; }
-            gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/$release_id" -f make_latest=false >/dev/null || { echo "::error::Could not mark $tag as non-latest"; return 1; }
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/$release_id" -F make_latest=false >/dev/null || { echo "::error::Could not mark $tag as non-latest"; return 1; }
             echo "Published immutable release $tag ($archive_sha)."
           }
 
