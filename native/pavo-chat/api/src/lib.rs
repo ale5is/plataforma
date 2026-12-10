@@ -82,6 +82,7 @@ struct ChannelEditorState {
     close_requested: bool,
     channels: [String; 3],
     enabled: [bool; 3],
+    show: [bool; 3],
     chat_enabled: bool,
     show_badge: bool,
     max_messages: usize,
@@ -99,6 +100,7 @@ fn open_channel_editor(host: &mut dyn Host) {
         state.close_requested = false;
         state.channels = [config.twitch.channel, config.kick.channel, config.youtube.channel];
         state.enabled = [config.twitch.enabled, config.kick.enabled, config.youtube.enabled];
+        state.show = [config.chat.show_twitch, config.chat.show_kick, config.chat.show_youtube];
         state.chat_enabled = config.chat.enabled;
         state.show_badge = config.chat.show_platform_badge;
         state.max_messages = config.chat.max_visible_messages;
@@ -119,6 +121,9 @@ fn save_channel_editor(host: &dyn Host, state: &mut ChannelEditorState) {
     config.twitch.enabled = state.enabled[0];
     config.kick.enabled = state.enabled[1];
     config.youtube.enabled = state.enabled[2];
+    config.chat.show_twitch = state.show[0];
+    config.chat.show_kick = state.show[1];
+    config.chat.show_youtube = state.show[2];
     config.twitch.channel = state.channels[0].trim().to_owned();
     config.kick.channel = state.channels[1].trim().to_owned();
     config.youtube.channel = state.channels[2].trim().to_owned();
@@ -208,7 +213,8 @@ fn draw_channel_editor(host: &dyn Host, event: &mut ScreenRenderPostEvent<'_>) {
         let row = y + 82.0 + i as f32 * 58.0;
         host.fill(event.batch, [x + 14.0, row, w - 28.0, 48.0], if state.focused == i { 0xD13A5878 } else { 0x90232F40 });
         host.text(event.batch, labels[i], [x + 24.0, row + 8.0], 0xFFFFFF, true);
-        host.text(event.batch, if state.enabled[i] { "ACTIVO" } else { "INACTIVO" }, [x + 104.0, row + 8.0], if state.enabled[i] { 0x72D6A0 } else { 0xF0A0A0 }, false);
+        host.text(event.batch, if state.enabled[i] { "Conectar: SI" } else { "Conectar: NO" }, [x + 104.0, row + 8.0], if state.enabled[i] { 0x72D6A0 } else { 0xF0A0A0 }, false);
+        host.text(event.batch, if state.show[i] { "Mostrar: SI" } else { "Mostrar: NO" }, [x + 218.0, row + 8.0], if state.show[i] { 0x72D6A0 } else { 0xF0A0A0 }, false);
         let value = if state.channels[i].is_empty() { "(sin canal)" } else { &state.channels[i] };
         host.text(event.batch, value, [x + 24.0, row + 29.0], 0xD6E2F0, false);
         host.text(event.batch, "Editar", [x + w - 72.0, row + 18.0], 0xFFFFFF, true);
@@ -238,7 +244,8 @@ fn click_channel_editor(host: &dyn Host, event: &mut ScreenMouseButtonPressedPre
         let i = ((my - (y + 82.0)) / 58.0).floor() as usize;
         if i < 3 {
             state.focused = i;
-            if mx > x + w - 100.0 { state.enabled[i] = !state.enabled[i]; }
+            if mx >= x + 90.0 && mx < x + 200.0 { state.enabled[i] = !state.enabled[i]; }
+            else if mx >= x + 200.0 && mx < x + 300.0 { state.show[i] = !state.show[i]; }
         }
         return Flow::Cancel;
     }
