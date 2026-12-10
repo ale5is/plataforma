@@ -339,7 +339,9 @@ fn open_reward_editor(host: &mut dyn Host) {
 }
 
 fn save_reward_editor(host: &dyn Host, state: &mut RewardEditorState) {
-    if let Err(error) = apply_reward_draft(state) { state.status = error; return; }
+    if !state.rewards.is_empty() {
+        if let Err(error) = apply_reward_draft(state) { state.status = error; return; }
+    }
     let content = economy::Reward::serialize_catalogue(&state.rewards);
     let result = (|| -> Result<(), String> {
         let directory = host.config_dir()?;
@@ -348,11 +350,19 @@ fn save_reward_editor(host: &dyn Host, state: &mut RewardEditorState) {
         std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
         let temporary = path.with_extension("txt.tmp");
         std::fs::write(&temporary, content).map_err(|error| error.to_string())?;
-        #[cfg(windows)]
         if path.exists() {
-            std::fs::remove_file(&path).map_err(|error| error.to_string())?;
+            let backup = path.with_extension("txt.bak");
+            let _ = std::fs::remove_file(&backup);
+            std::fs::rename(&path, &backup).map_err(|error| error.to_string())?;
+            if let Err(error) = std::fs::rename(&temporary, &path) {
+                let _ = std::fs::rename(&backup, &path);
+                let _ = std::fs::remove_file(&temporary);
+                return Err(error.to_string());
+            }
+            let _ = std::fs::remove_file(backup);
+        } else {
+            std::fs::rename(&temporary, &path).map_err(|error| error.to_string())?;
         }
-        std::fs::rename(&temporary, &path).map_err(|error| error.to_string())?;
         Ok(())
     })();
     match result {
@@ -492,7 +502,9 @@ fn click_reward_editor(host: &dyn Host, event: &mut ScreenMouseButtonPressedPreE
     }
     if (y + 370.0..y + 398.0).contains(&my) {
         if mx < x + 78.0 {
-            if let Err(error) = apply_reward_draft(&mut state) { state.status = error; return Flow::Cancel; }
+            if !state.rewards.is_empty() {
+                if let Err(error) = apply_reward_draft(&mut state) { state.status = error; return Flow::Cancel; }
+            }
             let id = format!("reward_{}", state.rewards.len() + 1);
             let mut unique = id.clone();
             let mut suffix = 2;
