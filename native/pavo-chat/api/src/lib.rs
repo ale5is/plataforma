@@ -799,11 +799,8 @@ impl Hooks for PavoChat {
         }
     }
 
-    fn client_stopping(&self, host: &dyn Host, _event: &mut ClientStoppingEvent) {
-        let config = settings::current();
-        let directory = host.config_dir().unwrap_or_else(|_| std::env::current_dir().unwrap_or_default());
-        let path = directory.join(config.pavocoins.balance_file);
-        if let Err(error) = runtime::save_ledger(&path) {
+    fn client_stopping(&self, _host: &dyn Host, _event: &mut ClientStoppingEvent) {
+        if let Err(error) = runtime::flush_ledger() {
             log::warn!("Pavo Chat: final PavoCoins ledger flush failed: {error}");
         } else {
             log::info!("Pavo Chat: final PavoCoins ledger flush completed");
