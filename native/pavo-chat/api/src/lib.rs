@@ -10,7 +10,7 @@ mod settings;
 pub mod runtime;
 
 use horizon_client::mod_api::{
-    CommandEvent, CommandsEvent, ConfigLoadingEvent, ConfigReloadingEvent, Flow, Hooks, Host,
+    ClientStoppingEvent, CommandEvent, CommandsEvent, ConfigLoadingEvent, ConfigReloadingEvent, Flow, Hooks, Host,
     GuiLayerPostEvent, NativeConfig, NativeConfigKind, NativeMod, RegisterConfigsEvent, ScreenMouseButtonPressedPreEvent,
     ModsEvent, ScreenRenderPostEvent, ScreenCharTypedPreEvent, ScreenKeyPressedPreEvent, SettingsClickEvent, SettingsEvent, Text,
 };
@@ -796,6 +796,16 @@ impl Hooks for PavoChat {
                 }
                 _ => {}
             }
+        }
+    }
+
+    fn client_stopping(&self, _host: &dyn Host, _event: &mut ClientStoppingEvent<'_>) {
+        let config = settings::current();
+        let path = std::env::current_dir().unwrap_or_default().join(config.pavocoins.balance_file);
+        if let Err(error) = runtime::save_ledger(&path) {
+            log::warn!("Pavo Chat: final PavoCoins ledger flush failed: {error}");
+        } else {
+            log::info!("Pavo Chat: final PavoCoins ledger flush completed");
         }
     }
 
