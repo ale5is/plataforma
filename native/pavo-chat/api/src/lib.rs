@@ -721,7 +721,7 @@ impl Hooks for PavoChat {
                     _ => {}
                 }
             } else {
-                match state.focused.min(2) {
+                match state.focused.min(3) {
                     0 if !event.c.is_control() => { if state.coins_name.chars().count() < 24 { state.coins_name.push(event.c); appended = true; } }
                     1 if event.c.is_ascii_digit() => { if state.coins_interval.len() < 4 { state.coins_interval.push(event.c); appended = true; } }
                     2 if event.c.is_ascii_digit() => { if state.coins_points.len() < 8 { state.coins_points.push(event.c); appended = true; } }
@@ -780,7 +780,7 @@ impl Hooks for PavoChat {
                         event.canceled = true;
                     }
                     "key.keyboard.tab" => {
-                        let count = if state.page == 0 || state.page == 2 { 3 } else { 7 };
+                        let count = if state.page == 0 { 3 } else if state.page == 2 { 4 } else { 7 };
                         state.focused = (state.focused + 1) % count;
                         event.canceled = true;
                     }
