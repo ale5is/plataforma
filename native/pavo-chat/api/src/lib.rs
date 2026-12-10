@@ -799,7 +799,7 @@ impl Hooks for PavoChat {
         }
     }
 
-    fn client_stopping(&self, host: &dyn Host, _event: &mut ClientStoppingEvent<'_>) {
+    fn client_stopping(&self, host: &dyn Host, _event: &mut ClientStoppingEvent) {
         let config = settings::current();
         let directory = host.config_dir().unwrap_or_else(|_| std::env::current_dir().unwrap_or_default());
         let path = directory.join(config.pavocoins.balance_file);
