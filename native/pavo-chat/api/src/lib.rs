@@ -1107,7 +1107,7 @@ mod tests {
         config.pavocoins.ignore_bots = false;
         config.pavocoins.bot_usernames = vec!["custombot".into(), "nightbot".into()];
 
-        let serialized = serialize_channel_config(&config);
+        let serialized = super::serialize_channel_config(&config);
         let parsed = crate::settings::Settings::parse(&serialized).unwrap();
 
         assert!(!parsed.chat.enabled);
