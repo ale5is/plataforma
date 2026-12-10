@@ -46,8 +46,8 @@ jobs:
             local metadata="$dir/build.json"
             test -s "$archive" || { echo "::error::Missing client archive in $dir"; return 1; }
             test -s "$sums" || { echo "::error::Missing SHA256SUMS in $dir"; return 1; }
-            unzip -tq "$archive"
-            unzip -p "$archive" PavoHorizon-BUILD.json > "$metadata"
+            unzip -tq "$archive" || { echo "::error::ZIP integrity check failed for $archive"; return 1; }
+            unzip -p "$archive" PavoHorizon-BUILD.json > "$metadata" || { echo "::error::Build metadata is missing from $archive"; return 1; }
             python3 - "$metadata" > "$dir/build-fields.txt" <<'PY'
           import json, sys
           with open(sys.argv[1], encoding="utf-8-sig") as f:
@@ -66,7 +66,7 @@ jobs:
               echo "::error::Client package metadata does not match Windows x64 PavoHorizon."
               return 1
             }
-            (cd "$dir" && sha256sum --check --strict SHA256SUMS)
+            (cd "$dir" && sha256sum --check --strict SHA256SUMS) || { echo "::error::SHA-256 validation failed for $archive"; return 1; }
             local tag="client@$version"
             if [[ "$tag" != "$expected_tag" ]]; then
               echo "::warning::Artifact metadata is $tag, not $expected_tag; refusing to publish it under the wrong version."
@@ -74,7 +74,7 @@ jobs:
             fi
             local tag_sha
             tag_sha="$(git ls-remote --tags origin "refs/tags/$tag" "refs/tags/$tag^{}" |
-              awk '/\^\{\}$/ { peeled=$1 } END { if (peeled != "") print peeled; else if (NR > 0) print $1 }')"
+              awk '/\^\{\}$/ { peeled=$1 } END { if (peeled != "") print peeled; else if (NR > 0) print $1 }')" || { echo "::error::Could not read immutable tag $tag"; return 1; }
             [[ -n "$tag_sha" && "$tag_sha" == "$commit" ]] || {
               echo "::error::Immutable tag $tag does not point to the package commit $commit."
               return 1
@@ -98,10 +98,10 @@ jobs:
               --repo "$GITHUB_REPOSITORY" \
               --title "PavoHorizon client@$version" \
               --notes "Official unsigned PavoHorizon Windows x64 client release. This version has its own immutable tag; earlier stable versions remain available for rollback. SHA-256 detects accidental corruption only; it is not a digital signature. Minecraft JAR files are not bundled." \
-              --verify-tag
+              --verify-tag || { echo "::error::Could not create immutable release $tag"; return 1; }
             local release_id
-            release_id="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" --jq '.id')"
-            gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/$release_id" -f make_latest=false >/dev/null
+            release_id="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" --jq '.id')" || { echo "::error::Could not verify created release $tag"; return 1; }
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/$release_id" -f make_latest=false >/dev/null || { echo "::error::Could not mark $tag as non-latest"; return 1; }
             echo "Published immutable release $tag ($archive_sha)."
           }
 
