@@ -33,9 +33,11 @@ pub struct PendingAction {
     pub user_id: Option<String>,
     pub reward_id: Option<String>,
 }
-#[cfg(not(test))]
-static LEDGER_INITIALIZED: OnceLock<()> = OnceLock::new();
 static LEDGER_PATH: OnceLock<RwLock<Option<PathBuf>>> = OnceLock::new();
+#[cfg(not(test))]
+static LEDGER_ACTIVE_PATH: OnceLock<Mutex<Option<PathBuf>>> = OnceLock::new();
+#[cfg(not(test))]
+static LEDGER_SWITCH_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
 #[cfg(not(test))]
 static LEDGER_LOAD_FAILED: AtomicBool = AtomicBool::new(false);
 
@@ -54,27 +56,55 @@ fn configured_ledger_path() -> PathBuf {
 
 #[cfg(not(test))]
 fn ensure_ledger_loaded() {
-    LEDGER_INITIALIZED.get_or_init(|| {
-        let path = configured_ledger_path();
-        if path.exists() {
-            if let Err(error) = load_ledger(&path) {
+    let path = configured_ledger_path();
+    let switch_lock = LEDGER_SWITCH_LOCK.get_or_init(|| Mutex::new(()));
+    let Ok(_switch_guard) = switch_lock.lock() else { return; };
+    let active_path = LEDGER_ACTIVE_PATH.get_or_init(|| Mutex::new(None));
+    let Ok(mut active_path) = active_path.lock() else { return; };
+    if active_path.as_ref() == Some(&path) {
+        return;
+    }
+
+    let runtime = RUNTIME.get_or_init(|| Mutex::new(Runtime::default()));
+    let Ok(mut runtime) = runtime.lock() else { return; };
+
+    // Flush the previous profile/config target before switching to another
+    // ledger filename. A failed previous load is never overwritten.
+    if let Some(previous_path) = active_path.as_ref() {
+        if !LEDGER_LOAD_FAILED.load(Ordering::Acquire) {
+            if let Err(error) = runtime.economy.save_atomic(previous_path) {
+                log::warn!("Pavo Chat: could not flush previous PavoCoins ledger before changing files: {error}");
+            }
+        }
+    }
+
+    LEDGER_LOAD_FAILED.store(false, Ordering::Release);
+    if path.exists() {
+        match Economy::load(&path) {
+            Ok(economy) => runtime.economy = economy,
+            Err(error) => {
                 LEDGER_LOAD_FAILED.store(true, Ordering::Release);
                 log::warn!("Pavo Chat: could not load PavoCoins ledger; refusing to overwrite it: {error}");
             }
         }
-    });
+    } else {
+        runtime.economy = Economy::default();
+    }
+    *active_path = Some(path);
 }
 
 #[cfg(not(test))]
-fn persist_ledger(runtime: &Runtime) {
+fn ledger_available() -> bool {
+    !LEDGER_LOAD_FAILED.load(Ordering::Acquire)
+}
+
+#[cfg(not(test))]
+fn persist_ledger(runtime: &Runtime) -> Result<(), String> {
     if LEDGER_LOAD_FAILED.load(Ordering::Acquire) {
-        log::warn!("Pavo Chat: ledger was not loaded; refusing to overwrite the existing file");
-        return;
+        return Err("the configured PavoCoins ledger is unavailable; the existing file was left untouched".into());
     }
     let path = configured_ledger_path();
-    if let Err(error) = runtime.economy.save_atomic(&path) {
-        log::warn!("Pavo Chat: could not save PavoCoins ledger: {error}");
-    }
+    runtime.economy.save_atomic(&path)
 }
 
 // Unit tests must not read or write a developer's real PavoCoins file.
@@ -82,7 +112,10 @@ fn persist_ledger(runtime: &Runtime) {
 fn ensure_ledger_loaded() {}
 
 #[cfg(test)]
-fn persist_ledger(_runtime: &Runtime) {}
+fn ledger_available() -> bool { true }
+
+#[cfg(test)]
+fn persist_ledger(_runtime: &Runtime) -> Result<(), String> { Ok(()) }
 
 /// Accept one normalized provider message. The provider adapter must authenticate
 /// the source and supply the provider's stable user ID and unique event ID.
@@ -114,11 +147,13 @@ pub fn ingest(message: ChatMessage, streamer_player: &str, now: Instant) -> Inge
     }
 
     if config.pavocoins.enabled
+        && ledger_available()
         && !(config.pavocoins.ignore_bots && (
             message.is_bot || config.pavocoins.matches_bot(&message.user_id, &message.display_name)
         ))
         && !(config.pavocoins.ignore_owner && message.is_owner)
     {
+        let previous_economy = runtime.economy.clone();
         let awarded = runtime.economy.award(
             &message.platform,
             &message.user_id,
@@ -128,18 +163,21 @@ pub fn ingest(message: ChatMessage, streamer_player: &str, now: Instant) -> Inge
             now,
         );
         if awarded > 0 {
-            persist_ledger(&runtime);
+            if let Err(error) = persist_ledger(&runtime) {
+                runtime.economy = previous_economy;
+                log::warn!("Pavo Chat: PavoCoins award was rolled back because the ledger could not be saved: {error}");
+            }
         }
     }
 
     let mut words = message.body.split_whitespace();
     let Some(command) = words.next() else { return IngestResult::MessageAccepted; };
     let result = match command.to_ascii_lowercase().as_str() {
-        "!coins" if config.pavocoins.enabled => {
+        "!coins" if config.pavocoins.enabled && ledger_available() => {
             let balance = runtime.economy.balance(&message.platform, &message.user_id);
             IngestResult::Reply(format!("{} de {}: {}", config.pavocoins.display_name, message.display_name, balance))
         }
-        "!shop" if config.pavocoins.enabled => {
+        "!shop" if config.pavocoins.enabled && ledger_available() => {
             let catalogue = rewards();
             if catalogue.is_empty() {
                 IngestResult::Reply("La tienda no tiene recompensas configuradas.".into())
@@ -148,7 +186,7 @@ pub fn ingest(message: ChatMessage, streamer_player: &str, now: Instant) -> Inge
                 IngestResult::Reply(entries)
             }
         }
-        "!redeem" if config.pavocoins.enabled => {
+        "!redeem" if config.pavocoins.enabled && ledger_available() => {
             let id = words.next();
             if id.is_none() || words.next().is_some() {
                 IngestResult::Reply("Uso: !redeem <id>".into())
@@ -212,10 +250,14 @@ pub fn complete_redemption(platform: &str, user_id: &str, reward_id: &str) -> Re
         runtime.pending_redemptions.remove(&key);
         return Err("redemption reservation expired".into());
     }
+    let previous_economy = runtime.economy.clone();
     runtime.economy.commit_redeem(platform, user_id, &reward, now)
         .map_err(|error| error.to_owned())?;
+    if let Err(error) = persist_ledger(&runtime) {
+        runtime.economy = previous_economy;
+        return Err(format!("could not persist redemption; charge was rolled back: {error}"));
+    }
     runtime.pending_redemptions.remove(&key);
-    persist_ledger(&runtime);
     Ok(())
 }
 
@@ -244,12 +286,16 @@ pub fn confirm_pending_redemption() -> Result<String, String> {
         runtime.pending_redemptions.remove(&key);
         return Err("La recompensa ya no existe; no se descontaron puntos.".into());
     };
+    let previous_economy = runtime.economy.clone();
     if let Err(error) = runtime.economy.commit_redeem(&key.0, &key.1, &reward, now) {
         runtime.pending_redemptions.remove(&key);
         return Err(error.to_owned());
     }
+    if let Err(error) = persist_ledger(&runtime) {
+        runtime.economy = previous_economy;
+        return Err(format!("No se pudo guardar el saldo; no se descontaron puntos y el canje sigue pendiente: {error}"));
+    }
     runtime.pending_redemptions.remove(&key);
-    persist_ledger(&runtime);
     Ok(format!("Canje de {} confirmado. Se descontaron {} puntos.", reward.name, reward.cost))
 }
 
