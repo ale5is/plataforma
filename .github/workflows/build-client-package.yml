@@ -4,7 +4,7 @@ on:
   pull_request:
     branches:
       - main
-    types: [opened, synchronize, reopened, ready_for_review, closed]
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - ".github/workflows/build-client-package.yml"
       - ".github/scripts/package-pavohorizon-windows.ps1"
@@ -29,7 +29,6 @@ on:
       - main
       - feat/controller-gameplay-guide
     paths:
-      - ".github/workflows/build-client-package.yml"
       - ".github/scripts/package-pavohorizon-windows.ps1"
       - "tools/ci/download-reference-client.sh"
       - "Cargo.toml"
@@ -49,6 +48,8 @@ permissions:
   contents: read
 
 concurrency:
+  # Serialize main-branch pushes and the retry schedule so a scheduled build
+  # cannot race a just-started stable publication for the same client commit.
   group: pavohorizon-client-package-v2-${{ github.ref }}
   cancel-in-progress: false
 
@@ -58,7 +59,12 @@ jobs:
     outputs:
       should_build: ${{ steps.check.outputs.should_build }}
     steps:
-      - name: Skip scheduled builds for an already-published commit
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Validate GitHub Actions workflow syntax
+        uses: rhysd/actionlint@v1.7.7
+      - name: Skip builds for an already-published commit
         id: check
         shell: bash
         env:
@@ -66,18 +72,25 @@ jobs:
           HEAD_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
-          if [[ "$EVENT_NAME" != "schedule" ]]; then
-            echo "should_build=true" >> "$GITHUB_OUTPUT"
-            exit 0
+          latest_client_sha="$(git ls-remote --tags origin refs/tags/client | awk 'NR == 1 { print $1 }')"
+          if [[ -n "$latest_client_sha" ]]; then
+            git fetch --no-tags origin "$latest_client_sha"
+            if git merge-base --is-ancestor "$HEAD_SHA" "$latest_client_sha"; then
+              echo "Client commit $HEAD_SHA is already included in the published stable client; skipping."
+              echo "should_build=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            if [[ "$EVENT_NAME" == "schedule" ]]; then
+              changed_files="$(git diff --name-only "$latest_client_sha" "$HEAD_SHA")"
+              if ! grep -Eq '^(Cargo\.toml|Cargo\.lock|LICENSE|THIRD_PARTY_NOTICES\.md|\.github/scripts/package-pavohorizon-windows\.ps1|crates/|mods/horizon/src/|native-hooks\.json|research-lock\.json|tools/prepare_native_client\.py|tools/ci/(download-reference-client\.sh|prepare-pavohorizon-exporters\.py|verify-pavohorizon-exporters\.py|reference-client-release-key\.txt))' <<< "$changed_files"; then
+                echo "No client source or package-input changes since the latest stable build; skipping scheduled client compilation."
+                echo "should_build=false" >> "$GITHUB_OUTPUT"
+                exit 0
+              fi
+            fi
           fi
-          tags="$(git ls-remote --tags https://github.com/ale5is/plataforma.git 'refs/tags/client@*' 'refs/tags/client@*^{}')"
-          if printf '%s\n' "$tags" | awk -v sha="$HEAD_SHA" '$1 == sha { found=1 } END { exit !found }'; then
-            echo "Client commit $HEAD_SHA is already published; skipping scheduled build."
-            echo "should_build=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "Unpublished client commit $HEAD_SHA found; building."
-            echo "should_build=true" >> "$GITHUB_OUTPUT"
-          fi
+          echo "Unpublished client changes found for $HEAD_SHA; building."
+          echo "should_build=true" >> "$GITHUB_OUTPUT"
 
   build:
     needs: preflight
@@ -136,6 +149,7 @@ jobs:
           major, minor, patch = max(versions)
           if ((sys.argv[2] == "push" and sys.argv[3] == "refs/heads/main") or
               (sys.argv[2] == "schedule") or
+              (sys.argv[2] == "workflow_dispatch" and sys.argv[3] == "refs/heads/main") or
               (sys.argv[2] == "pull_request" and sys.argv[4] == "closed" and sys.argv[5] == "true")):
               if patch == 2**64 - 1:
                   raise SystemExit("Cannot safely increment the current client patch version.")
@@ -230,14 +244,15 @@ jobs:
     if: >-
       needs.build.result == 'success' &&
       ((github.event_name == 'push' && github.ref == 'refs/heads/main') ||
-       (github.event_name == 'pull_request' && github.event.action == 'closed' &&
-        github.event.pull_request.merged == true && github.event.pull_request.base.ref == 'main') ||
-       (github.event_name == 'schedule' && github.ref == 'refs/heads/main'))
+       (github.event_name == 'schedule' && github.ref == 'refs/heads/main') ||
+       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))
     runs-on: ubuntu-latest
+    timeout-minutes: 120
     concurrency:
       group: pavohorizon-client-release
       cancel-in-progress: false
     permissions:
+      actions: read
       contents: write
     steps:
       - uses: actions/checkout@v4
@@ -280,6 +295,36 @@ jobs:
           fi
           (cd dist && sha256sum PavoHorizon-client-windows-x64.zip > SHA256SUMS && sha256sum --check --strict SHA256SUMS)
 
+      - name: Require resource-pack safety checks to pass before publishing
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          for ((attempt = 1; attempt <= 360; attempt++)); do
+            runs="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/check-resource-pack-textures.yml/runs?head_sha=$HEAD_SHA&per_page=20")"
+            check="$(jq -c --arg sha "$HEAD_SHA" '.workflow_runs
+              | map(select(.head_sha == $sha and .head_branch == "main"))
+              | sort_by(.created_at) | last // empty' <<< "$runs")"
+            if [[ -n "$check" ]]; then
+              status="$(jq -r '.status' <<< "$check")"
+              conclusion="$(jq -r '.conclusion // empty' <<< "$check")"
+              if [[ "$status" == "completed" ]]; then
+                if [[ "$conclusion" == "success" ]]; then
+                  echo "Resource-pack and renderer validation passed for $HEAD_SHA."
+                  exit 0
+                fi
+                echo "::error::Resource-pack and renderer validation ended with '$conclusion'; refusing to publish."
+                exit 1
+              fi
+            fi
+            echo "Waiting for resource-pack safety validation for $HEAD_SHA (attempt $attempt/360)..."
+            sleep 15
+          done
+          echo "::error::Timed out waiting for resource-pack and renderer validation; refusing to publish."
+          exit 1
+
       - name: Require a strictly newer immutable client release
         shell: bash
         env:
@@ -320,7 +365,7 @@ jobs:
               raise SystemExit(f"Immutable client tag client@{sys.argv[2]} already exists.")
           PY
 
-      - name: Update stable client tag after package validation
+      - name: Create immutable client version tag
         shell: bash
         env:
           CLIENT_VERSION: ${{ needs.build.outputs.client_version }}
@@ -335,8 +380,53 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git tag "$immutable_tag" "$GITHUB_SHA"
           git push origin "refs/tags/$immutable_tag"
+
+      - name: Publish immutable client version release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: client@${{ needs.build.outputs.client_version }}
+          target_commitish: ${{ github.sha }}
+          name: PavoHorizon client@${{ needs.build.outputs.client_version }}
+          body: |
+            Official PavoHorizon Windows x64 client release.
+
+            This version has its own immutable tag; earlier stable versions remain available for rollback.
+            The ZIP is unsigned. SHA-256 detects accidental corruption only; it is not a digital signature.
+            Minecraft JAR files are not bundled; required game files are prepared from the player's own Minecraft installation.
+          files: |
+            dist/PavoHorizon-client-windows-x64.zip
+            dist/SHA256SUMS
+          fail_on_unmatched_files: true
+          draft: false
+          prerelease: false
+          make_latest: false
+
+      - name: Move mutable client channel tag after immutable release is published
+        shell: bash
+        run: |
+          set -euo pipefail
           git tag -f client "$GITHUB_SHA"
           git push origin refs/tags/client --force
+
+      - name: Remove old assets from the mutable client channel
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          release_id="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/client" --jq '.id' 2>/dev/null || true)"
+          if [[ -z "$release_id" ]]; then
+            echo "No existing mutable client release; nothing to replace."
+            exit 0
+          fi
+          for name in PavoHorizon-client-windows-x64.zip SHA256SUMS; do
+            asset_id="$(gh api "repos/$GITHUB_REPOSITORY/releases/$release_id/assets" \
+              --jq ".[] | select(.name == \"$name\") | .id" | head -n 1)"
+            if [[ -n "$asset_id" ]]; then
+              gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/assets/$asset_id"
+              echo "Removed previous mutable channel asset $name."
+            fi
+          done
 
       - name: Publish the stable client channel release
         uses: softprops/action-gh-release@v2
@@ -353,7 +443,6 @@ jobs:
           files: |
             dist/PavoHorizon-client-windows-x64.zip
             dist/SHA256SUMS
-          overwrite_files: true
           fail_on_unmatched_files: true
           draft: false
           prerelease: false

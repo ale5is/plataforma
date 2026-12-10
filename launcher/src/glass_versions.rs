@@ -219,7 +219,7 @@ impl Launcher {
                             let release = release.clone();
                             button
                                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                                    this.install_pavo_build(&release, cx);
+                                    this.install_pavo_build(&release, true, cx);
                                     cx.notify();
                                 }))
                                 .into_any_element()

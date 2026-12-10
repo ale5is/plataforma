@@ -249,7 +249,6 @@ jobs:
           files: |
             dist/PavoHorizon-client-windows-x64.zip
             dist/SHA256SUMS
-          overwrite_files: false
           fail_on_unmatched_files: true
           draft: false
           prerelease: false
