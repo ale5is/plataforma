@@ -799,9 +799,10 @@ impl Hooks for PavoChat {
         }
     }
 
-    fn client_stopping(&self, _host: &dyn Host, _event: &mut ClientStoppingEvent<'_>) {
+    fn client_stopping(&self, host: &dyn Host, _event: &mut ClientStoppingEvent<'_>) {
         let config = settings::current();
-        let path = std::env::current_dir().unwrap_or_default().join(config.pavocoins.balance_file);
+        let directory = host.config_dir().unwrap_or_else(|_| std::env::current_dir().unwrap_or_default());
+        let path = directory.join(config.pavocoins.balance_file);
         if let Err(error) = runtime::save_ledger(&path) {
             log::warn!("Pavo Chat: final PavoCoins ledger flush failed: {error}");
         } else {
@@ -884,7 +885,7 @@ impl Hooks for PavoChat {
         );
     }
 
-    fn config_loading(&self, _host: &mut dyn Host, event: &mut ConfigLoadingEvent<'_>) {
+    fn config_loading(&self, host: &mut dyn Host, event: &mut ConfigLoadingEvent<'_>) {
         let config = event.config;
         if config.mod_id != "pavo_chat" {
             return;
@@ -897,6 +898,7 @@ impl Hooks for PavoChat {
         match settings::Settings::parse(&config.text) {
             Ok(settings) => {
                 settings::replace(settings);
+                if let Ok(directory) = host.config_dir() { runtime::set_ledger_path(directory.join(settings::current().pavocoins.balance_file)); }
                 log::info!("Pavo Chat: loaded client configuration");
             }
             Err(error) => {
@@ -905,7 +907,7 @@ impl Hooks for PavoChat {
         }
     }
 
-    fn config_reloading(&self, _host: &mut dyn Host, event: &mut ConfigReloadingEvent<'_>) {
+    fn config_reloading(&self, host: &mut dyn Host, event: &mut ConfigReloadingEvent<'_>) {
         let config = event.config;
         if config.mod_id != "pavo_chat" {
             return;
@@ -918,6 +920,7 @@ impl Hooks for PavoChat {
         match settings::Settings::parse(&config.text) {
             Ok(settings) => {
                 settings::replace(settings);
+                if let Ok(directory) = host.config_dir() { runtime::set_ledger_path(directory.join(settings::current().pavocoins.balance_file)); }
                 log::info!("Pavo Chat: reloaded client configuration");
             }
             Err(error) => {
