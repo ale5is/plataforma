@@ -585,8 +585,9 @@ fn click_reward_editor(host: &dyn Host, event: &mut ScreenMouseButtonPressedPreE
         }
         if mx < x + 154.0 {
             if state.selected < state.rewards.len() {
-                state.rewards.remove(state.selected);
-                state.selected = state.selected.min(state.rewards.len().saturating_sub(1));
+                let selected = state.selected;
+                state.rewards.remove(selected);
+                state.selected = selected.min(state.rewards.len().saturating_sub(1));
                 state.page = state.selected / EDITOR_PAGE_SIZE;
                 load_reward_draft(&mut state);
                 state.status = "Recompensa eliminada; guarda para confirmar.".into();
@@ -608,7 +609,8 @@ fn click_reward_editor(host: &dyn Host, event: &mut ScreenMouseButtonPressedPreE
         }
         if mx < x + 354.0 {
             if let Err(error) = apply_reward_draft(&mut state) { state.status = error; return Flow::Cancel; }
-            if let Some(reward) = state.rewards.get_mut(state.selected) {
+            let selected = state.selected;
+            if let Some(reward) = state.rewards.get_mut(selected) {
                 if reward.commands.len() < 12 { reward.commands.push("say {player} nuevo comando".into()); }
             }
             load_reward_draft(&mut state);
@@ -703,153 +705,244 @@ impl Hooks for PavoChat {
         click_reward_editor(host, event)
     }
 
-    fn screen_char_typed_pre(&self, host: &dyn Host, event: &mut ScreenCharTypedPreEvent<'_>) {
-        if host.mod_screen() != Some("pavo_chat") || event.c.is_control() { return; }
-        if channel_editor().lock().map(|s| s.active).unwrap_or(false) {
-            let Ok(mut state) = channel_editor().lock() else { return; };
+    fn screen_char_typed_pre(
+        &self,
+        host: &dyn Host,
+        event: &mut ScreenCharTypedPreEvent<'_>,
+    ) -> Flow {
+        if host.mod_screen() != Some("pavo_chat")
+            || event.screen.id != "mod"
+            || event.c.is_control()
+        {
+            return Flow::Continue;
+        }
+
+        if channel_editor().lock().map(|state| state.active).unwrap_or(false) {
+            let Ok(mut state) = channel_editor().lock() else {
+                return Flow::Continue;
+            };
             let mut appended = false;
             if state.page == 0 {
                 let value = &mut state.channels[state.focused.min(2)];
-                if value.chars().count() < 100 && !event.c.is_whitespace() { value.push(event.c); appended = true; }
+                if value.chars().count() < 100 && !event.c.is_whitespace() {
+                    value.push(event.c);
+                    appended = true;
+                }
             } else if state.page == 1 {
                 let field = state.focused.min(6);
                 match field {
                     0 | 2 | 4 => {
                         let target = &mut state.display_names[field / 2];
-                        if target.chars().count() < 20 && !event.c.is_control() { target.push(event.c); appended = true; }
+                        if target.chars().count() < 20 {
+                            target.push(event.c);
+                            appended = true;
+                        }
                     }
                     1 | 3 | 5 => {
                         if event.c.is_ascii_hexdigit() || event.c == '#' {
                             let target = &mut state.colors[field / 2];
-                            if target.len() < 7 { target.push(event.c); appended = true; }
+                            if target.len() < 7 {
+                                target.push(event.c);
+                                appended = true;
+                            }
                         }
                     }
                     6 => {
-                        if state.message_format.chars().count() < 100 && !event.c.is_control() { state.message_format.push(event.c); appended = true; }
+                        if state.message_format.chars().count() < 100 {
+                            state.message_format.push(event.c);
+                            appended = true;
+                        }
                     }
                     _ => {}
                 }
             } else {
                 match state.focused {
-                    0 if !event.c.is_control() => { if state.coins_name.chars().count() < 24 { state.coins_name.push(event.c); appended = true; } }
-                    1 if event.c.is_ascii_digit() => { if state.coins_interval.len() < 4 { state.coins_interval.push(event.c); appended = true; } }
-                    2 if event.c.is_ascii_digit() => { if state.coins_points.len() < 8 { state.coins_points.push(event.c); appended = true; } }
-                    3 if !event.c.is_control() => { if state.bot_usernames.chars().count() < 512 { state.bot_usernames.push(event.c); appended = true; } }
+                    0 if state.coins_name.chars().count() < 24 => {
+                        state.coins_name.push(event.c);
+                        appended = true;
+                    }
+                    1 if event.c.is_ascii_digit() && state.coins_interval.len() < 4 => {
+                        state.coins_interval.push(event.c);
+                        appended = true;
+                    }
+                    2 if event.c.is_ascii_digit() && state.coins_points.len() < 8 => {
+                        state.coins_points.push(event.c);
+                        appended = true;
+                    }
+                    3 if state.bot_usernames.chars().count() < 512 => {
+                        state.bot_usernames.push(event.c);
+                        appended = true;
+                    }
                     _ => {}
                 }
             }
-            if appended { event.canceled = true; }
-            return;
+            return if appended { Flow::Cancel } else { Flow::Continue };
         }
-        let Ok(mut state) = editor_state().lock() else { return; };
-        let field = state.focused;
-        let appended = match field {
+
+        let Ok(mut state) = editor_state().lock() else {
+            return Flow::Continue;
+        };
+        if !state.active {
+            return Flow::Continue;
+        }
+
+        let appended = match state.focused {
             0 if event.c.is_ascii_alphanumeric() || matches!(event.c, '_' | '-') => {
-                if state.draft_id.len() < 32 { state.draft_id.push(event.c); true } else { false }
+                if state.draft_id.len() < 32 {
+                    state.draft_id.push(event.c);
+                    true
+                } else {
+                    false
+                }
             }
             1 if !event.c.is_control() => {
-                if state.draft_name.chars().count() < 64 { state.draft_name.push(event.c); true } else { false }
+                if state.draft_name.chars().count() < 64 {
+                    state.draft_name.push(event.c);
+                    true
+                } else {
+                    false
+                }
             }
             2 if event.c.is_ascii_digit() => {
-                if state.draft_cost.len() < 12 { state.draft_cost.push(event.c); true } else { false }
+                if state.draft_cost.len() < 20 {
+                    state.draft_cost.push(event.c);
+                    true
+                } else {
+                    false
+                }
             }
             3 if !event.c.is_control() => {
-                if state.draft_commands.len() < 2048 { state.draft_commands.push(event.c); true } else { false }
+                if state.draft_commands.chars().count() < 4096 {
+                    state.draft_commands.push(event.c);
+                    true
+                } else {
+                    false
+                }
             }
             _ => false,
         };
-        if appended { event.canceled = true; }
+        if appended { Flow::Cancel } else { Flow::Continue }
     }
 
-    fn screen_key_pressed_pre(&self, host: &dyn Host, event: &mut ScreenKeyPressedPreEvent<'_>) {
-        if host.mod_screen() != Some("pavo_chat") { return; }
-        if channel_editor().lock().map(|s| s.active).unwrap_or(false) {
-            if let Ok(mut state) = channel_editor().lock() {
-                match event.key {
-                    "key.keyboard.escape" => { state.close_requested = true; event.canceled = true; }
-                    "key.keyboard.backspace" => {
-                        if state.page == 0 {
-                            if let Some((index, _)) = state.channels[state.focused.min(2)].char_indices().last() { state.channels[state.focused.min(2)].truncate(index); }
-                        } else if state.page == 1 {
-                            match state.focused.min(6) {
-                                0 | 2 | 4 => { state.display_names[state.focused / 2].pop(); }
-                                1 | 3 | 5 => { state.colors[state.focused / 2].pop(); }
-                                6 => { state.message_format.pop(); }
-                                _ => {}
-                            }
-                        } else {
-                            match state.focused {
-                                0 => { state.coins_name.pop(); }
-                                1 => { state.coins_interval.pop(); }
-                                2 => { state.coins_points.pop(); }
-                                3 => { state.bot_usernames.pop(); }
-                                _ => {}
-                            }
+    fn screen_key_pressed_pre(
+        &self,
+        host: &dyn Host,
+        event: &mut ScreenKeyPressedPreEvent<'_>,
+    ) -> Flow {
+        if host.mod_screen() != Some("pavo_chat") {
+            return Flow::Continue;
+        }
+
+        if channel_editor().lock().map(|state| state.active).unwrap_or(false) {
+            let Ok(mut state) = channel_editor().lock() else {
+                return Flow::Continue;
+            };
+            return match event.key {
+                "key.keyboard.escape" => {
+                    state.close_requested = true;
+                    Flow::Cancel
+                }
+                "key.keyboard.backspace" => {
+                    if state.page == 0 {
+                        let index = state.focused.min(2);
+                        if let Some((byte_index, _)) = state.channels[index].char_indices().last() {
+                            state.channels[index].truncate(byte_index);
                         }
-                        event.canceled = true;
-                    }
-                    "key.keyboard.tab" => {
-                        let count = if state.page == 0 { 3 } else { 7 };
-                        state.focused = (state.focused + 1) % count;
-                        event.canceled = true;
-                    }
-                    "key.keyboard.enter" => {
-                        if state.page == 2 {
-                            match state.focused {
-                                4 => state.coins_enabled = !state.coins_enabled,
-                                5 => state.ignore_bots = !state.ignore_bots,
-                                6 => state.ignore_owner = !state.ignore_owner,
-                                _ => save_channel_editor(host, &mut state),
-                            }
-                        } else {
-                            save_channel_editor(host, &mut state);
+                    } else if state.page == 1 {
+                        match state.focused.min(6) {
+                            0 | 2 | 4 => { state.display_names[state.focused / 2].pop(); }
+                            1 | 3 | 5 => { state.colors[state.focused / 2].pop(); }
+                            6 => { state.message_format.pop(); }
+                            _ => {}
                         }
-                        event.canceled = true;
+                    } else {
+                        match state.focused {
+                            0 => { state.coins_name.pop(); }
+                            1 => { state.coins_interval.pop(); }
+                            2 => { state.coins_points.pop(); }
+                            3 => { state.bot_usernames.pop(); }
+                            _ => {}
+                        }
                     }
-                    "key.keyboard.space" if state.page == 2 && state.focused >= 4 => {
+                    Flow::Cancel
+                }
+                "key.keyboard.tab" => {
+                    let count = if state.page == 0 { 3 } else { 7 };
+                    state.focused = (state.focused + 1) % count;
+                    Flow::Cancel
+                }
+                "key.keyboard.enter" => {
+                    if state.page == 2 {
                         match state.focused {
                             4 => state.coins_enabled = !state.coins_enabled,
                             5 => state.ignore_bots = !state.ignore_bots,
                             6 => state.ignore_owner = !state.ignore_owner,
-                            _ => {}
+                            _ => save_channel_editor(host, &mut state),
                         }
-                        event.canceled = true;
+                    } else {
+                        save_channel_editor(host, &mut state);
                     }
-                    _ => {}
+                    Flow::Cancel
                 }
-            }
-            return;
-        }
-        if let Ok(mut state) = editor_state().lock() {
-            match event.key {
-                "key.keyboard.escape" => { state.close_requested = true; event.canceled = true; }
-                "key.keyboard.backspace" => {
+                "key.keyboard.space" if state.page == 2 && state.focused >= 4 => {
                     match state.focused {
-                        0 => { state.draft_id.pop(); }
-                        1 => { state.draft_name.pop(); }
-                        2 => { state.draft_cost.pop(); }
-                        3 => { state.draft_commands.pop(); }
+                        4 => state.coins_enabled = !state.coins_enabled,
+                        5 => state.ignore_bots = !state.ignore_bots,
+                        6 => state.ignore_owner = !state.ignore_owner,
                         _ => {}
                     }
-                    event.canceled = true;
+                    Flow::Cancel
                 }
-                "key.keyboard.tab" => { state.focused = (state.focused + 1) % 4; event.canceled = true; }
-                "key.keyboard.enter" => {
-                    match apply_reward_draft(&mut state) {
-                        Ok(()) => state.status = "Cambios aplicados. Pulsa Guardar para persistirlos.".into(),
-                        Err(error) => state.status = error,
-                    }
-                    event.canceled = true;
-                }
-                "key.keyboard.up" | "key.keyboard.down" => {
-                    let count = state.draft_commands.split(";;").filter(|s| !s.trim().is_empty()).count().max(1);
-                    if event.key == "key.keyboard.up" { state.selected_command = state.selected_command.saturating_sub(1); }
-                    else { state.selected_command = (state.selected_command + 1).min(count - 1); }
-                    state.focused = 3;
-                    event.canceled = true;
-                }
-                _ => {}
+                _ => Flow::Continue,
+            };
+        }
+
+        let Ok(mut state) = editor_state().lock() else {
+            return Flow::Continue;
+        };
+        if !state.active {
+            return Flow::Continue;
+        }
+        match event.key {
+            "key.keyboard.escape" => {
+                state.close_requested = true;
+                Flow::Cancel
             }
+            "key.keyboard.backspace" => {
+                match state.focused {
+                    0 => { state.draft_id.pop(); }
+                    1 => { state.draft_name.pop(); }
+                    2 => { state.draft_cost.pop(); }
+                    3 => { state.draft_commands.pop(); }
+                    _ => {}
+                }
+                Flow::Cancel
+            }
+            "key.keyboard.tab" => {
+                state.focused = (state.focused + 1) % 4;
+                Flow::Cancel
+            }
+            "key.keyboard.enter" => {
+                match apply_reward_draft(&mut state) {
+                    Ok(()) => state.status = "Cambios aplicados. Pulsa Guardar para persistirlos.".into(),
+                    Err(error) => state.status = error,
+                }
+                Flow::Cancel
+            }
+            "key.keyboard.up" | "key.keyboard.down" => {
+                let count = state.draft_commands.split(";;")
+                    .filter(|command| !command.trim().is_empty())
+                    .count()
+                    .max(1);
+                if event.key == "key.keyboard.up" {
+                    state.selected_command = state.selected_command.saturating_sub(1);
+                } else {
+                    state.selected_command = (state.selected_command + 1).min(count - 1);
+                }
+                state.focused = 3;
+                Flow::Cancel
+            }
+            _ => Flow::Continue,
         }
     }
 
