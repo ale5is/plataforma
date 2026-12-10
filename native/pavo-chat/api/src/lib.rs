@@ -339,8 +339,16 @@ fn click_channel_editor(host: &dyn Host, event: &mut ScreenMouseButtonPressedPre
             else if mx < x + 190.0 { state.max_messages = (state.max_messages + 1).min(20); }
             return Flow::Cancel;
         }
-    } else if (y + 72.0..y + 275.0).contains(&my) {
+    } else if state.page == 1 && (y + 72.0..y + 275.0).contains(&my) {
         state.focused = ((my - (y + 72.0)) / 29.0).floor() as usize;
+        return Flow::Cancel;
+    } else if state.page == 2 && (y + 82.0..y + 208.0).contains(&my) {
+        state.focused = ((my - (y + 82.0)) / 42.0).floor() as usize;
+        return Flow::Cancel;
+    } else if state.page == 2 && my >= y + 216.0 && my < y + 272.0 {
+        if my < y + 244.0 { state.coins_enabled = !state.coins_enabled; }
+        else if mx < x + 220.0 { state.ignore_bots = !state.ignore_bots; }
+        else { state.ignore_owner = !state.ignore_owner; }
         return Flow::Cancel;
     }
     if my >= y + h - 38.0 {
@@ -671,7 +679,7 @@ impl Hooks for PavoChat {
             if state.page == 0 {
                 let value = &mut state.channels[state.focused.min(2)];
                 if value.chars().count() < 100 && !event.c.is_whitespace() { value.push(event.c); appended = true; }
-            } else {
+            } else if state.page == 1 {
                 let field = state.focused.min(6);
                 match field {
                     0 | 2 | 4 => {
@@ -687,6 +695,13 @@ impl Hooks for PavoChat {
                     6 => {
                         if state.message_format.chars().count() < 100 && !event.c.is_control() { state.message_format.push(event.c); appended = true; }
                     }
+                    _ => {}
+                }
+            } else {
+                match state.focused.min(2) {
+                    0 if !event.c.is_control() => { if state.coins_name.chars().count() < 24 { state.coins_name.push(event.c); appended = true; } }
+                    1 if event.c.is_ascii_digit() => { if state.coins_interval.len() < 4 { state.coins_interval.push(event.c); appended = true; } }
+                    2 if event.c.is_ascii_digit() => { if state.coins_points.len() < 8 { state.coins_points.push(event.c); appended = true; } }
                     _ => {}
                 }
             }
@@ -721,18 +736,25 @@ impl Hooks for PavoChat {
                     "key.keyboard.backspace" => {
                         if state.page == 0 {
                             if let Some((index, _)) = state.channels[state.focused.min(2)].char_indices().last() { state.channels[state.focused.min(2)].truncate(index); }
-                        } else {
+                        } else if state.page == 1 {
                             match state.focused.min(6) {
                                 0 | 2 | 4 => { state.display_names[state.focused / 2].pop(); }
                                 1 | 3 | 5 => { state.colors[state.focused / 2].pop(); }
                                 6 => { state.message_format.pop(); }
                                 _ => {}
                             }
+                        } else {
+                            match state.focused.min(2) {
+                                0 => { state.coins_name.pop(); }
+                                1 => { state.coins_interval.pop(); }
+                                2 => { state.coins_points.pop(); }
+                                _ => {}
+                            }
                         }
                         event.canceled = true;
                     }
                     "key.keyboard.tab" => {
-                        let count = if state.page == 0 { 3 } else { 7 };
+                        let count = if state.page == 0 || state.page == 2 { 3 } else { 7 };
                         state.focused = (state.focused + 1) % count;
                         event.canceled = true;
                     }
