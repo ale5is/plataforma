@@ -79,17 +79,19 @@ jobs:
               echo "::error::Immutable tag $tag does not point to the package commit $commit."
               return 1
             }
-            local archive_sha
+            local archive_sha sums_sha
             archive_sha="$(sha256sum "$archive" | awk '{ print $1 }')"
+            sums_sha="$(sha256sum "$sums" | awk '{ print $1 }')"
             local existing
             existing="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" 2>/dev/null || true)"
             if [[ -n "$existing" ]]; then
-              local existing_sha existing_draft release_id
+              local existing_sha existing_sums_sha existing_draft release_id
               existing_sha="$(jq -r '.assets[]? | select(.name == "PavoHorizon-client-windows-x64.zip") | .digest // empty' <<< "$existing")"
+              existing_sums_sha="$(jq -r '.assets[]? | select(.name == "SHA256SUMS") | .digest // empty' <<< "$existing")"
               existing_draft="$(jq -r '.draft // false' <<< "$existing")"
               release_id="$(jq -r '.id' <<< "$existing")"
               if [[ "$existing_draft" == "true" ]]; then
-                if [[ "$existing_sha" == "sha256:$archive_sha" ]]; then
+                if [[ "$existing_sha" == "sha256:$archive_sha" && "$existing_sums_sha" == "sha256:$sums_sha" ]]; then
                   gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/$release_id" \
                     -F draft=false -F make_latest=false >/dev/null || {
                       echo "::error::Could not publish the verified draft release $tag."
@@ -104,8 +106,8 @@ jobs:
                 }
                 echo "Removed stale unpublished draft $tag; the verified artifact will replace it."
               else
-                if [[ "$existing_sha" != "sha256:$archive_sha" ]]; then
-                  echo "::error::Published immutable release $tag has a different package digest; refusing to overwrite it."
+                if [[ "$existing_sha" != "sha256:$archive_sha" || "$existing_sums_sha" != "sha256:$sums_sha" ]]; then
+                  echo "::error::Published immutable release $tag has different asset digests; refusing to overwrite it."
                   return 1
                 fi
                 echo "Verified published immutable release $tag ($archive_sha)."
