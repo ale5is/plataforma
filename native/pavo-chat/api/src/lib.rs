@@ -280,6 +280,7 @@ fn open_reward_editor(host: &mut dyn Host) {
 }
 
 fn save_reward_editor(host: &dyn Host, state: &mut RewardEditorState) {
+    if let Err(error) = apply_reward_draft(state) { state.status = error; return; }
     let content = economy::Reward::serialize_catalogue(&state.rewards);
     let result = (|| -> Result<(), String> {
         let directory = host.config_dir()?;
@@ -555,32 +556,88 @@ impl Hooks for PavoChat {
     }
 
     fn screen_char_typed_pre(&self, _host: &dyn Host, event: &mut ScreenCharTypedPreEvent<'_>) {
-        if event.screen.id != "mod" || !channel_editor().lock().map(|s| s.active).unwrap_or(false) { return; }
-        let Ok(mut state) = channel_editor().lock() else { return; };
-        if event.c.is_control() { return; }
-        let value = &mut state.channels[state.focused.min(2)];
-        if value.chars().count() < 100 && !event.c.is_whitespace() {
-            value.push(event.c);
-            event.canceled = true;
+        if event.screen.id != "mod" || event.c.is_control() { return; }
+        if channel_editor().lock().map(|s| s.active).unwrap_or(false) {
+            let Ok(mut state) = channel_editor().lock() else { return; };
+            let value = &mut state.channels[state.focused.min(2)];
+            if value.chars().count() < 100 && !event.c.is_whitespace() {
+                value.push(event.c);
+                event.canceled = true;
+            }
+            return;
         }
+        let Ok(mut state) = editor_state().lock() else { return; };
+        let field = state.focused;
+        let appended = match field {
+            0 if event.c.is_ascii_alphanumeric() || matches!(event.c, '_' | '-') => {
+                if state.draft_id.len() < 32 { state.draft_id.push(event.c); true } else { false }
+            }
+            1 if !event.c.is_control() => {
+                if state.draft_name.chars().count() < 64 { state.draft_name.push(event.c); true } else { false }
+            }
+            2 if event.c.is_ascii_digit() => {
+                if state.draft_cost.len() < 12 { state.draft_cost.push(event.c); true } else { false }
+            }
+            3 if !event.c.is_control() => {
+                if state.draft_commands.len() < 2048 { state.draft_commands.push(event.c); true } else { false }
+            }
+            _ => false,
+        };
+        if appended { event.canceled = true; }
     }
 
     fn screen_key_pressed_pre(&self, host: &dyn Host, event: &mut ScreenKeyPressedPreEvent<'_>) {
-        if host.mod_screen() != Some("pavo_chat") || !channel_editor().lock().map(|s| s.active).unwrap_or(false) { return; }
-        if let Ok(mut state) = channel_editor().lock() {
+        if host.mod_screen() != Some("pavo_chat") { return; }
+        if channel_editor().lock().map(|s| s.active).unwrap_or(false) {
+            if let Ok(mut state) = channel_editor().lock() {
+                match event.key {
+                    "key.keyboard.backspace" => {
+                        if let Some((index, _)) = state.channels[state.focused.min(2)].char_indices().last() {
+                            state.channels[state.focused.min(2)].truncate(index);
+                        }
+                        event.canceled = true;
+                    }
+                    "key.keyboard.tab" => {
+                        state.focused = (state.focused + 1) % 3;
+                        event.canceled = true;
+                    }
+                    "key.keyboard.enter" => {
+                        save_channel_editor(host, &mut state);
+                        event.canceled = true;
+                    }
+                    _ => {}
+                }
+            }
+            return;
+        }
+        if let Ok(mut state) = editor_state().lock() {
             match event.key {
                 "key.keyboard.backspace" => {
-                    if let Some((index, _)) = state.channels[state.focused.min(2)].char_indices().last() {
-                        state.channels[state.focused.min(2)].truncate(index);
+                    match state.focused {
+                        0 => { state.draft_id.pop(); }
+                        1 => { state.draft_name.pop(); }
+                        2 => { state.draft_cost.pop(); }
+                        3 => { state.draft_commands.pop(); }
+                        _ => {}
                     }
                     event.canceled = true;
                 }
                 "key.keyboard.tab" => {
-                    state.focused = (state.focused + 1) % 3;
+                    state.focused = (state.focused + 1) % 4;
                     event.canceled = true;
                 }
                 "key.keyboard.enter" => {
-                    save_channel_editor(host, &mut state);
+                    match apply_reward_draft(&mut state) {
+                        Ok(()) => state.status = "Cambios aplicados. Pulsa Guardar para persistirlos.".into(),
+                        Err(error) => state.status = error,
+                    }
+                    event.canceled = true;
+                }
+                "key.keyboard.up" | "key.keyboard.down" => {
+                    let count = state.draft_commands.split(";;").filter(|s| !s.trim().is_empty()).count().max(1);
+                    if event.key == "key.keyboard.up" { state.selected_command = state.selected_command.saturating_sub(1); }
+                    else { state.selected_command = (state.selected_command + 1).min(count - 1); }
+                    state.focused = 3;
                     event.canceled = true;
                 }
                 _ => {}
