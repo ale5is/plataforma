@@ -27,6 +27,12 @@ struct RewardEditorState {
     rewards: Vec<economy::Reward>,
     page: usize,
     selected: usize,
+    focused: usize,
+    selected_command: usize,
+    draft_id: String,
+    draft_name: String,
+    draft_cost: String,
+    draft_commands: String,
     status: String,
 }
 
@@ -35,6 +41,39 @@ const EDITOR_PAGE_SIZE: usize = 3;
 
 fn editor_state() -> &'static Mutex<RewardEditorState> {
     REWARD_EDITOR.get_or_init(|| Mutex::new(RewardEditorState::default()))
+}
+
+fn load_reward_draft(state: &mut RewardEditorState) {
+    if let Some(reward) = state.rewards.get(state.selected) {
+        state.draft_id = reward.id.clone();
+        state.draft_name = reward.name.clone();
+        state.draft_cost = reward.cost.to_string();
+        state.draft_commands = reward.commands.join(" ;; ");
+        state.selected_command = 0;
+        state.focused = 0;
+    } else {
+        state.draft_id.clear();
+        state.draft_name.clear();
+        state.draft_cost.clear();
+        state.draft_commands.clear();
+    }
+}
+fn apply_reward_draft(state: &mut RewardEditorState) -> Result<(), String> {
+    let cost = state.draft_cost.trim().parse::<u64>().map_err(|_| "El precio debe ser un número.".to_owned())?;
+    let commands = state.draft_commands.split(";;").map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned).collect::<Vec<_>>();
+    let reward = economy::Reward {
+        id: state.draft_id.trim().to_owned(),
+        name: state.draft_name.trim().to_owned(),
+        cost,
+        commands,
+    };
+    reward.validate().map_err(|e| e.to_owned())?;
+    if state.rewards.iter().enumerate().any(|(i, other)| i != state.selected && other.id == reward.id) {
+        return Err("Ya existe una recompensa con ese ID.".into());
+    }
+    if state.selected >= state.rewards.len() { return Err("Selecciona una recompensa.".into()); }
+    state.rewards[state.selected] = reward;
+    Ok(())
 }
 
 #[derive(Default)]
@@ -231,6 +270,7 @@ fn open_reward_editor(host: &mut dyn Host) {
         state.page = 0;
         state.selected = 0;
         state.status.clear();
+        load_reward_draft(&mut state);
     }
     if !host.mod_screen_open("pavo_chat") {
         if let Ok(mut state) = editor_state().lock() {
@@ -265,74 +305,61 @@ fn save_reward_editor(host: &dyn Host, state: &mut RewardEditorState) {
 }
 
 fn draw_reward_editor(host: &dyn Host, event: &mut ScreenRenderPostEvent<'_>) {
-    if host.mod_screen() != Some("pavo_chat") || channel_editor().lock().map(|s| s.active).unwrap_or(false) {
-        return;
-    }
+    if host.mod_screen() != Some("pavo_chat") || channel_editor().lock().map(|s| s.active).unwrap_or(false) { return; }
     let Ok(state) = editor_state().lock() else { return; };
-    let [origin_x, origin_y, screen_w, screen_h] = event.screen.rect;
-    let panel_w = 640.0_f32.min((screen_w - 16.0).max(320.0));
-    let panel_h = 448.0_f32.min((screen_h - 16.0).max(320.0));
-    let left = origin_x + (screen_w - panel_w) * 0.5;
-    let top = origin_y + (screen_h - panel_h) * 0.5;
-    host.fill(event.batch, [left, top, panel_w, panel_h], 0xE5101724);
-    host.fill(event.batch, [left, top, panel_w, 42.0], 0xFF20344D);
-    host.text(event.batch, "PavoCoins — Editor de recompensas", [left + 18.0, top + 16.0], 0xFFFFFF, true);
-    host.text(event.batch, "Selecciona una recompensa, ajusta su precio y guarda los cambios.", [left + 18.0, top + 57.0], 0xD6E2F0, false);
-
+    let [ox, oy, sw, sh] = event.screen.rect;
+    let w = 640.0_f32.min((sw - 16.0).max(320.0));
+    let h = 480.0_f32.min((sh - 16.0).max(420.0));
+    let x = ox + (sw - w) * 0.5;
+    let y = oy + (sh - h) * 0.5;
+    host.fill(event.batch, [x, y, w, h], 0xE5101724);
+    host.fill(event.batch, [x, y, w, 38.0], 0xFF20344D);
+    host.text(event.batch, "PavoCoins — Recompensas", [x + 16.0, y + 13.0], 0xFFFFFF, true);
+    host.text(event.batch, "Edita ID, nombre, precio y secuencia. Usa ;; para separar comandos.", [x + 16.0, y + 48.0], 0xD6E2F0, false);
     let pages = state.rewards.len().div_ceil(EDITOR_PAGE_SIZE).max(1);
     let page = state.page.min(pages - 1);
     let start = page * EDITOR_PAGE_SIZE;
     for slot in 0..EDITOR_PAGE_SIZE {
         let index = start + slot;
-        let row_y = top + 76.0 + slot as f32 * 86.0;
-        let Some(reward) = state.rewards.get(index) else {
-            host.fill(event.batch, [left + 14.0, row_y, panel_w - 28.0, 78.0], 0x70202B3B);
-            continue;
-        };
-        let selected = index == state.selected;
-        host.fill(
-            event.batch,
-            [left + 14.0, row_y, panel_w - 28.0, 78.0],
-            if selected { 0xD13A5878 } else { 0x90232F40 },
-        );
-        let heading = format!("{} — {} — {} PavoCoins", reward.id, reward.name, reward.cost);
-        host.text(event.batch, &heading, [left + 24.0, row_y + 16.0], 0xFFFFFF, true);
-        let commands = reward.commands.iter().enumerate()
-            .map(|(i, command)| format!("{}: {}", i + 1, command))
-            .collect::<Vec<_>>().join("  |  ");
-        let lines = wrap_preview(&commands, 92);
-        for (line, content) in lines.iter().take(3).enumerate() {
-            host.text(event.batch, content, [left + 24.0, row_y + 36.0 + line as f32 * 13.0], 0xC5D2E1, false);
-        }
-        if lines.len() > 3 {
-            host.text(event.batch, "… secuencia larga; el catálogo conserva todos los comandos", [left + 24.0, row_y + 73.0], 0xA9BED4, false);
+        let row_y = y + 68.0 + slot as f32 * 52.0;
+        if let Some(reward) = state.rewards.get(index) {
+            host.fill(event.batch, [x + 14.0, row_y, w - 28.0, 46.0], if index == state.selected { 0xD13A5878 } else { 0x90232F40 });
+            host.text(event.batch, &format!("{} — {} — {} PavoCoins", reward.id, reward.name, reward.cost), [x + 24.0, row_y + 12.0], 0xFFFFFF, true);
+            host.text(event.batch, &format!("{} comando(s)", reward.commands.len()), [x + w - 126.0, row_y + 30.0], 0xC5D2E1, false);
+        } else {
+            host.fill(event.batch, [x + 14.0, row_y, w - 28.0, 46.0], 0x70202B3B);
         }
     }
-
-    let page_label = format!("Página {} de {}", page + 1, pages);
-    host.text(event.batch, &page_label, [left + 22.0, top + 338.0], 0xD6E2F0, false);
-    let selected = state.rewards.get(state.selected);
-    if let Some(reward) = selected {
-        host.text(event.batch, &format!("Precio seleccionado: {} PavoCoins", reward.cost), [left + 180.0, top + 338.0], 0xFFFFFF, true);
-    }
-    let controls = [
-        ("-100", left + 20.0), ("-10", left + 94.0), ("-1", left + 168.0),
-        ("+1", left + 242.0), ("+10", left + 316.0), ("+100", left + 390.0),
+    let fields = [
+        ("ID", state.draft_id.as_str()),
+        ("Nombre", state.draft_name.as_str()),
+        ("Precio", state.draft_cost.as_str()),
+        ("Comandos", state.draft_commands.as_str()),
     ];
-    for (label, x) in controls {
-        host.fill(event.batch, [x, top + 360.0, 62.0, 28.0], 0xFF344B65);
-        host.text(event.batch, label, [x + 17.0, top + 378.0], 0xFFFFFF, true);
+    for (i, (label, value)) in fields.iter().enumerate() {
+        let fy = y + 232.0 + i as f32 * 28.0;
+        host.text(event.batch, label, [x + 18.0, fy + 11.0], 0xD6E2F0, true);
+        host.fill(event.batch, [x + 108.0, fy, w - 126.0, 24.0], if state.focused == i { 0xD13A5878 } else { 0x90232F40 });
+        let shown = if value.is_empty() { "(vacío)" } else { value };
+        let clipped = shown.chars().take(if i == 3 { 74 } else { 58 }).collect::<String>();
+        host.text(event.batch, &clipped, [x + 116.0, fy + 8.0], 0xFFFFFF, false);
     }
-    host.fill(event.batch, [left + panel_w - 186.0, top + 360.0, 72.0, 28.0], 0xFF344B65);
-    host.text(event.batch, "Anterior", [left + panel_w - 178.0, top + 378.0], 0xFFFFFF, false);
-    host.fill(event.batch, [left + panel_w - 106.0, top + 360.0, 88.0, 28.0], 0xFF344B65);
-    host.text(event.batch, "Siguiente", [left + panel_w - 100.0, top + 378.0], 0xFFFFFF, false);
-    host.fill(event.batch, [left + 20.0, top + 406.0, 100.0, 28.0], 0xFF276747);
-    host.text(event.batch, "Guardar", [left + 43.0, top + 424.0], 0xFFFFFF, true);
-    host.text(event.batch, "Escape: cerrar", [left + 132.0, top + 424.0], 0xA9BED4, false);
-    if !state.status.is_empty() {
-        host.text(event.batch, &state.status, [left + 246.0, top + 424.0], 0xD6E2F0, false);
+    let command_count = state.draft_commands.split(";;").filter(|s| !s.trim().is_empty()).count();
+    host.text(event.batch, &format!("Comando seleccionado: {} / {}", state.selected_command + 1, command_count.max(1)), [x + 18.0, y + 350.0], 0xD6E2F0, false);
+    let buttons = [
+        ("Nueva", x + 14.0, 64.0), ("Eliminar", x + 82.0, 72.0),
+        ("Cmd ↑", x + 158.0, 62.0), ("Cmd ↓", x + 224.0, 62.0),
+        ("+ Cmd", x + 290.0, 62.0), ("- Cmd", x + 356.0, 62.0),
+        ("Anterior", x + w - 194.0, 82.0), ("Siguiente", x + w - 108.0, 94.0),
+    ];
+    for (label, bx, bw) in buttons {
+        host.fill(event.batch, [bx, y + 370.0, bw, 26.0], 0xFF344B65);
+        host.text(event.batch, label, [bx + 7.0, y + 387.0], 0xFFFFFF, false);
     }
+    host.fill(event.batch, [x + w - 190.0, y + h - 36.0, 84.0, 26.0], 0xFF276747);
+    host.text(event.batch, "Guardar", [x + w - 172.0, y + h - 18.0], 0xFFFFFF, true);
+    host.text(event.batch, "Tab: cambiar campo · Enter: aplicar · Escape: cerrar", [x + 18.0, y + h - 18.0], 0xA9BED4, false);
+    if !state.status.is_empty() { host.text(event.batch, &state.status, [x + 18.0, y + h - 52.0], 0xD6E2F0, false); }
 }
 
 fn reload_configs(host: &dyn Host) -> String {
@@ -376,61 +403,105 @@ fn wrap_preview(input: &str, limit: usize) -> Vec<String> {
 }
 
 fn click_reward_editor(host: &dyn Host, event: &mut ScreenMouseButtonPressedPreEvent<'_>) -> Flow {
-    if host.mod_screen() != Some("pavo_chat") || event.button != 0 || channel_editor().lock().map(|s| s.active).unwrap_or(false) {
-        return Flow::Continue;
-    }
-    let [origin_x, origin_y, screen_w, screen_h] = event.screen.rect;
-    let panel_w = 640.0_f32.min((screen_w - 16.0).max(320.0));
-    let panel_h = 448.0_f32.min((screen_h - 16.0).max(320.0));
-    let left = origin_x + (screen_w - panel_w) * 0.5;
-    let top = origin_y + (screen_h - panel_h) * 0.5;
-    let [mouse_x, mouse_y] = event.screen.mouse;
-    if mouse_x < left || mouse_x > left + panel_w || mouse_y < top || mouse_y > top + panel_h {
-        return Flow::Cancel;
-    }
+    if host.mod_screen() != Some("pavo_chat") || event.button != 0 || channel_editor().lock().map(|s| s.active).unwrap_or(false) { return Flow::Continue; }
+    let [ox, oy, sw, sh] = event.screen.rect;
+    let w = 640.0_f32.min((sw - 16.0).max(320.0));
+    let h = 480.0_f32.min((sh - 16.0).max(420.0));
+    let x = ox + (sw - w) * 0.5;
+    let y = oy + (sh - h) * 0.5;
+    let [mx, my] = event.screen.mouse;
+    if mx < x || mx > x + w || my < y || my > y + h { return Flow::Cancel; }
     let Ok(mut state) = editor_state().lock() else { return Flow::Cancel; };
     let pages = state.rewards.len().div_ceil(EDITOR_PAGE_SIZE).max(1);
     let page = state.page.min(pages - 1);
     let start = page * EDITOR_PAGE_SIZE;
-    if (top + 76.0..top + 334.0).contains(&mouse_y) {
-        let slot = ((mouse_y - (top + 76.0)) / 86.0).floor() as usize;
-        if slot < EDITOR_PAGE_SIZE && start + slot < state.rewards.len() {
-            state.selected = start + slot;
+    if (y + 68.0..y + 224.0).contains(&my) {
+        let slot = ((my - (y + 68.0)) / 52.0).floor() as usize;
+        let next = start + slot;
+        if slot < EDITOR_PAGE_SIZE && next < state.rewards.len() {
+            if let Err(error) = apply_reward_draft(&mut state) { state.status = error; return Flow::Cancel; }
+            state.selected = next;
+            load_reward_draft(&mut state);
+            state.status.clear();
         }
         return Flow::Cancel;
     }
-    if (top + 360.0..top + 390.0).contains(&mouse_y) {
-        let adjustments = [
-            (left + 20.0, -100_i64), (left + 94.0, -10), (left + 168.0, -1),
-            (left + 242.0, 1), (left + 316.0, 10), (left + 390.0, 100),
-        ];
-        for (x, delta) in adjustments {
-            if (x..x + 62.0).contains(&mouse_x) {
-                let selected = state.selected;
-                if let Some(reward) = state.rewards.get_mut(selected) {
-                    reward.cost = if delta < 0 {
-                        reward.cost.saturating_sub(delta.unsigned_abs()).max(1)
-                    } else {
-                        reward.cost.saturating_add(delta as u64).min(1_000_000)
-                    };
-                    state.status.clear();
-                }
-                return Flow::Cancel;
-            }
-        }
-        if (left + panel_w - 186.0..left + panel_w - 114.0).contains(&mouse_x) {
-            state.page = state.page.saturating_sub(1);
-            state.selected = (state.page * EDITOR_PAGE_SIZE).min(state.rewards.len().saturating_sub(1));
+    if (y + 232.0..y + 344.0).contains(&my) {
+        state.focused = ((my - (y + 232.0)) / 28.0).floor() as usize;
+        return Flow::Cancel;
+    }
+    if (y + 370.0..y + 398.0).contains(&my) {
+        if mx < x + 78.0 {
+            let id = format!("reward_{}", state.rewards.len() + 1);
+            let mut unique = id.clone();
+            let mut suffix = 2;
+            while state.rewards.iter().any(|r| r.id == unique) { unique = format!("{id}_{suffix}"); suffix += 1; }
+            state.rewards.push(economy::Reward { id: unique, name: "Nueva recompensa".into(), cost: 100, commands: vec!["say {player} hola".into()] });
+            state.selected = state.rewards.len() - 1;
+            state.page = state.selected / EDITOR_PAGE_SIZE;
+            load_reward_draft(&mut state);
+            state.status = "Nueva recompensa creada. Edita sus campos y guarda.".into();
             return Flow::Cancel;
         }
-        if (left + panel_w - 106.0..left + panel_w - 18.0).contains(&mouse_x) {
+        if mx < x + 154.0 {
+            if state.selected < state.rewards.len() {
+                state.rewards.remove(state.selected);
+                state.selected = state.selected.min(state.rewards.len().saturating_sub(1));
+                state.page = state.selected / EDITOR_PAGE_SIZE;
+                load_reward_draft(&mut state);
+                state.status = "Recompensa eliminada; guarda para confirmar.".into();
+            }
+            return Flow::Cancel;
+        }
+        if mx < x + 222.0 || mx < x + 288.0 {
+            if let Err(error) = apply_reward_draft(&mut state) { state.status = error; return Flow::Cancel; }
+            let selected = state.selected;
+            if let Some(reward) = state.rewards.get_mut(selected) {
+                let mut commands = reward.commands.clone();
+                let index = state.selected_command.min(commands.len().saturating_sub(1));
+                if mx < x + 222.0 && index > 0 { commands.swap(index, index - 1); state.selected_command -= 1; }
+                else if mx >= x + 224.0 && index + 1 < commands.len() { commands.swap(index, index + 1); state.selected_command += 1; }
+                reward.commands = commands;
+                load_reward_draft(&mut state);
+            }
+            return Flow::Cancel;
+        }
+        if mx < x + 354.0 {
+            if let Err(error) = apply_reward_draft(&mut state) { state.status = error; return Flow::Cancel; }
+            if let Some(reward) = state.rewards.get_mut(state.selected) {
+                if reward.commands.len() < 12 { reward.commands.push("say {player} nuevo comando".into()); }
+            }
+            load_reward_draft(&mut state);
+            state.focused = 3;
+            return Flow::Cancel;
+        }
+        if mx < x + 422.0 {
+            if let Err(error) = apply_reward_draft(&mut state) { state.status = error; return Flow::Cancel; }
+            if let Some(reward) = state.rewards.get_mut(state.selected) {
+                if reward.commands.len() > 1 {
+                    let index = state.selected_command.min(reward.commands.len() - 1);
+                    reward.commands.remove(index);
+                    state.selected_command = index.min(reward.commands.len() - 1);
+                }
+            }
+            load_reward_draft(&mut state);
+            state.focused = 3;
+            return Flow::Cancel;
+        }
+        if mx >= x + w - 194.0 && mx < x + w - 108.0 {
+            state.page = state.page.saturating_sub(1);
+            state.selected = (state.page * EDITOR_PAGE_SIZE).min(state.rewards.len().saturating_sub(1));
+            load_reward_draft(&mut state);
+            return Flow::Cancel;
+        }
+        if mx >= x + w - 108.0 {
             state.page = (state.page + 1).min(pages.saturating_sub(1));
             state.selected = (state.page * EDITOR_PAGE_SIZE).min(state.rewards.len().saturating_sub(1));
+            load_reward_draft(&mut state);
             return Flow::Cancel;
         }
     }
-    if (top + 406.0..top + 434.0).contains(&mouse_y)
-        && (left + 20.0..left + 120.0).contains(&mouse_x) {
+    if my >= y + h - 42.0 && mx >= x + w - 198.0 {
         save_reward_editor(host, &mut state);
     }
     Flow::Cancel
