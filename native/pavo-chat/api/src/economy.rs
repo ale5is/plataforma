@@ -77,7 +77,7 @@ impl Reward {
         }).collect()
     }}
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Economy {
     balances: HashMap<(String, String), u64>,
     last_award: HashMap<(String, String), Instant>,
