@@ -16,7 +16,7 @@ pub fn handle(input: &str) -> Option<String> {
     let action = parts.next().unwrap_or("status");
     let has_extra = parts.next().is_some();
     if has_extra {
-        return Some("Uso: /pavochat <on|off|toggle|status>".into());
+        return Some("Uso: /pavochat <on|off|toggle|status|reload>".into());
     }
 
     match action {
@@ -26,7 +26,7 @@ pub fn handle(input: &str) -> Option<String> {
             ENABLED.fetch_xor(true, Ordering::Relaxed);
         }
         "status" => {}
-        _ => return Some("Uso: /pavochat <on|off|toggle|status>".into()),
+        _ => return Some("Uso: /pavochat <on|off|toggle|status|reload>".into()),
     }
     let state = if enabled() { "activado" } else { "desactivado" };
     Some(format!("Pavo Chat: {state}"))
@@ -49,7 +49,7 @@ mod tests {
         assert!(!enabled());
         assert_eq!(handle("pavochat status").as_deref(), Some("Pavo Chat: desactivado"));
         assert!(!enabled());
-        assert_eq!(handle("pavochat unknown").as_deref(), Some("Uso: /pavochat <on|off|toggle|status>"));
+        assert_eq!(handle("pavochat unknown").as_deref(), Some("Uso: /pavochat <on|off|toggle|status|reload>"));
         assert!(!enabled());
     }
 
