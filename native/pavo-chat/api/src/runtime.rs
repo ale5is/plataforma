@@ -68,15 +68,8 @@ fn ensure_ledger_loaded() {
     let runtime = RUNTIME.get_or_init(|| Mutex::new(Runtime::default()));
     let Ok(mut runtime) = runtime.lock() else { return; };
 
-    // Flush the previous profile/config target before switching to another
-    // ledger filename. A failed previous load is never overwritten.
-    if let Some(previous_path) = active_path.as_ref() {
-        if !LEDGER_LOAD_FAILED.load(Ordering::Acquire) {
-            if let Err(error) = runtime.economy.save_atomic(previous_path) {
-                log::warn!("Pavo Chat: could not flush previous PavoCoins ledger before changing files: {error}");
-            }
-        }
-    }
+    // Every successful award/redemption is already persisted atomically to the active file.
+    // Leave the previous file untouched when the configured filename changes.
 
     LEDGER_LOAD_FAILED.store(false, Ordering::Release);
     if path.exists() {
@@ -244,6 +237,9 @@ pub fn ingest(message: ChatMessage, streamer_player: &str, now: Instant) -> Inge
 /// Commit a reserved reward after the host has executed every command successfully.
 pub fn complete_redemption(platform: &str, user_id: &str, reward_id: &str) -> Result<(), String> {
     ensure_ledger_loaded();
+    if !ledger_available() {
+        return Err("the configured PavoCoins ledger is unavailable".into());
+    }
     let reward = rewards().into_iter().find(|reward| reward.id == reward_id)
         .ok_or_else(|| "reward not found".to_owned())?;
     let runtime = RUNTIME.get_or_init(|| Mutex::new(Runtime::default()));
@@ -311,6 +307,7 @@ pub fn confirm_pending_redemption() -> Result<String, String> {
 
 /// The streamer cancels the single pending reward without charging points.
 pub fn cancel_pending_redemption() -> Result<String, String> {
+    ensure_ledger_loaded();
     let runtime = RUNTIME.get_or_init(|| Mutex::new(Runtime::default()));
     let mut runtime = runtime.lock().map_err(|_| "Pavo Chat runtime lock poisoned".to_owned())?;
     if runtime.pending_redemptions.len() != 1 {
