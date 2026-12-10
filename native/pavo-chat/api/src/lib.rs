@@ -365,7 +365,7 @@ fn click_channel_editor(host: &dyn Host, event: &mut ScreenMouseButtonPressedPre
 }
 
 fn open_reward_editor(host: &mut dyn Host) {
-    if let Ok(mut config_state) = channel_editor().lock() { config_state.active = false; }
+    if let Ok(mut config_state) = channel_editor().lock() { config_state.active = false; config_state.close_requested = false; }
     if let Ok(mut state) = editor_state().lock() {
         state.rewards = economy::rewards();
         state.page = 0;
