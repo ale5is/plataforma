@@ -136,34 +136,7 @@ fn open_channel_editor(host: &mut dyn Host) {
         }
     }
 }
-fn save_channel_editor(host: &dyn Host, state: &mut ChannelEditorState) {
-    let mut config = settings::current();
-    config.chat.enabled = state.chat_enabled;
-    config.chat.show_platform_badge = state.show_badge;
-    config.chat.max_visible_messages = state.max_messages.clamp(1, 20);
-    config.twitch.enabled = state.enabled[0];
-    config.kick.enabled = state.enabled[1];
-    config.youtube.enabled = state.enabled[2];
-    config.chat.show_twitch = state.show[0];
-    config.chat.show_kick = state.show[1];
-    config.chat.show_youtube = state.show[2];
-    config.twitch.channel = state.channels[0].trim().to_owned();
-    config.kick.channel = state.channels[1].trim().to_owned();
-    config.youtube.channel = state.channels[2].trim().to_owned();
-    config.twitch.display_name = state.display_names[0].trim().to_owned();
-    config.kick.display_name = state.display_names[1].trim().to_owned();
-    config.youtube.display_name = state.display_names[2].trim().to_owned();
-    config.twitch.color = state.colors[0].trim().to_owned();
-    config.kick.color = state.colors[1].trim().to_owned();
-    config.youtube.color = state.colors[2].trim().to_owned();
-    config.chat.message_format = state.message_format.trim().to_owned();
-    config.pavocoins.enabled = state.coins_enabled;
-    config.pavocoins.display_name = state.coins_name.trim().to_owned();
-    config.pavocoins.award_interval_minutes = state.coins_interval.parse().unwrap_or(config.pavocoins.award_interval_minutes);
-    config.pavocoins.points_per_interval = state.coins_points.parse().unwrap_or(config.pavocoins.points_per_interval);
-    config.pavocoins.ignore_bots = state.ignore_bots;
-    config.pavocoins.ignore_owner = state.ignore_owner;
-    config.pavocoins.bot_usernames = state.bot_usernames.split(',').map(str::trim).filter(|name| !name.is_empty()).map(str::to_owned).collect();
+fn serialize_channel_config(config: &settings::Settings) -> String {
     let quote = |value: &str| format!("{:?}", value);
     let bots = config.pavocoins.bot_usernames.iter().map(|name| quote(name)).collect::<Vec<_>>().join(", ");
     let content = format!(r#"[chat]
@@ -213,8 +186,41 @@ bot_usernames = [{}]
         config.pavocoins.ignore_bots, config.pavocoins.ignore_owner,
         quote(&config.pavocoins.balance_file), bots
     );
+
+}
+
+fn save_channel_editor(host: &dyn Host, state: &mut ChannelEditorState) {
+    let mut config = settings::current();
+    config.chat.enabled = state.chat_enabled;
+    config.chat.show_platform_badge = state.show_badge;
+    config.chat.max_visible_messages = state.max_messages.clamp(1, 20);
+    config.twitch.enabled = state.enabled[0];
+    config.kick.enabled = state.enabled[1];
+    config.youtube.enabled = state.enabled[2];
+    config.chat.show_twitch = state.show[0];
+    config.chat.show_kick = state.show[1];
+    config.chat.show_youtube = state.show[2];
+    config.twitch.channel = state.channels[0].trim().to_owned();
+    config.kick.channel = state.channels[1].trim().to_owned();
+    config.youtube.channel = state.channels[2].trim().to_owned();
+    config.twitch.display_name = state.display_names[0].trim().to_owned();
+    config.kick.display_name = state.display_names[1].trim().to_owned();
+    config.youtube.display_name = state.display_names[2].trim().to_owned();
+    config.twitch.color = state.colors[0].trim().to_owned();
+    config.kick.color = state.colors[1].trim().to_owned();
+    config.youtube.color = state.colors[2].trim().to_owned();
+    config.chat.message_format = state.message_format.trim().to_owned();
+    config.pavocoins.enabled = state.coins_enabled;
+    config.pavocoins.display_name = state.coins_name.trim().to_owned();
+    config.pavocoins.award_interval_minutes = state.coins_interval.parse().unwrap_or(config.pavocoins.award_interval_minutes);
+    config.pavocoins.points_per_interval = state.coins_points.parse().unwrap_or(config.pavocoins.points_per_interval);
+    config.pavocoins.ignore_bots = state.ignore_bots;
+    config.pavocoins.ignore_owner = state.ignore_owner;
+    config.pavocoins.bot_usernames = state.bot_usernames.split(',').map(str::trim).filter(|name| !name.is_empty()).map(str::to_owned).collect();
+    let content = serialize_channel_config(&config);
     let result = (|| -> Result<(), String> {
         let parsed = settings::Settings::parse(&content).map_err(|error| error.to_string())?;
+        let content = serialize_channel_config(&parsed);
         let directory = host.config_dir()?;
         let path = directory.join("pavo_chat-client.toml");
         let temporary = path.with_extension("toml.tmp");
@@ -968,6 +974,43 @@ impl Hooks for PavoChat {
 mod tests {
     use super::economy::{Economy, Reward};
     use std::time::{Duration, Instant};
+
+    #[test]
+    fn in_game_config_editor_round_trips_channels_filters_colors_and_pavocoins() {
+        let mut config = crate::settings::Settings::default();
+        config.chat.enabled = false;
+        config.chat.show_kick = false;
+        config.chat.message_format = "{platform} | {name}: {message}".into();
+        config.twitch.channel = "mytwitch".into();
+        config.twitch.display_name = "My Twitch".into();
+        config.twitch.color = "#123abc".into();
+        config.kick.enabled = false;
+        config.youtube.channel = "@myyoutube".into();
+        config.pavocoins.enabled = false;
+        config.pavocoins.display_name = "Pavo Gems".into();
+        config.pavocoins.award_interval_minutes = 7;
+        config.pavocoins.points_per_interval = 25;
+        config.pavocoins.ignore_bots = false;
+        config.pavocoins.bot_usernames = vec!["custombot".into(), "nightbot".into()];
+
+        let serialized = serialize_channel_config(&config);
+        let parsed = crate::settings::Settings::parse(&serialized).unwrap();
+
+        assert!(!parsed.chat.enabled);
+        assert!(!parsed.chat.show_kick);
+        assert_eq!(parsed.chat.message_format, config.chat.message_format);
+        assert_eq!(parsed.twitch.channel, "mytwitch");
+        assert_eq!(parsed.twitch.display_name, "My Twitch");
+        assert_eq!(parsed.twitch.color, "#123ABC");
+        assert!(!parsed.kick.enabled);
+        assert_eq!(parsed.youtube.channel, "@myyoutube");
+        assert!(!parsed.pavocoins.enabled);
+        assert_eq!(parsed.pavocoins.display_name, "Pavo Gems");
+        assert_eq!(parsed.pavocoins.award_interval_minutes, 7);
+        assert_eq!(parsed.pavocoins.points_per_interval, 25);
+        assert!(!parsed.pavocoins.ignore_bots);
+        assert_eq!(parsed.pavocoins.bot_usernames, vec!["custombot", "nightbot"]);
+    }
 
     #[test]
     fn rewards_once_per_user_per_interval_and_tracks_platform_identity() {
