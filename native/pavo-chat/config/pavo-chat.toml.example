@@ -3,6 +3,7 @@
 # Each channel accepts a channel name/handle; provider URLs are also accepted.
 # Options > Mods > Pavo Chat can edit these settings without editing this file.
 # message_format placeholders: {platform}, {name}, {message}.
+# The color applies to the complete formatted line. Colors must be #RRGGBB.
 # Provider transports run directly inside the native mod. No external chat
 # bridge or loopback relay is required. Twitch uses anonymous IRC, Kick uses its public
 # channel chat transport, and YouTube uses its public live-chat page data.

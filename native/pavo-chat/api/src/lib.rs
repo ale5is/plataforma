@@ -810,6 +810,7 @@ impl Hooks for PavoChat {
     }
 
     fn client_stopping(&self, _host: &dyn Host, _event: &mut ClientStoppingEvent) {
+        providers::stop();
         if let Err(error) = runtime::flush_ledger() {
             log::warn!("Pavo Chat: final PavoCoins ledger flush failed: {error}");
         } else {

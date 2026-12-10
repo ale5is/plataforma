@@ -3,7 +3,8 @@
 This is the native Rust implementation for the PavoHorizon Pavo Chat mod.
 All three chat transports run directly inside the native PavoHorizon mod.
 The mod connects to Twitch, Kick and YouTube without an external chat bridge
-or local relay. Received messages are inserted into Horizon's actual
+or local relay. Provider workers run off the render thread and receive a stop
+signal during client shutdown. Received messages are inserted into Horizon's actual
 chat history. The mod does not provide TTS, a floating bubble, a horizontal
 ticker or a separate chat HUD.
 
@@ -34,7 +35,7 @@ installation or live provider connectivity.
   Kick's public channel transport.
 - Native YouTube live-page discovery and InnerTube live-chat continuation
   polling, with baseline suppression and event-ID deduplication.
-- Provider reconnect loops and configurable channel names.
+- Provider reconnect loops, live channel updates and a shutdown stop signal.
 - Public runtime::ingest entry point for the native provider adapters.
 - Pending messages are drained on the client render thread and inserted with
   Horizon's native chat-line helper. They use the game's actual chat history,

@@ -5,7 +5,7 @@ use crate::{chat::ChatMessage, commands, runtime, settings::{self, ProviderSetti
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{json, Value};
 use std::{
-    sync::Once,
+    sync::{atomic::{AtomicBool, Ordering}, Once,
     time::{Duration, Instant},
 };
 use tokio_tungstenite::{
@@ -14,6 +14,9 @@ use tokio_tungstenite::{
 };
 
 static START: Once = Once::new();
+static STOPPING: AtomicBool = AtomicBool::new(false);
+
+pub fn stop() { STOPPING.store(true, Ordering::Release); }
 
 pub fn start_once() {
     START.call_once(|| {
@@ -37,7 +40,7 @@ pub fn start_once() {
 }
 
 fn active(provider: &ProviderSettings, global: &Settings) -> bool {
-    commands::enabled() && global.chat.enabled && provider.enabled && !provider.channel.trim().is_empty()
+    !STOPPING.load(Ordering::Acquire) && commands::enabled() && global.chat.enabled && provider.enabled && !provider.channel.trim().is_empty()
 }
 
 fn unchanged(platform: &str, initial: &ProviderSettings) -> bool {
@@ -48,7 +51,7 @@ fn unchanged(platform: &str, initial: &ProviderSettings) -> bool {
         "youtube" => &current.youtube,
         _ => return false,
     };
-    commands::enabled() && current.chat.enabled && provider.enabled && provider.channel == initial.channel
+    !STOPPING.load(Ordering::Acquire) && commands::enabled() && current.chat.enabled && provider.enabled && provider.channel == initial.channel
 }
 
 fn emit(platform: &str, event_id: String, user_id: String, display_name: String, body: String, is_bot: bool, is_owner: bool) {
@@ -72,6 +75,7 @@ async fn pause_or_changed(platform: &str, initial: &ProviderSettings, duration: 
 
 async fn twitch_loop() {
     loop {
+        if STOPPING.load(Ordering::Acquire) { break; }
         let config = settings::current();
         let provider = config.twitch.clone();
         if !active(&provider, &config) {
@@ -198,6 +202,7 @@ async fn kick_loop() {
         Err(error) => { log::error!("Pavo Chat: could not create Kick HTTP client: {error}"); return; }
     };
     loop {
+        if STOPPING.load(Ordering::Acquire) { break; }
         let config = settings::current();
         let provider = config.kick.clone();
         if !active(&provider, &config) {
@@ -395,6 +400,7 @@ async fn youtube_loop() {
         Err(error) => { log::error!("Pavo Chat: could not create YouTube HTTP client: {error}"); return; }
     };
     loop {
+        if STOPPING.load(Ordering::Acquire) { break; }
         let config = settings::current();
         let provider = config.youtube.clone();
         if !active(&provider, &config) {

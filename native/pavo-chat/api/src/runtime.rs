@@ -48,7 +48,7 @@ pub fn set_ledger_path(path: PathBuf) {
 
 #[cfg(not(test))]
 fn configured_ledger_path() -> PathBuf {
-    LEDGER_PATH.get_or_init(|| RwLock::new(None)).read().ok().and_then(|path| path.clone())
+    LEDGER_PATH.get_or_init(|| RwLock::new(None)).read().ok().and_then(|path| path.as_ref().cloned())
         .unwrap_or_else(|| std::env::current_dir().unwrap_or_default().join(settings::current().pavocoins.balance_file))
 }
 
