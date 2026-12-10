@@ -706,12 +706,15 @@ impl Hooks for PavoChat {
     }
 
     fn screen_char_typed_pre(&self, host: &dyn Host, event: &mut ScreenCharTypedPreEvent<'_>) -> Flow {
-        if host.mod_screen() != Some("pavo_chat") || event.c.is_control() { return Flow::Continue; }
+        if host.mod_screen() != Some("pavo_chat") || event.screen.id != "mod" || event.c.is_control() {
+            return Flow::Continue;
+        }
         if channel_editor().lock().map(|state| state.active).unwrap_or(false) {
             let Ok(mut state) = channel_editor().lock() else { return Flow::Continue; };
             let mut appended = false;
             if state.page == 0 {
-                let value = &mut state.channels[state.focused.min(2)];
+                let index = state.focused.min(2);
+                let value = &mut state.channels[index];
                 if value.chars().count() < 100 && !event.c.is_whitespace() {
                     value.push(event.c);
                     appended = true;
@@ -775,6 +778,7 @@ impl Hooks for PavoChat {
             return if appended { Flow::Cancel } else { Flow::Continue };
         }
         let Ok(mut state) = editor_state().lock() else { return Flow::Continue; };
+        if !state.active { return Flow::Continue; }
         let appended = match state.focused {
             0 if event.c.is_ascii_alphanumeric() || matches!(event.c, '_' | '-') => {
                 if state.draft_id.len() < 32 { state.draft_id.push(event.c); true } else { false }
@@ -783,10 +787,10 @@ impl Hooks for PavoChat {
                 if state.draft_name.chars().count() < 64 { state.draft_name.push(event.c); true } else { false }
             }
             2 if event.c.is_ascii_digit() => {
-                if state.draft_cost.len() < 12 { state.draft_cost.push(event.c); true } else { false }
+                if state.draft_cost.len() < 20 { state.draft_cost.push(event.c); true } else { false }
             }
             3 if !event.c.is_control() => {
-                if state.draft_commands.len() < 2048 { state.draft_commands.push(event.c); true } else { false }
+                if state.draft_commands.chars().count() < 4096 { state.draft_commands.push(event.c); true } else { false }
             }
             _ => false,
         };
@@ -809,9 +813,11 @@ impl Hooks for PavoChat {
                             state.channels[index].truncate(position);
                         }
                     } else if state.page == 1 {
-                        match state.focused.min(6) {
-                            0 | 2 | 4 => { state.display_names[state.focused / 2].pop(); }
-                            1 | 3 | 5 => { state.colors[state.focused / 2].pop(); }
+                        let field = state.focused.min(6);
+                        let platform_index = field / 2;
+                        match field {
+                            0 | 2 | 4 => { state.display_names[platform_index].pop(); }
+                            1 | 3 | 5 => { state.colors[platform_index].pop(); }
                             6 => { state.message_format.pop(); }
                             _ => {}
                         }
@@ -857,6 +863,7 @@ impl Hooks for PavoChat {
             };
         }
         let Ok(mut state) = editor_state().lock() else { return Flow::Continue; };
+        if !state.active { return Flow::Continue; }
         match event.key {
             "key.keyboard.escape" => {
                 state.close_requested = true;
@@ -894,6 +901,15 @@ impl Hooks for PavoChat {
                 Flow::Cancel
             }
             _ => Flow::Continue,
+        }
+    }
+
+    fn client_stopping(&self, _host: &dyn Host, _event: &mut ClientStoppingEvent) {
+        providers::stop();
+        if let Err(error) = runtime::flush_ledger() {
+            log::warn!("Pavo Chat: final PavoCoins ledger flush failed: {error}");
+        } else {
+            log::info!("Pavo Chat: final PavoCoins ledger flush completed");
         }
     }
 
