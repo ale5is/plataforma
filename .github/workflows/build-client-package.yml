@@ -48,7 +48,9 @@ permissions:
   contents: read
 
 concurrency:
-  group: pavohorizon-client-package-v2-${{ github.sha }}
+  # Serialize main-branch pushes and the retry schedule so a scheduled build
+  # cannot race a just-started stable publication for the same client commit.
+  group: pavohorizon-client-package-v2-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -58,6 +60,8 @@ jobs:
       should_build: ${{ steps.check.outputs.should_build }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - name: Validate GitHub Actions workflow syntax
         uses: rhysd/actionlint@v1.7.7
       - name: Skip builds for an already-published commit
@@ -68,14 +72,25 @@ jobs:
           HEAD_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
-          tags="$(git ls-remote --tags https://github.com/ale5is/plataforma.git 'refs/tags/client@*' 'refs/tags/client@*^{}')"
-          if printf '%s\n' "$tags" | awk -v sha="$HEAD_SHA" '$1 == sha { found=1 } END { exit !found }'; then
-            echo "Client commit $HEAD_SHA already has an immutable stable tag; skipping duplicate build."
-            echo "should_build=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "Unpublished client commit $HEAD_SHA found; building."
-            echo "should_build=true" >> "$GITHUB_OUTPUT"
+          latest_client_sha="$(git ls-remote --tags origin refs/tags/client | awk 'NR == 1 { print $1 }')"
+          if [[ -n "$latest_client_sha" ]]; then
+            git fetch --no-tags origin "$latest_client_sha"
+            if git merge-base --is-ancestor "$HEAD_SHA" "$latest_client_sha"; then
+              echo "Client commit $HEAD_SHA is already included in the published stable client; skipping."
+              echo "should_build=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            if [[ "$EVENT_NAME" == "schedule" ]]; then
+              changed_files="$(git diff --name-only "$latest_client_sha" "$HEAD_SHA")"
+              if ! grep -Eq '^(Cargo\.toml|Cargo\.lock|LICENSE|THIRD_PARTY_NOTICES\.md|\.github/scripts/package-pavohorizon-windows\.ps1|crates/|mods/horizon/src/|native-hooks\.json|research-lock\.json|tools/prepare_native_client\.py|tools/ci/(download-reference-client\.sh|prepare-pavohorizon-exporters\.py|verify-pavohorizon-exporters\.py|reference-client-release-key\.txt))' <<< "$changed_files"; then
+                echo "No client source or package-input changes since the latest stable build; skipping scheduled client compilation."
+                echo "should_build=false" >> "$GITHUB_OUTPUT"
+                exit 0
+              fi
+            fi
           fi
+          echo "Unpublished client changes found for $HEAD_SHA; building."
+          echo "should_build=true" >> "$GITHUB_OUTPUT"
 
   build:
     needs: preflight
