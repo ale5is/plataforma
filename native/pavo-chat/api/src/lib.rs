@@ -571,14 +571,14 @@ fn click_reward_editor(host: &dyn Host, event: &mut ScreenMouseButtonPressedPreE
         if mx < x + 222.0 || mx < x + 288.0 {
             if let Err(error) = apply_reward_draft(&mut state) { state.status = error; return Flow::Cancel; }
             let selected = state.selected;
-            if let Some(reward) = state.rewards.get_mut(selected) {
-                let mut commands = reward.commands.clone();
-                let index = state.selected_command.min(commands.len().saturating_sub(1));
-                if mx < x + 222.0 && index > 0 { commands.swap(index, index - 1); state.selected_command -= 1; }
-                else if mx >= x + 224.0 && index + 1 < commands.len() { commands.swap(index, index + 1); state.selected_command += 1; }
-                reward.commands = commands;
-                load_reward_draft(&mut state);
-            }
+            let mut commands = state.rewards.get(selected).map(|reward| reward.commands.clone()).unwrap_or_default();
+            let index = state.selected_command.min(commands.len().saturating_sub(1));
+            let mut selected_command = state.selected_command;
+            if mx < x + 222.0 && index > 0 { commands.swap(index, index - 1); selected_command = selected_command.saturating_sub(1); }
+            else if mx >= x + 224.0 && index + 1 < commands.len() { commands.swap(index, index + 1); selected_command += 1; }
+            if let Some(reward) = state.rewards.get_mut(selected) { reward.commands = commands; }
+            state.selected_command = selected_command;
+            load_reward_draft(&mut state);
             return Flow::Cancel;
         }
         if mx < x + 354.0 {
@@ -592,13 +592,16 @@ fn click_reward_editor(host: &dyn Host, event: &mut ScreenMouseButtonPressedPreE
         }
         if mx < x + 422.0 {
             if let Err(error) = apply_reward_draft(&mut state) { state.status = error; return Flow::Cancel; }
-            if let Some(reward) = state.rewards.get_mut(state.selected) {
+            let selected = state.selected;
+            let mut selected_command = state.selected_command;
+            if let Some(reward) = state.rewards.get_mut(selected) {
                 if reward.commands.len() > 1 {
-                    let index = state.selected_command.min(reward.commands.len() - 1);
+                    let index = selected_command.min(reward.commands.len() - 1);
                     reward.commands.remove(index);
-                    state.selected_command = index.min(reward.commands.len() - 1);
+                    selected_command = index.min(reward.commands.len() - 1);
                 }
             }
+            state.selected_command = selected_command;
             load_reward_draft(&mut state);
             state.focused = 3;
             return Flow::Cancel;
