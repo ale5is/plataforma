@@ -136,18 +136,25 @@ show_kick = {}
 show_youtube = {}
 show_platform_badge = {}
 max_visible_messages = {}
+message_format = {}
 
 [twitch]
 enabled = {}
 channel = {}
+display_name = {}
+color = {}
 
 [kick]
 enabled = {}
 channel = {}
+display_name = {}
+color = {}
 
 [youtube]
 enabled = {}
 channel = {}
+display_name = {}
+color = {}
 
 [pavocoins]
 enabled = {}
@@ -161,9 +168,9 @@ bot_usernames = [{}]
 "#,
         config.chat.enabled, config.chat.show_twitch, config.chat.show_kick, config.chat.show_youtube,
         config.chat.show_platform_badge, config.chat.max_visible_messages,
-        config.twitch.enabled, quote(&config.twitch.channel),
-        config.kick.enabled, quote(&config.kick.channel),
-        config.youtube.enabled, quote(&config.youtube.channel),
+        config.twitch.enabled, quote(&config.twitch.channel), quote(&config.twitch.display_name), quote(&config.twitch.color),
+        config.kick.enabled, quote(&config.kick.channel), quote(&config.kick.display_name), quote(&config.kick.color),
+        config.youtube.enabled, quote(&config.youtube.channel), quote(&config.youtube.display_name), quote(&config.youtube.color),
         config.pavocoins.enabled, quote(&config.pavocoins.display_name),
         config.pavocoins.award_interval_minutes, config.pavocoins.points_per_interval,
         config.pavocoins.ignore_bots, config.pavocoins.ignore_owner,
@@ -678,18 +685,19 @@ impl Hooks for PavoChat {
         providers::start_once();
         let config = settings::current();
         for message in runtime::drain_chat_messages() {
-            let platform = if config.chat.show_platform_badge {
-                match message.platform.as_str() {
-                    "twitch" => "[Twitch] ",
-                    "kick" => "[Kick] ",
-                    "youtube" => "[YouTube] ",
-                    _ => "",
-                }
-            } else {
-                ""
+            let provider = match message.platform.as_str() {
+                "twitch" => &config.twitch,
+                "kick" => &config.kick,
+                "youtube" => &config.youtube,
+                _ => continue,
             };
-            let line = format!("{platform}{}: {}", message.display_name, message.body);
-            host.client_chat_line(Text::literal(line));
+            let platform = if config.chat.show_platform_badge { provider.display_name.as_str() } else { "" };
+            let line = config.chat.message_format
+                .replace("{platform}", platform)
+                .replace("{name}", &message.display_name)
+                .replace("{message}", &message.body);
+            let color = u32::from_str_radix(provider.color.trim_start_matches('#'), 16).unwrap_or(0xFFFFFF);
+            host.client_chat_line(Text::colored(line, color));
         }
         for action in runtime::drain_actions() {
             host.client_chat_line(Text::literal(format!("[PavoCoins] {}", action.reply)));
