@@ -169,6 +169,27 @@ mod tests {
     }
 
     #[test]
+    fn provider_channels_are_loaded_from_the_mod_config_and_sanitized() {
+        let parsed = Settings::parse(r#"
+[twitch]
+enabled = true
+channel = "  #MyTwitch  "
+
+[kick]
+enabled = true
+channel = "https://kick.com/MyKick"
+
+[youtube]
+enabled = true
+channel = "@MyYouTube"
+"#).unwrap();
+        assert_eq!(parsed.twitch.channel, "MyTwitch");
+        assert_eq!(parsed.kick.channel, "https://kick.com/MyKick");
+        assert_eq!(parsed.youtube.channel, "@MyYouTube");
+        assert!(parsed.twitch.enabled && parsed.kick.enabled && parsed.youtube.enabled);
+    }
+
+    #[test]
     fn known_bot_names_are_normalized_and_match_provider_id_or_display_name() {
         let mut settings = Settings::default();
         settings.pavocoins.bot_usernames = vec!["@NightBot".into(), "  ".into(), "CustomBot".into()];
