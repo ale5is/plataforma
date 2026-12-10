@@ -66,7 +66,7 @@ installation or live provider connectivity.
 | Normal in-game chat history insertion | Implemented |
 | Dispatching reward command sequences to active server | Client submission implemented; remote server execution cannot be acknowledged by the client API, so streamer confirmation is required |
 | Automatic ledger load and save after awards/redemptions | Implemented |
-| Final shutdown flush | Pending (balances are already saved on each change) |
+| Final shutdown flush | No separate flush is needed: every balance mutation is atomically persisted immediately after an award or confirmed redemption |
 | Graphical reward editor | Price browsing and adjustment implemented in Options > Mods; command text and add/remove/reorder remain in the catalogue file |
 | Channel configuration | Available in the mod's `config/pavo_chat-client.toml`; editable while the game is open and hot-reloaded, or with `/pavochat reload` |
 | .hnmod packaging | CI packager, registry-reader validation and SHA-256 artifact upload implemented |
