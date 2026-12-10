@@ -12,7 +12,7 @@ pub mod runtime;
 use horizon_client::mod_api::{
     CommandEvent, CommandsEvent, ConfigLoadingEvent, ConfigReloadingEvent, Flow, Hooks, Host,
     GuiLayerPostEvent, NativeConfig, NativeConfigKind, NativeMod, RegisterConfigsEvent, ScreenMouseButtonPressedPreEvent,
-    ModsEvent, ScreenRenderPostEvent, SettingsClickEvent, SettingsEvent, Text,
+    ModsEvent, ScreenRenderPostEvent, ScreenCharTypedPreEvent, ScreenKeyPressedPreEvent, SettingsClickEvent, SettingsEvent, Text,
 };
 use std::sync::{Mutex, OnceLock};
 
@@ -35,6 +35,187 @@ const EDITOR_PAGE_SIZE: usize = 3;
 
 fn editor_state() -> &'static Mutex<RewardEditorState> {
     REWARD_EDITOR.get_or_init(|| Mutex::new(RewardEditorState::default()))
+}
+
+#[derive(Default)]
+struct ChannelEditorState {
+    channels: [String; 3],
+    enabled: [bool; 3],
+    chat_enabled: bool,
+    show_badge: bool,
+    max_messages: usize,
+    focused: usize,
+    status: String,
+}
+static CHANNEL_EDITOR: OnceLock<Mutex<ChannelEditorState>> = OnceLock::new();
+fn channel_editor() -> &'static Mutex<ChannelEditorState> {
+    CHANNEL_EDITOR.get_or_init(|| Mutex::new(ChannelEditorState::default()))
+}
+fn open_channel_editor(host: &mut dyn Host) {
+    let config = settings::current();
+    if let Ok(mut state) = channel_editor().lock() {
+        state.channels = [config.twitch.channel, config.kick.channel, config.youtube.channel];
+        state.enabled = [config.twitch.enabled, config.kick.enabled, config.youtube.enabled];
+        state.chat_enabled = config.chat.enabled;
+        state.show_badge = config.chat.show_platform_badge;
+        state.max_messages = config.chat.max_visible_messages;
+        state.focused = 0;
+        state.status.clear();
+    }
+    if !host.mod_screen_open("pavo_chat") {
+        if let Ok(mut state) = channel_editor().lock() {
+            state.status = "No se pudo abrir la pantalla de configuración.".into();
+        }
+    }
+}
+fn save_channel_editor(host: &dyn Host, state: &mut ChannelEditorState) {
+    let mut config = settings::current();
+    config.chat.enabled = state.chat_enabled;
+    config.chat.show_platform_badge = state.show_badge;
+    config.chat.max_visible_messages = state.max_messages.clamp(1, 20);
+    config.twitch.enabled = state.enabled[0];
+    config.kick.enabled = state.enabled[1];
+    config.youtube.enabled = state.enabled[2];
+    config.twitch.channel = state.channels[0].trim().to_owned();
+    config.kick.channel = state.channels[1].trim().to_owned();
+    config.youtube.channel = state.channels[2].trim().to_owned();
+    let quote = |value: &str| format!("{:?}", value);
+    let bots = config.pavocoins.bot_usernames.iter().map(|name| quote(name)).collect::<Vec<_>>().join(", ");
+    let content = format!(r#"[chat]
+enabled = {}
+show_twitch = {}
+show_kick = {}
+show_youtube = {}
+show_platform_badge = {}
+max_visible_messages = {}
+
+[twitch]
+enabled = {}
+channel = {}
+
+[kick]
+enabled = {}
+channel = {}
+
+[youtube]
+enabled = {}
+channel = {}
+
+[pavocoins]
+enabled = {}
+display_name = {}
+award_interval_minutes = {}
+points_per_interval = {}
+ignore_bots = {}
+ignore_owner = {}
+balance_file = {}
+bot_usernames = [{}]
+"#,
+        config.chat.enabled, config.chat.show_twitch, config.chat.show_kick, config.chat.show_youtube,
+        config.chat.show_platform_badge, config.chat.max_visible_messages,
+        config.twitch.enabled, quote(&config.twitch.channel),
+        config.kick.enabled, quote(&config.kick.channel),
+        config.youtube.enabled, quote(&config.youtube.channel),
+        config.pavocoins.enabled, quote(&config.pavocoins.display_name),
+        config.pavocoins.award_interval_minutes, config.pavocoins.points_per_interval,
+        config.pavocoins.ignore_bots, config.pavocoins.ignore_owner,
+        quote(&config.pavocoins.balance_file), bots
+    );
+    let result = (|| -> Result<(), String> {
+        let directory = host.config_dir()?;
+        let path = directory.join("pavo_chat-client.toml");
+        let temporary = path.with_extension("toml.tmp");
+        std::fs::write(&temporary, &content).map_err(|error| error.to_string())?;
+        if path.exists() {
+            let backup = path.with_extension("toml.bak");
+            let _ = std::fs::remove_file(&backup);
+            std::fs::rename(&path, &backup).map_err(|error| error.to_string())?;
+            if let Err(error) = std::fs::rename(&temporary, &path) {
+                let _ = std::fs::rename(&backup, &path);
+                return Err(error.to_string());
+            }
+            let _ = std::fs::remove_file(backup);
+        } else {
+            std::fs::rename(&temporary, &path).map_err(|error| error.to_string())?;
+        }
+        let parsed = settings::Settings::parse(&content).map_err(|error| error.to_string())?;
+        settings::replace(parsed);
+        Ok(())
+    })();
+    state.status = match result {
+        Ok(()) => "Canales y opciones guardados. Las conexiones se actualizarán automáticamente.".into(),
+        Err(error) => format!("No se pudo guardar la configuración: {error}"),
+    };
+}
+fn draw_channel_editor(host: &dyn Host, event: &mut ScreenRenderPostEvent<'_>) {
+    if host.mod_screen() != Some("pavo_chat") { return; }
+    let Ok(state) = channel_editor().lock() else { return; };
+    let [ox, oy, sw, sh] = event.screen.rect;
+    let w = 560.0_f32.min((sw - 16.0).max(320.0));
+    let h = 340.0_f32.min((sh - 16.0).max(300.0));
+    let x = ox + (sw - w) * 0.5;
+    let y = oy + (sh - h) * 0.5;
+    host.fill(event.batch, [x, y, w, h], 0xE5101724);
+    host.fill(event.batch, [x, y, w, 38.0], 0xFF20344D);
+    host.text(event.batch, "Pavo Chat — Canales y configuración", [x + 16.0, y + 13.0], 0xFFFFFF, true);
+    host.text(event.batch, "Selecciona un canal y escribe su nombre o URL.", [x + 16.0, y + 52.0], 0xD6E2F0, false);
+    let labels = ["Twitch", "Kick", "YouTube"];
+    for i in 0..3 {
+        let row = y + 82.0 + i as f32 * 58.0;
+        host.fill(event.batch, [x + 14.0, row, w - 28.0, 48.0], if state.focused == i { 0xD13A5878 } else { 0x90232F40 });
+        host.text(event.batch, labels[i], [x + 24.0, row + 8.0], 0xFFFFFF, true);
+        host.text(event.batch, if state.enabled[i] { "ACTIVO" } else { "INACTIVO" }, [x + 104.0, row + 8.0], if state.enabled[i] { 0x72D6A0 } else { 0xF0A0A0 }, false);
+        let value = if state.channels[i].is_empty() { "(sin canal)" } else { &state.channels[i] };
+        host.text(event.batch, value, [x + 24.0, row + 29.0], 0xD6E2F0, false);
+        host.text(event.batch, "Editar", [x + w - 72.0, row + 18.0], 0xFFFFFF, true);
+    }
+    let yb = y + 270.0;
+    host.text(event.batch, if state.chat_enabled { "[X] Chat habilitado" } else { "[ ] Chat habilitado" }, [x + 18.0, yb], 0xFFFFFF, false);
+    host.text(event.batch, if state.show_badge { "[X] Mostrar plataforma" } else { "[ ] Mostrar plataforma" }, [x + 210.0, yb], 0xFFFFFF, false);
+    host.text(event.batch, &format!("Mensajes: {}   [-]   [+]", state.max_messages), [x + 18.0, yb + 22.0], 0xD6E2F0, false);
+    host.fill(event.batch, [x + w - 188.0, y + h - 34.0, 82.0, 24.0], 0xFF365B7A);
+    host.text(event.batch, "Guardar", [x + w - 170.0, y + h - 26.0], 0xFFFFFF, true);
+    host.fill(event.batch, [x + w - 96.0, y + h - 34.0, 82.0, 24.0], 0xFF4A3B42);
+    host.text(event.batch, "Cerrar", [x + w - 78.0, y + h - 26.0], 0xFFFFFF, true);
+    host.text(event.batch, &state.status, [x + 18.0, y + h - 22.0], 0xD6E2F0, false);
+}
+fn click_channel_editor(host: &dyn Host, event: &mut ScreenMouseButtonPressedPreEvent<'_>) -> Flow {
+    if host.mod_screen() != Some("pavo_chat") || event.button != 0 { return Flow::Continue; }
+    let [ox, oy, sw, sh] = event.screen.rect;
+    let w = 560.0_f32.min((sw - 16.0).max(320.0));
+    let h = 340.0_f32.min((sh - 16.0).max(300.0));
+    let x = ox + (sw - w) * 0.5;
+    let y = oy + (sh - h) * 0.5;
+    let [mx, my] = event.screen.mouse;
+    if mx < x || mx > x + w || my < y || my > y + h { return Flow::Cancel; }
+    let Ok(mut state) = channel_editor().lock() else { return Flow::Cancel; };
+    if (y + 82.0..y + 256.0).contains(&my) {
+        let i = ((my - (y + 82.0)) / 58.0).floor() as usize;
+        if i < 3 {
+            state.focused = i;
+            if mx > x + w - 100.0 { state.enabled[i] = !state.enabled[i]; }
+        }
+        return Flow::Cancel;
+    }
+    let yb = y + 270.0;
+    if (yb - 8.0..yb + 16.0).contains(&my) {
+        if mx < x + 200.0 { state.chat_enabled = !state.chat_enabled; }
+        else if mx < x + 390.0 { state.show_badge = !state.show_badge; }
+        return Flow::Cancel;
+    }
+    if (yb + 16.0..yb + 40.0).contains(&my) {
+        if mx < x + 100.0 { state.max_messages = state.max_messages.saturating_sub(1).max(1); }
+        else if mx < x + 190.0 { state.max_messages = (state.max_messages + 1).min(20); }
+        return Flow::Cancel;
+    }
+    if my >= y + h - 38.0 {
+        if mx >= x + w - 194.0 && mx < x + w - 100.0 {
+            save_channel_editor(host, &mut state);
+        } else if mx >= x + w - 100.0 {
+            host.mod_screen_close("pavo_chat");
+        }
+    }
+    Flow::Cancel
 }
 
 fn open_reward_editor(host: &mut dyn Host) {
@@ -264,17 +445,23 @@ impl Hooks for PavoChat {
 
     fn settings(&self, _host: &mut dyn Host, event: &mut SettingsEvent<'_>) {
         if event.mod_id == "pavo_chat" {
+            event.buttons.push("Configurar canales y chat".into());
             event.buttons.push("Editar recompensas PavoCoins".into());
         }
     }
 
     fn settings_click(&self, host: &mut dyn Host, event: &mut SettingsClickEvent<'_>) {
-        if event.mod_id == "pavo_chat" && event.button == 0 {
-            open_reward_editor(host);
+        if event.mod_id == "pavo_chat" {
+            match event.button {
+                0 => open_channel_editor(host),
+                1 => open_reward_editor(host),
+                _ => {}
+            }
         }
     }
 
     fn screen_render_post(&self, host: &dyn Host, event: &mut ScreenRenderPostEvent<'_>) {
+        draw_channel_editor(host, event);
         draw_reward_editor(host, event);
     }
 
@@ -283,7 +470,47 @@ impl Hooks for PavoChat {
         host: &dyn Host,
         event: &mut ScreenMouseButtonPressedPreEvent<'_>,
     ) -> Flow {
+        let channel_flow = click_channel_editor(host, event);
+        if channel_flow == Flow::Cancel { return Flow::Cancel; }
         click_reward_editor(host, event)
+    }
+
+    fn screen_char_typed_pre(&self, _host: &dyn Host, event: &mut ScreenCharTypedPreEvent<'_>) {
+        if event.screen.id != "mod" { return; }
+        let Ok(mut state) = channel_editor().lock() else { return; };
+        if event.c.is_control() { return; }
+        let value = &mut state.channels[state.focused.min(2)];
+        if value.chars().count() < 100 && !event.c.is_whitespace() {
+            value.push(event.c);
+            event.canceled = true;
+        }
+    }
+
+    fn screen_key_pressed_pre(&self, host: &dyn Host, event: &mut ScreenKeyPressedPreEvent<'_>) {
+        if host.mod_screen() != Some("pavo_chat") { return; }
+        if let Ok(mut state) = channel_editor().lock() {
+            match event.key {
+                "key.keyboard.backspace" => {
+                    if let Some((index, _)) = state.channels[state.focused.min(2)].char_indices().last() {
+                        state.channels[state.focused.min(2)].truncate(index);
+                    }
+                    event.canceled = true;
+                }
+                "key.keyboard.tab" => {
+                    state.focused = (state.focused + 1) % 3;
+                    event.canceled = true;
+                }
+                "key.keyboard.enter" => {
+                    save_channel_editor(host, &mut state);
+                    event.canceled = true;
+                }
+                "key.keyboard.escape" => {
+                    host.mod_screen_close("pavo_chat");
+                    event.canceled = true;
+                }
+                _ => {}
+            }
+        }
     }
 
     fn command(&self, host: &mut dyn Host, event: &mut CommandEvent<'_>) -> Flow {
