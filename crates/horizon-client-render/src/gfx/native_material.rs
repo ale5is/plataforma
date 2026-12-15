@@ -708,7 +708,7 @@ mod tests {
             module
                 .functions
                 .iter()
-                .any(|f| f.name.as_deref() == Some("horizon_block_pbr"))
+                .any(|(_, f)| f.name.as_deref() == Some("horizon_block_pbr"))
         );
         assert!(PBR_MAPS.contains("let array_index = layer / per;"));
         assert!(PBR_MAPS.contains("f32(array_index)"));
@@ -720,7 +720,6 @@ mod tests {
     #[test]
     fn block_pbr_reader_finds_layers_past_the_first_array() {
         use wgpu::util::DeviceExt;
-        let _gpu = crate::gfx::test_gpu::lock();
         let instance = crate::gfx::test_gpu::instance();
         let Ok(adapter) = pollster::block_on(instance.request_adapter(&Default::default())) else {
             eprintln!("no GPU: skipped");
