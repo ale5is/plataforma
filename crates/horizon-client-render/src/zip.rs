@@ -233,10 +233,28 @@ fn find_end(data: &[u8]) -> Option<usize> {
 /// `data_start` is the absolute archive offset represented by `data[0]` (zero
 /// for `from_bytes`, the tail offset for a file opened lazily).
 fn zip64_total_entries(data: &[u8], end: usize, data_start: u64) -> Option<u64> {
-    let absolute_at = u64::from_le_bytes(data.get(end.checked_sub(12)?..end.checked_sub(4)?)?.try_into().ok()?);
+    let locator = end.checked_sub(20)?;
+    if data.get(locator..locator.checked_add(4)?)? != [0x50, 0x4b, 0x06, 0x07] {
+        return None;
+    }
+    let absolute_at = u64::from_le_bytes(
+        data.get(end.checked_sub(12)?..end.checked_sub(4)?)?
+            .try_into()
+            .ok()?,
+    );
     let at = usize::try_from(absolute_at.checked_sub(data_start)?).ok()?;
     let signature_end = at.checked_add(4)?;
     if data.get(at..signature_end)? != [0x50, 0x4b, 0x06, 0x06] {
+        return None;
+    }
+    let size_at = at.checked_add(4)?;
+    let size_end = size_at.checked_add(8)?;
+    let record_size = usize::try_from(u64::from_le_bytes(
+        data.get(size_at..size_end)?.try_into().ok()?,
+    ))
+    .ok()?;
+    let record_end = at.checked_add(12)?.checked_add(record_size)?;
+    if record_size < 44 || record_end > locator {
         return None;
     }
     let count_at = at.checked_add(32)?;
@@ -351,7 +369,23 @@ mod tests {
                 .start_file(format!("assets/server/{i}.json"), options)
                 .unwrap();
         }
-        let bytes = writer.finish().unwrap().into_inner();
+        let mut bytes = writer.finish().unwrap().into_inner();
+        // The crate's native Zip64 form keeps the size and offset in Zip64;
+        // opening from a partial tail must still leave the archive readable.
+        let native = opened("zip64-native", &bytes).unwrap();
+        assert_eq!(native.names().count(), 65_538);
+        assert_eq!(native.read("pack.mcmeta").unwrap(), b"{\"pack\":{}}");
+        // Match Java's ZipOutputStream: the directory size and offset are
+        // written in ZIP32 while the entry counts remain Zip64 sentinels.
+        let end = bytes.len() - END_HEADER;
+        let record = end - 76;
+        assert_eq!(bytes[record..record + 4], [0x50, 0x4b, 0x06, 0x06]);
+        let (size, offset) = (
+            bytes[record + 40..record + 48].to_vec(),
+            bytes[record + 48..record + 56].to_vec(),
+        );
+        bytes[end + 12..end + 16].copy_from_slice(&size[..4]);
+        bytes[end + 16..end + 20].copy_from_slice(&offset[..4]);
 
         let opened = opened("zip64-count", &bytes).unwrap();
         assert_eq!(opened.names().count(), 65_538);
@@ -360,6 +394,43 @@ mod tests {
         let from_bytes = Zip::from_bytes(bytes).unwrap();
         assert_eq!(from_bytes.names().count(), 65_538);
         assert_eq!(from_bytes.read("pack.mcmeta").unwrap(), b"{\"pack\":{}}");
+    }
+    /// A fake central-directory header in an entry comment must not be counted
+    /// when the Zip64 end record already carries the authoritative total.
+    #[test]
+    fn a_zip64_archive_is_not_rewritten_by_a_faked_directory_header() {
+        use std::io::Write as _;
+
+        let mut writer = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        let options = zip::write::SimpleFileOptions::default()
+            .compression_method(CompressionMethod::Stored);
+        let commented = zip::write::FullFileOptions::default()
+            .compression_method(CompressionMethod::Stored)
+            .with_file_comment("c".repeat(200));
+        writer.start_file("pack.mcmeta", commented).unwrap();
+        writer.write_all(b"{\"pack\":{}}").unwrap();
+        for i in 0..65_537 {
+            writer
+                .start_file(format!("assets/server/{i}.json"), options)
+                .unwrap();
+        }
+        let mut bytes = writer.finish().unwrap().into_inner();
+        let end = bytes.len() - END_HEADER;
+        let record = end - 76;
+        let size =
+            u64::from_le_bytes(bytes[record + 40..record + 48].try_into().unwrap()) as usize;
+        let offset =
+            u64::from_le_bytes(bytes[record + 48..record + 56].try_into().unwrap()) as usize;
+        bytes[end + 12..end + 16].copy_from_slice(&(size as u32).to_le_bytes());
+        bytes[end + 16..end + 20].copy_from_slice(&(offset as u32).to_le_bytes());
+        let planted = end - size;
+        assert!(planted > offset + 57 && planted + 46 < offset + 57 + 200);
+        bytes[planted..planted + 46].fill(0);
+        bytes[planted..planted + 4].copy_from_slice(&[0x50, 0x4b, 0x01, 0x02]);
+
+        let zip = Zip::from_bytes(bytes).unwrap();
+        assert_eq!(zip.names().count(), 65_538);
+        assert_eq!(zip.read("pack.mcmeta").unwrap(), b"{\"pack\":{}}");
     }
     #[test]
     fn a_file_is_opened_past_end_counts_java_ignores() {
