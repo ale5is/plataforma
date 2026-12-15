@@ -8,7 +8,6 @@ on:
     paths:
       - ".github/workflows/build-client-package.yml"
       - ".github/workflows/publish-client-versioned-releases.yml"
-      - ".github/workflows/publish-client-versioned-releases.yml"
       - ".github/scripts/package-pavohorizon-windows.ps1"
       - "tools/ci/download-reference-client.sh"
       - "Cargo.toml"
@@ -78,6 +77,7 @@ jobs:
           HEAD_SHA: ${{ github.sha }}
           RUN_ID: ${{ github.run_id }}
           GH_TOKEN: ${{ github.token }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha || '' }}
         run: |
           set -euo pipefail
           if [[ "$EVENT_NAME" != "pull_request" ]]; then
@@ -121,6 +121,15 @@ jobs:
           if tags:
               print(max(tags.values(), key=lambda entry: entry[0])[1])
           ' )"
+          client_pathspecs=(
+            Cargo.toml Cargo.lock LICENSE THIRD_PARTY_NOTICES.md
+            .github/scripts/package-pavohorizon-windows.ps1
+            crates ':(exclude)crates/horizon-release-sign/**'
+            mods/horizon/src native-hooks.json research-lock.json
+            tools/prepare_native_client.py
+            tools/ci ':(exclude)tools/ci/sign_release.sh'
+            scripts
+          )
           if [[ -n "$latest_client_sha" ]]; then
             git fetch --no-tags origin "$latest_client_sha"
             if git merge-base --is-ancestor "$HEAD_SHA" "$latest_client_sha"; then
@@ -128,10 +137,20 @@ jobs:
               echo "should_build=false" >> "$GITHUB_OUTPUT"
               exit 0
             fi
-            if [[ "$EVENT_NAME" == "schedule" ]]; then
-              changed_files="$(git diff --name-only "$latest_client_sha" "$HEAD_SHA")"
-              if ! grep -Eq '^(Cargo\.toml|Cargo\.lock|LICENSE|THIRD_PARTY_NOTICES\.md|\.github/scripts/package-pavohorizon-windows\.ps1|crates/|mods/horizon/src/|native-hooks\.json|research-lock\.json|tools/prepare_native_client\.py|tools/ci/(download-reference-client\.sh|prepare-pavohorizon-exporters\.py|verify-pavohorizon-exporters\.py|reference-client-release-key\.txt))' <<< "$changed_files"; then
-                echo "No client source or package-input changes since the latest client@ build; skipping scheduled client compilation."
+            if [[ "$EVENT_NAME" == "pull_request" ]]; then
+              if [[ -z "$PR_BASE_SHA" ]]; then
+                echo "::error::Pull request base SHA is missing; refusing an unvalidated client build."
+                exit 1
+              fi
+              git fetch --no-tags origin "$PR_BASE_SHA"
+              if git diff --quiet "$PR_BASE_SHA" "$HEAD_SHA" -- "${client_pathspecs[@]}"; then
+                echo "Pull request contains no client source or package-input changes; skipping client build."
+                echo "should_build=false" >> "$GITHUB_OUTPUT"
+                exit 0
+              fi
+            elif [[ "$EVENT_NAME" == "push" || "$EVENT_NAME" == "schedule" ]]; then
+              if [[ -n "$latest_client_sha" ]] && git diff --quiet "$latest_client_sha" "$HEAD_SHA" -- "${client_pathspecs[@]}"; then
+                echo "No client source or package-input changes since the latest client@ version; skipping client compilation."
                 echo "should_build=false" >> "$GITHUB_OUTPUT"
                 exit 0
               fi
