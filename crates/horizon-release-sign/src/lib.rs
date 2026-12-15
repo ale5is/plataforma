@@ -27,7 +27,6 @@ pub const SIGNATURE: &str = "SHA256SUMS.sig";
 pub const SIGNATURE_V2: &str = "SHA256SUMS.v2.sig";
 
 const KEYS: &str = include_str!("../release-keys.txt");
-const PAVO_LAUNCHER_KEYS: &str = include_str!("../pavohorizon-launcher-keys.txt");
 const LEGACY: &str = include_str!("../legacy-releases.txt");
 
 /// An Ed25519 public key.
@@ -37,12 +36,6 @@ pub type PublicKey = [u8; 32];
 /// so every download is refused rather than trusted (a test keeps the file valid).
 pub fn trusted_keys() -> Vec<PublicKey> {
     parse_keys(KEYS).unwrap_or_default()
-}
-
-/// The keys that may sign PavoHorizon launcher binaries. Deliberately separate from upstream
-/// game-release keys so an upstream signature can never authorize replacing the launcher.
-pub fn trusted_launcher_keys() -> Vec<PublicKey> {
-    parse_keys(PAVO_LAUNCHER_KEYS).unwrap_or_default()
 }
 
 /// The keys in a keys file: one base64 key per line; blank lines and `#` comments are skipped.
@@ -292,7 +285,7 @@ fn legacy_entries(text: &str) -> impl Iterator<Item = (&str, &str, &str)> {
         })
 }
 
-/// Whether a downloaded file's SHA-256 (`got`) is the signed one.
+/// Whether a downloaded file's SHA-256 (`got`) matches the expected digest.
 pub fn check(asset: &str, expected: &str, got: &str) -> Result<(), String> {
     if expected.eq_ignore_ascii_case(got) {
         Ok(())

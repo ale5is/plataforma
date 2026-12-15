@@ -100,6 +100,7 @@ jobs:
           cargo test --locked -p horizon-client-render --lib controller_ui::tests
           cargo test --locked -p horizon-client-render --lib pad_glyph::tests
           cargo test --locked -p horizon-client-input --lib gamepad::tests
+          cargo test --locked -p horizon-dualsense
 
       - name: Test No AI default and explicit opt-in
         run: |
@@ -121,19 +122,26 @@ jobs:
       - name: Test adaptive shared-atlas memory budget and sprite preservation
         run: cargo test --locked -p horizon-client-render --lib hud::tests
 
+      - name: Test Nightly renderer caches, PBR maps, OIT bias and mirror bounds
+        run: |
+          cargo test --locked -p horizon-client-render --lib gfx::pack_post::tests
+          cargo test --locked -p horizon-client-render --lib gfx::native_material::tests
+          cargo test --locked -p horizon-client-render --lib gfx::oit_features::tests
+          cargo test --locked -p horizon-client-render --lib gfx::native_post::tests::reflection_size_
+
 
       - name: Build Windows game executable
         if: github.event_name != 'push'
         env:
           RUSTFLAGS: -C target-feature=+crt-static
-        run: cargo build --release --locked -p horizon-client --bin horizon-client
+        run: cargo build --profile fast --locked -p horizon-client --bin horizon-client
 
       - name: Create minimal client ZIP
         if: github.event_name != 'push'
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force dist | Out-Null
-          $client = Resolve-Path "target/release/horizon-client.exe"
+          $client = Resolve-Path "target/fast/horizon-client.exe"
           Compress-Archive -LiteralPath $client.Path -DestinationPath "dist/PavoHorizon-client-diagnostic-windows-x64.zip" -CompressionLevel Optimal -Force
           $archive = Get-Item "dist/PavoHorizon-client-diagnostic-windows-x64.zip"
           if ($archive.Length -le 0) { throw "Client ZIP is empty" }

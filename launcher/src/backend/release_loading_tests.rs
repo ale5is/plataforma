@@ -9,6 +9,7 @@ fn upstream_repository_releases_are_neither_game_nor_launcher_updates() {
             "https://github.com/gerdaroot/Horizon-Offline-Launcher/releases/download/v0.2.97/game.zip".into(),
             1,
         )),
+        asset_sha256: None,
         prerelease: false,
         nightly: None,
     };
@@ -21,6 +22,7 @@ fn upstream_repository_releases_are_neither_game_nor_launcher_updates() {
             "https://github.com/gerdaroot/Horizon-Offline-Launcher/releases/download/launcher@99.0.0/launcher.zip".into(),
             1,
         )),
+        asset_sha256: None,
         prerelease: false,
         nightly: None,
     };

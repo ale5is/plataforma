@@ -10,8 +10,8 @@ use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 
 /// This fork's repository for launcher updates and the official PavoHorizon client channel.
-/// Launcher updates and upstream game archives use their separate signature checks; versioned
-/// PavoHorizon client ZIPs are intentionally unsigned and use GitHub's asset digest for integrity.
+/// Launcher and client updates are intentionally unsigned and use GitHub asset digests for
+/// corruption detection; upstream game/Nightly archives retain their independent signature checks.
 pub const REPO: &str = "ale5is/plataforma";
 /// Repository holding this fork's stable external game releases; never a PavoHorizon client base.
 pub const PAVO_GAME_REPO: &str = "ale5is/plataforma";
@@ -20,14 +20,14 @@ pub const UPSTREAM_REPO: &str = "horizon-rust/horizon";
 pub const README_URL: &str = "https://github.com/ale5is/plataforma";
 /// The players' page on connecting an AI agent (the website's docs/agents.md).
 pub const AGENT_DOCS_URL: &str = "https://playhorizon.dev/docs/agents";
-/// This launcher's version: the release workflow sets `HORIZON_LAUNCHER_VERSION` from the
-/// tag it builds (no version-bump commits); other builds say Cargo.toml's.
+/// This launcher's version: release titles and installed binaries use Cargo.toml's SemVer.
+/// Older or externally injected builds may still set `HORIZON_LAUNCHER_VERSION`.
 pub const VERSION: &str = version_or(option_env!("HORIZON_LAUNCHER_VERSION"));
-/// Launcher releases are tagged `launcher@X.Y.Z` from 0.2 on (docs/versioning.md), and Horizon's
-/// own `vX.Y.Z`. Before 0.2 they were `launcher-vX.Y.Z` and `vYYYY.MM.DD[.N]`: every 0.2 tag is
-/// newer than every one of those ([`release_order`]).
+/// Internal launcher version identifiers use `launcher@X.Y.Z`; the published PavoHorizon channel
+/// itself is the mutable GitHub tag `launcher`, with its SemVer in the release title. Legacy
+/// launchers used `launcher-vX.Y.Z` and Horizon game releases use `vYYYY.MM.DD[.N]`.
 pub const LAUNCHER_TAG_PREFIX: &str = "launcher@";
-/// The launcher tags from before 0.2 (`launcher-v0.16.0`).
+/// Legacy internal launcher version identifiers from before 0.2 (`launcher-v0.16.0`).
 pub const OLD_LAUNCHER_TAG_PREFIX: &str = "launcher-v";
 
 const fn version_or(injected: Option<&'static str>) -> &'static str {
@@ -45,6 +45,9 @@ pub struct Release {
     /// When it was published, `HH:MM` UTC (empty if GitHub didn't say).
     pub time: String,
     pub asset: Option<(String, u64)>,
+    /// GitHub's SHA-256 digest for the asset (`sha256:<hex>`), when the API provides one.
+    /// Used for PavoHorizon launcher self-updates as a corruption check, not authentication.
+    pub asset_sha256: Option<String>,
     /// A legacy pre-release marker. The official install catalog contains stable game releases
     /// only; external Nightlies enter through explicit import instead.
     pub prerelease: bool,
@@ -554,16 +557,15 @@ pub fn is_game_tag(tag: &str) -> bool {
         && !OLD_FORK_LAUNCHER_TAGS.contains(&tag)
 }
 
-/// The launcher version in a `launcher@X.Y.Z` (or `launcher-vX.Y.Z`) tag, or None for any other tag.
+/// The launcher version in an internal `launcher@X.Y.Z` (or legacy `launcher-vX.Y.Z`) identifier.
 pub fn launcher_version(tag: &str) -> Option<&str> {
     tag.strip_prefix(LAUNCHER_TAG_PREFIX)
         .or_else(|| tag.strip_prefix(OLD_LAUNCHER_TAG_PREFIX))
         .filter(|v| v.starts_with(|c: char| c.is_ascii_digit()))
 }
 
-/// The tag this launcher was released as. launcher.yml gives it (`HORIZON_LAUNCHER_TAG`); a release
-/// built before it did gave only the version, of a `launcher-v` tag; a build from source is
-/// Cargo.toml's version on the 0.2 line.
+/// The internal version identifier used for comparing this build with the mutable `launcher`
+/// release. Older builds may still carry their historical tag through `HORIZON_LAUNCHER_TAG`.
 pub fn own_tag() -> String {
     own_tag_of(
         option_env!("HORIZON_LAUNCHER_TAG"),
@@ -714,6 +716,10 @@ pub(crate) fn parse_releases(
                 ))
             })?
         });
+        let asset_sha256 = r["assets"].as_array().into_iter().flatten().find_map(|a| {
+            (Some(a["name"].as_str()?) == asset)
+                .then(|| github_asset_sha256(a["digest"].as_str()?))?
+        });
         out.push(Release {
             tag: tag.into(),
             name: r["name"].as_str().unwrap_or_default().into(),
@@ -729,6 +735,7 @@ pub(crate) fn parse_releases(
                 .unwrap_or_default()
                 .into(),
             asset: found,
+            asset_sha256,
             prerelease: r["prerelease"].as_bool().unwrap_or(false),
             nightly: None,
         });
@@ -737,6 +744,14 @@ pub(crate) fn parse_releases(
     out
 }
 
+/// GitHub REST's asset digest is `sha256:<64 hex characters>`; reject missing or malformed values.
+fn github_asset_sha256(value: &str) -> Option<String> {
+    let hex = value.strip_prefix("sha256:")?;
+    (hex.len() == 64 && hex.bytes().all(|byte| byte.is_ascii_hexdigit()))
+        .then(|| hex.to_ascii_lowercase())
+}
+
+#[cfg(test)]
 fn is_launcher_tag(tag: &str) -> bool {
     launcher_version(tag).is_some()
 }
@@ -782,10 +797,8 @@ fn game_releases_with(
     out
 }
 
-/// The launcher releases in `list` (the newest 100 releases). Game releases come out several times
-/// a day, so the newest launcher release can be older than all of those: then the newest
-/// `launcher@` and `launcher-v` tags are looked up one by one (a draft's tag is skipped: it has no
-/// public release).
+/// The mutable `launcher` release, whose title carries the version. Its actual tag stays stable;
+/// the `launcher@<version>` value stored in `Release.tag` is only an internal version identifier.
 fn launcher_releases_in(list: &serde_json::Value) -> Vec<Release> {
     launcher_releases_in_with(list, |url| crate::github::json(&url))
 }
@@ -794,48 +807,61 @@ fn launcher_releases_in_with(
     list: &serde_json::Value,
     json: impl Fn(String) -> Result<serde_json::Value, String>,
 ) -> Vec<Release> {
-    let found = parse_releases(list, launcher_asset(), is_launcher_tag);
-    if found.iter().any(|r| r.asset.is_some()) {
-        return found;
-    }
-    let api = format!("https://api.github.com/repos/{PAVO_GAME_REPO}");
-    let mut tags = Vec::new();
-    for prefix in [LAUNCHER_TAG_PREFIX, OLD_LAUNCHER_TAG_PREFIX] {
-        // Every `launcher@` tag is newer than every `launcher-v` one: those only when there is none.
-        if tags.is_empty() {
-            if let Ok(refs) = json(format!("{api}/git/matching-refs/tags/{prefix}")) {
-                tags = newest_launcher_tags(&refs);
-            }
-        }
-    }
-    for tag in tags.into_iter().take(3) {
-        if let Ok(release) = json(format!("{api}/releases/tags/{tag}")) {
-            let one = parse_releases(
-                &serde_json::json!([release]),
-                launcher_asset(),
-                is_launcher_tag,
-            );
-            if one.iter().any(|r| r.asset.is_some()) {
-                return one;
-            }
-        }
-    }
-    found
+    let channel = || {
+        list.as_array()
+            .into_iter()
+            .flatten()
+            .find(|release| release["tag_name"].as_str() == Some("launcher"))
+            .cloned()
+    };
+    let release = channel().or_else(|| {
+        let api = format!("https://api.github.com/repos/{PAVO_GAME_REPO}/releases/tags/launcher");
+        json(api).ok()
+    });
+    release
+        .and_then(|release| parse_launcher_channel_release(&release, launcher_asset()))
+        .into_iter()
+        .collect()
 }
 
-/// The launcher tags in GitHub's matching-refs answer, newest first.
-fn newest_launcher_tags(refs: &serde_json::Value) -> Vec<String> {
-    let mut tags: Vec<String> = refs
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|r| r["ref"].as_str()?.strip_prefix("refs/tags/"))
-        .filter(|t| is_launcher_tag(t))
-        .map(String::from)
-        .collect();
-    tags.sort_by(|a, b| compare_versions(b, a));
-    tags
+fn parse_launcher_channel_release(
+    release: &serde_json::Value,
+    asset_name: Option<&str>,
+) -> Option<Release> {
+    if release["tag_name"].as_str()? != "launcher"
+        || release["draft"].as_bool() == Some(true)
+        || release["prerelease"].as_bool() == Some(true)
+    {
+        return None;
+    }
+    let asset_name = asset_name?;
+    let name = release["name"].as_str()?;
+    let version = name.strip_prefix("PavoHorizon Launcher v")?;
+    let version = semver::Version::parse(version).ok()?.to_string();
+    let asset = release["assets"]
+        .as_array()?
+        .iter()
+        .find(|asset| asset["name"].as_str() == asset_name)?;
+    let url = asset["browser_download_url"].as_str()?;
+    if url != crate::signed::asset_url("launcher", asset_name) {
+        return None;
+    }
+    let url = url.to_owned();
+    let size = asset["size"].as_u64()?;
+    let sha256 = github_asset_sha256(asset["digest"].as_str()?)?;
+    let published = release["published_at"].as_str().unwrap_or_default();
+    Some(Release {
+        tag: format!("{LAUNCHER_TAG_PREFIX}{version}"),
+        name: name.to_owned(),
+        date: published.chars().take(10).collect(),
+        time: published.get(11..16).unwrap_or_default().to_owned(),
+        asset: Some((url, size)),
+        asset_sha256: Some(sha256),
+        prerelease: release["prerelease"].as_bool().unwrap_or(false),
+        nightly: None,
+    })
 }
+
 
 /// The newest Horizon release that has a build for this platform.
 pub fn latest(releases: &[Release]) -> Option<&Release> {
@@ -1114,17 +1140,6 @@ fn signed_digest(tag: &str, asset: &str) -> Result<String, String> {
         tag,
         asset,
         &horizon_release_sign::trusted_keys(),
-        fetch_small,
-    )
-}
-
-/// The launcher binary is trusted only when signed by a PavoHorizon-specific key.
-fn launcher_signed_digest(tag: &str, asset: &str) -> Result<String, String> {
-    crate::signed::digest_from_repo(
-        REPO,
-        tag,
-        asset,
-        &horizon_release_sign::trusted_launcher_keys(),
         fetch_small,
     )
 }
@@ -3245,25 +3260,12 @@ fn launcher_update_from(releases: &[Release], own: &str) -> Option<Release> {
         .cloned()
 }
 
-/// A launcher update is offered only after its PavoHorizon signature and checksum manifest
-/// have been verified. The download path verifies them again before replacing the executable.
-fn launcher_update_if_signed(
-    releases: &[Release],
-    own: &str,
-    mut verify: impl FnMut(&str, &str) -> bool,
-) -> Option<Release> {
-    let release = launcher_update_from(releases, own)?;
-    let asset = release.asset.as_ref()?.0.rsplit('/').next()?;
-    verify(&release.tag, asset).then_some(release)
-}
-
-fn signed_launcher_update(releases: &[Release]) -> Option<Release> {
+/// Launcher updates use GitHub's asset digest to detect corruption; it is not a signature.
+fn unsigned_launcher_update(releases: &[Release]) -> Option<Release> {
     if !self_update_allowed() {
         return None;
     }
-    launcher_update_if_signed(releases, &own_tag(), |tag, asset| {
-        launcher_signed_digest(tag, asset).is_ok()
-    })
+    launcher_update_from(releases, &own_tag())
 }
 
 /// Load only PavoHorizon launcher updates. The game itself is distributed as a complete,
@@ -3275,7 +3277,7 @@ pub fn releases_and_updates(
     on_releases(Ok(Vec::new()));
     let launcher = release_list()
         .ok()
-        .and_then(|list| signed_launcher_update(&launcher_releases_in(&list)));
+        .and_then(|list| unsigned_launcher_update(&launcher_releases_in(&list)));
     Ok(Updates {
         horizon: None,
         launcher,
@@ -3457,10 +3459,10 @@ fn launcher_asset_running_from(appimage: bool) -> Option<&'static str> {
     }
 }
 
-/// Only a PavoHorizon-specific public key may authorize replacing this launcher binary.
-/// Upstream game/server keys are deliberately not accepted for launcher self-updates.
+/// Self-updates are intentionally unsigned. The downloaded asset is checked against GitHub's
+/// SHA-256 digest before staging and again before replacement; this detects corruption only.
 pub fn self_update_allowed() -> bool {
-    !horizon_release_sign::trusted_launcher_keys().is_empty()
+    !matches!(std::env::var("HORIZON_LAUNCHER_NO_SELF_UPDATE"), Ok(value) if value == "1")
 }
 
 /// The version in `horizon-launcher --version`'s output (`horizon-launcher 0.1.5`).
@@ -3628,14 +3630,14 @@ fn replace_bundle(_new: &Path, _app: &Path) -> Result<(), String> {
     Err("App bundles are a macOS thing.".into())
 }
 
-/// A launcher release downloaded and checked against its signed SHA256SUMS, waiting to take this
+/// A launcher release downloaded and checked against GitHub's SHA-256 asset digest, waiting to take this
 /// launcher's place: the new AppImage, `.app` bundle or binary, in a stage folder of its own inside
 /// [`update_work_dir`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Staged {
     pub tag: String,
     pub payload: PathBuf,
-    /// The signed SHA-256 of the archive beside it, checked again just before it goes in
+    /// GitHub's SHA-256 asset digest for the archive beside it, checked again just before it goes in
     /// ([`place_checked`]).
     pub sha256: String,
 }
@@ -3792,7 +3794,7 @@ fn file_sha256(path: &Path) -> Result<String, String> {
     }
 }
 
-/// Checks the stage's archive against the signed SHA-256 again, then hands `place` the launcher
+/// Checks the stage's archive against GitHub's SHA-256 digest again, then hands `place` the launcher
 /// from those same bytes: an AppImage is the archive, anything else is unpacked afresh, whatever
 /// has happened to the stage since it was downloaded. Nothing is placed when the bytes differ.
 pub fn place_checked(
@@ -3880,7 +3882,12 @@ pub fn stage_update(release: &Release, progress: impl Fn(f32)) -> Result<Option<
     {
         return Ok(None);
     }
-    let sha256 = launcher_signed_digest(&release.tag, launcher_asset().unwrap_or_default())?;
+    let sha256 = release
+        .asset_sha256
+        .as_deref()
+        .filter(|digest| digest.len() == 64 && digest.bytes().all(|byte| byte.is_ascii_hexdigit()))
+        .ok_or("GitHub did not provide a valid SHA-256 digest for this launcher asset.")?
+        .to_ascii_lowercase();
     let work = update_work_dir();
     remove_abandoned_stages(&work, std::time::SystemTime::now(), process_alive);
     let stage = new_stage_folder(&work)?;
@@ -4502,6 +4509,7 @@ mod tests {
             date: String::new(),
             time: String::new(),
             asset: Some((format!("https://example.test/{tag}.zip"), 1)),
+            asset_sha256: None,
             prerelease,
             nightly: None,
         };
@@ -5101,48 +5109,35 @@ mod tests {
         assert_eq!(pe_architecture(b"not a PE executable"), None);
     }
 
-    /// launcher.yml publishes a release even when its ARM64 build failed. An ARM64 launcher then
-    /// stays on its version until a release has its own zip: it never takes the x64 one.
     #[test]
-    fn an_arm64_launcher_skips_a_release_without_its_zip() {
-        let (arm, x64) = (
-            "horizon-launcher-windows-arm64.zip",
-            "PavoHorizon-windows-x64.zip",
-        );
-        let asset = |name: &str| serde_json::json!({"name": name, "browser_download_url": format!("https://example.test/{name}"), "size": 1});
-        let list = serde_json::json!([
-            {"tag_name": "launcher@0.30.0", "assets": [asset(x64)]},
-            {"tag_name": "launcher@0.29.0", "assets": [asset(x64), asset(arm)]},
-        ]);
-        let releases = parse_releases(&list, Some(arm), is_launcher_tag);
-        assert!(launcher_update_from(&releases, "launcher@0.29.0").is_none());
-        let update = launcher_update_from(&releases, "launcher@0.28.0").unwrap();
-        assert_eq!(update.tag, "launcher@0.29.0");
-        assert!(update.asset.unwrap().0.ends_with(arm));
-    }
-
-    #[test]
-    fn launcher_updates_are_not_offered_until_the_release_is_signed() {
-        let release = |tag: &str| Release {
-            tag: tag.into(),
-            name: String::new(),
-            date: String::new(),
-            time: String::new(),
-            asset: Some(("https://example.test/PavoHorizon-windows-x64.zip".into(), 1)),
-            prerelease: false,
-            nightly: None,
-        };
-        let releases = [release("launcher@0.30.0")];
-        assert!(launcher_update_if_signed(&releases, "launcher@0.29.0", |_, _| false).is_none());
-        let verified = launcher_update_if_signed(&releases, "launcher@0.29.0", |tag, asset| {
-            assert_eq!(tag, "launcher@0.30.0");
-            assert_eq!(asset, "PavoHorizon-windows-x64.zip");
-            true
+    fn launcher_channel_uses_the_mutable_tag_and_github_asset_digest() {
+        let asset = serde_json::json!({
+            "name": "PavoHorizon-windows-x64.zip",
+            "browser_download_url": "https://github.com/ale5is/plataforma/releases/download/launcher/PavoHorizon-windows-x64.zip",
+            "size": 123,
+            "digest": format!("sha256:{}", "a".repeat(64))
         });
-        assert_eq!(
-            verified.map(|release| release.tag).as_deref(),
-            Some("launcher@0.30.0")
-        );
+        let release = serde_json::json!({
+            "tag_name": "launcher",
+            "name": "PavoHorizon Launcher v1.4.5",
+            "published_at": "2026-12-15T12:00:00Z",
+            "assets": [asset]
+        });
+        let parsed = parse_launcher_channel_release(&release, Some("PavoHorizon-windows-x64.zip"))
+            .expect("published unsigned launcher channel with GitHub digest");
+        assert_eq!(parsed.tag, "launcher@1.4.5");
+        let expected = "a".repeat(64);
+        assert_eq!(parsed.asset_sha256.as_deref(), Some(expected.as_str()));
+        assert!(launcher_update_from(&[parsed.clone()], "launcher@1.4.4").is_some());
+        assert!(launcher_update_from(&[parsed], "launcher@1.4.5").is_none());
+
+        let mut no_digest = release;
+        no_digest["assets"][0].as_object_mut().unwrap().remove("digest");
+        assert!(parse_launcher_channel_release(
+            &no_digest,
+            Some("PavoHorizon-windows-x64.zip")
+        )
+        .is_none());
     }
 
     /// The current PavoHorizon release pipelines publish the Windows launcher and client assets.
@@ -5154,6 +5149,9 @@ mod tests {
         let client = read(".github/workflows/publish-client.yml");
         assert!(launcher.contains("PavoHorizon-Setup.exe"));
         assert!(launcher.contains("PavoHorizon.exe"));
+        assert!(launcher.contains("PavoHorizon-windows-x64.zip"));
+        let publish = read(".github/workflows/publish-launcher.yml");
+        assert!(publish.contains("PavoHorizon-windows-x64.zip"));
         assert!(client.contains("PavoHorizon-client-windows-x64.zip"));
     }
 
@@ -5521,6 +5519,7 @@ mod tests {
             date: String::new(),
             time: String::new(),
             asset: Some(("u".into(), 1)),
+            asset_sha256: None,
             prerelease: false,
             nightly: None,
         };
@@ -5540,6 +5539,7 @@ mod tests {
             date: String::new(),
             time: String::new(),
             asset: Some(("u".into(), 1)),
+            asset_sha256: None,
             prerelease: false,
             nightly: Some("nightly".into()),
         };
@@ -5594,6 +5594,7 @@ mod tests {
             date: String::new(),
             time: String::new(),
             asset: Some(("u".into(), 1)),
+            asset_sha256: None,
             prerelease: false,
             nightly: None,
         };
@@ -5944,63 +5945,34 @@ mod tests {
     }
 
     #[test]
-    fn the_fallback_looks_for_0_2_launchers_first() {
-        // The asset the launcher reading this list installs with (the AppImage's own when it runs
-        // from one), as launcher_releases_in_with looks for it.
-        let asset = launcher_asset().unwrap_or("unsupported");
-        let release = |tag: &str| serde_json::json!({"tag_name": tag, "assets": [{"name": asset, "browser_download_url": "u", "size": 1}]});
-        let asked = std::cell::RefCell::new(Vec::new());
-        let lookup = |with_new: bool| {
-            asked.borrow_mut().clear();
-            launcher_releases_in_with(&serde_json::json!([]), |url| {
-                asked
-                    .borrow_mut()
-                    .push(url.rsplit('/').next().unwrap_or("").to_string());
-                if url.ends_with("matching-refs/tags/launcher@") {
-                    Ok(serde_json::json!(if with_new {
-                        vec![serde_json::json!({"ref": "refs/tags/launcher@0.2.0"})]
-                    } else {
-                        Vec::new()
-                    }))
-                } else if url.ends_with("matching-refs/tags/launcher-v") {
-                    Ok(serde_json::json!([{"ref": "refs/tags/launcher-v0.17.0"}]))
-                } else {
-                    Ok(release(url.rsplit('/').next().unwrap_or("")))
-                }
-            })
-            .into_iter()
-            .map(|r| r.tag)
-            .collect::<Vec<_>>()
-        };
-        assert_eq!(lookup(true), ["launcher@0.2.0"]);
-        assert_eq!(*asked.borrow(), ["launcher@", "launcher@0.2.0"]);
-        // Before the first `launcher@` release, the `launcher-v` ones.
-        assert_eq!(lookup(false), ["launcher-v0.17.0"]);
-        assert_eq!(
-            *asked.borrow(),
-            ["launcher@", "launcher-v", "launcher-v0.17.0"]
-        );
-    }
+    fn launcher_channel_falls_back_to_the_mutable_release_tag() {
+        let asset = launcher_asset().unwrap_or("PavoHorizon-windows-x64.zip");
+        let release = serde_json::json!({
+            "tag_name": "launcher",
+            "name": "PavoHorizon Launcher v1.4.5",
+            "assets": [{
+                "name": asset,
+                "browser_download_url": format!("https://github.com/{REPO}/releases/download/launcher/{asset}"),
+                "size": 123,
+                "digest": format!("sha256:{}", "b".repeat(64))
+            }]
+        });
+        let requested = std::cell::RefCell::new(Vec::new());
+        let releases = launcher_releases_in_with(&serde_json::json!([]), |url| {
+            requested.borrow_mut().push(url.clone());
+            assert!(url.ends_with("/releases/tags/launcher"));
+            Ok(release.clone())
+        });
+        assert_eq!(*requested.borrow(), [format!("https://api.github.com/repos/{PAVO_GAME_REPO}/releases/tags/launcher")]);
+        assert_eq!(releases.len(), 1);
+        assert_eq!(releases[0].tag, "launcher@1.4.5");
+        let expected = "b".repeat(64);
+        assert_eq!(releases[0].asset_sha256.as_deref(), Some(expected.as_str()));
 
-    #[test]
-    fn launcher_tags_from_matching_refs_newest_first() {
-        let refs = serde_json::json!([
-            {"ref": "refs/tags/launcher-v0.1.9"},
-            {"ref": "refs/tags/launcher-v0.1.10"},
-            {"ref": "refs/tags/launcher-vnext"},
-            {"ref": "refs/tags/v2026.10.15"},
-            {"ref": "refs/tags/launcher-v0.2.0"},
-            {"ref": "refs/tags/launcher@0.2.0"},
-        ]);
-        assert_eq!(
-            newest_launcher_tags(&refs),
-            [
-                "launcher@0.2.0",
-                "launcher-v0.2.0",
-                "launcher-v0.1.10",
-                "launcher-v0.1.9"
-            ]
-        );
+        let from_list = launcher_releases_in_with(&serde_json::json!([release]), |_| {
+            panic!("release already present in the list")
+        });
+        assert_eq!(from_list.len(), 1);
     }
 
     #[test]
@@ -6021,6 +5993,7 @@ mod tests {
             date: String::new(),
             time: String::new(),
             asset: Some(("u".into(), 1)),
+            asset_sha256: None,
             prerelease: false,
             nightly: None,
         };

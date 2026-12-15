@@ -114,6 +114,7 @@ mod tests {
             date: date.into(),
             time: String::new(),
             asset: Some(("https://example/horizon.zip".into(), 1)),
+            asset_sha256: None,
             prerelease: true,
             nightly: None,
         }

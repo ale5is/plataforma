@@ -332,6 +332,7 @@ pub fn import_latest_official_nightly(progress: impl Fn(f32)) -> Result<String, 
         date: nightly.date,
         time: nightly.time,
         asset: Some((nightly.url, nightly.size)),
+        asset_sha256: None,
         prerelease: true,
         nightly: Some(nightly.version.clone()),
     };

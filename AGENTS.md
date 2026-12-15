@@ -17,19 +17,26 @@ launcher/client build separation:
   Prism's folder; a lone jar (copied to Downloads) takes the libraries and assets of a launcher folder
   that has 26.3 (`backend::minecraft_folders`). AstralRinth (`AstralRinthApp`) is searched like the
   Modrinth App.
-- **Launcher self-updates** come only from this fork (`backend::REPO`) and remain signed with
-  the dedicated launcher key (`crates/horizon-release-sign/pavohorizon-launcher-keys.txt` and
-  `PAVOHORIZON_LAUNCHER_SIGNING_KEY`). The launcher updates itself unless
+- **Launcher self-updates** come only from this fork (`backend::REPO`) through the mutable GitHub
+  Release tag `launcher`; its title carries the version (`PavoHorizon Launcher vX.Y.Z`) and its
+  `PavoHorizon-windows-x64.zip` asset is intentionally unsigned. The launcher checks GitHub's
+  asset SHA-256 digest after download and again immediately before replacing itself. This detects
+  accidental corruption, not a compromised repository/release. No PavoHorizon launcher signing
+  key or `SHA256SUMS.sig` is used. The launcher updates itself unless
   `HORIZON_LAUNCHER_NO_SELF_UPDATE=1`.
-- **Official PavoHorizon game client** is a separate unsigned Windows x64 package published at the
-  single mutable GitHub Release tag `client`. Its title carries the SemVer (`PavoHorizon client@X.Y.Z`)
-  and its only install asset is `PavoHorizon-client-windows-x64.zip`. The launcher reads only
-  `/releases/tags/client`, checks GitHub's SHA-256 asset digest at download and again before install,
-  and does not require a client signing key or `SHA256SUMS.sig`. The digest detects corruption; it is
-  not cryptographic authentication. Publish manually from protected `main` with
-  `.github/workflows/publish-client.yml`; the workflow verifies the pinned upstream reference
-  Nightly before using its complete game-file layout as a build input. The package itself is
-  self-contained and contains no Minecraft JARs.
+- **Official PavoHorizon game client** is a separate unsigned Windows x64 package published at
+  immutable, versioned GitHub Release tags `client@<SemVer>`, with matching titles such as
+  `PavoHorizon client@1.0.14` and the install asset `PavoHorizon-client-windows-x64.zip`. The launcher
+  reads the versioned `client@` releases, parses and sorts SemVer descending, and selects the newest
+  version by default. It does not use a mutable `client` alias or inspect GitHub's stable/prerelease
+  channel flag; valid SemVer prerelease tags are not filtered out. It checks GitHub's SHA-256 asset
+  digest after download and again before install, and does not require a client signing key or
+  `SHA256SUMS.sig`. The digest detects corruption; it is not cryptographic authentication. The
+  primary `.github/workflows/build-client-package.yml` workflow validates and publishes a new
+  immutable version from protected `main`; `.github/workflows/publish-client.yml` is the manual
+  recovery path. Both verify the pinned upstream reference Nightly before using its complete
+  game-file layout as a build input. The package itself is self-contained and contains no Minecraft
+  JARs.
 - **Upstream Nightly signatures** are checked when CI downloads the pinned reference archive
   used to assemble the PavoHorizon package, and when the player explicitly imports the official
   `horizon-rust/horizon` Nightly from Versions (build-specific signature plus signed `sdk.json`).

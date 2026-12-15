@@ -32,6 +32,7 @@
 - **You can pick your own jar.** "Choose jar…" takes a `26.3.jar` from anywhere: TLauncher, your Downloads folder, a USB stick. Without a choice, the launcher finds it by itself in the folders of the official launcher, TLauncher, Prism, MultiMC, Modrinth, AstralRinth, ATLauncher, GDLauncher, Dawn and SKLauncher.
 - **PavoHorizon keeps its identity.** The launcher installs versioned PavoHorizon packages from this repository by their immutable `client@<SemVer>` tags. Each version has its own release and complete Windows x64 package (game client, resource preparer, pinned metadata and required preparer sources); there is no mutable `client` channel or stable-version fallback. GitHub's SHA-256 asset digest is checked for accidental corruption, not treated as a signature. External game builds, including Nightly, appear in Imported only after the user imports them manually.
 - **PavoHorizon client.** The Windows client is built from this fork with the PavoHorizon fixes and safety checks; Nightly distributions are available only when imported manually.
+- **Unsigned launcher self-updates.** The launcher checks the mutable `launcher` GitHub Release in this repository and installs its `PavoHorizon-windows-x64.zip` when the version in the release title is newer. It uses GitHub's asset SHA-256 digest to detect corruption, not a digital signature; no PavoHorizon launcher signing key is required.
 - **A Windows installer** with Start menu and optional desktop shortcuts. Current automated builds are published as GitHub Actions artifacts.
 
 Everything else works as in Horizon: mods, resource packs, instances, servers, playing with friends by invite code.
@@ -110,10 +111,10 @@ Linux and macOS can be compiled from source with `cargo build --release` after i
 | Your own skin offline | no | yes, Settings → Account |
 | Windows installer | no, a zip | yes, Setup.exe |
 | Your own jar file | no, launcher folders only | yes, "Choose jar…" |
-| Launcher updates | automatic, from Horizon | only signed PavoHorizon releases |
-| The game | Horizon releases | Complete, unsigned PavoHorizon package from the `client` tag (GitHub SHA-256 integrity check); Minecraft resources prepared from the player's own installation; external builds imported separately |
+| Launcher updates | automatic, from Horizon | automatic from the unsigned `launcher` release after one manual update to leave the old signed channel (GitHub asset SHA-256 corruption check) |
+| The game | Horizon releases | Complete, unsigned PavoHorizon package from a versioned `client@<SemVer>` tag (GitHub SHA-256 integrity check); Minecraft resources prepared from the player's own installation; external builds imported separately |
 
-The launcher's changes: `launcher/src/account.rs` (optional sign-in), `launcher/src/sources.rs` (`from_jar`), `launcher/src/main.rs` (the UI), `launcher/src/backend.rs` (PavoHorizon-only default catalog and signed-only launcher updates). In the game: `crates/horizon-protocol/src/frame.rs` (compressed packets as vanilla reads them), `crates/horizon-client/src/skins.rs` (the offline skin). The installer: `packaging/windows/setup.iss`.
+The launcher's changes: `launcher/src/account.rs` (optional sign-in), `launcher/src/sources.rs` (`from_jar`), `launcher/src/main.rs` (the UI), `launcher/src/backend.rs` (PavoHorizon-only default catalog and unsigned launcher self-updates). In the game: `crates/horizon-protocol/src/frame.rs` (compressed packets as vanilla reads them), `crates/horizon-client/src/skins.rs` (the offline skin). The installer: `packaging/windows/setup.iss`.
 
 ## Credits and license
 
