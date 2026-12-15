@@ -377,7 +377,6 @@
   "~/.claude.json (or .mcp.json in a project)": "~/.claude.json (o .mcp.json en un proyecto)",
   "Exported {file}: {count} files{linked}.": "Se exportó {file}: {count} archivos{linked}.",
   "Shader packs": "Paquetes de shaders",
-  "Shaders": "Shaders",
   "Shader packs for Java instances aren't supported yet.": "Los paquetes de shaders para instancias Java todavía no son compatibles.",
   "Preparing…": "Preparando…",
   "Screenshots": "Capturas",
@@ -1200,5 +1199,6 @@
   "Install or import a compatible game build first: an imported client needs its game files.": "Primero instala o importa una versión del juego compatible: un cliente importado necesita sus archivos del juego.",
   "Installing the official PavoHorizon client…": "Instalando el cliente oficial de PavoHorizon…",
   "Manually imported builds and external game versions appear here. Select one to use it, or remove it here.": "Aquí aparecen las versiones importadas manualmente y las versiones externas del juego. Selecciona una para usarla o elimínala aquí.",
-  "Preparing Minecraft resources…": "Preparando los recursos de Minecraft…"
+  "Preparing Minecraft resources…": "Preparando los recursos de Minecraft…",
+  "Loading packs…": "Cargando paquetes…"
 }

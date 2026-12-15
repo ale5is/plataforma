@@ -1227,8 +1227,6 @@
   "Official Horizon Nightly import is currently supported by the Windows x64 launcher only.": "L'importation du Nightly officiel de Horizon est actuellement prise en charge uniquement par le lanceur Windows x64.",
   "Official Horizon Nightly metadata: {error}": "Métadonnées du Nightly officiel de Horizon : {error}",
   "Shader packs for Java instances aren't supported yet.": "Les packs de shaders ne sont pas encore pris en charge pour les instances Java.",
-  "Shaders": "Shaders",
-  "Textures": "Textures",
   "The Nightly was installed, but its verification record could not be saved: {error}. Remove it manually before retrying.": "Le Nightly a été installé, mais son enregistrement de vérification n'a pas pu être sauvegardé : {error}. Supprimez-le manuellement avant de réessayer.",
   "The installed Nightly already has a different verification record.": "Le Nightly installé possède déjà un enregistrement de vérification différent.",
   "The official Horizon Nightly channel is not a published pre-release.": "Le canal Nightly officiel de Horizon n'est pas une préversion publiée.",
