@@ -1210,7 +1210,6 @@
   "No PavoHorizon client package is available.": "Aucun paquet client PavoHorizon n’est disponible.",
   "No client package available": "Aucun paquet client disponible",
   "PavoHorizon releases": "Versions de PavoHorizon",
-  "A Nightly with this version is already installed but is not recorded as a verified official import.": "Un Nightly de cette version est déjà installé, mais il n'est pas enregistré comme importation officielle vérifiée.",
   "A Nightly with this version is already installed but is not recorded as a verified official import. Remove it before importing again.": "Un Nightly de cette version est déjà installé, mais il n'est pas enregistré comme importation officielle vérifiée. Supprimez-le avant de réessayer.",
   "Could not check the official Horizon Nightly: {error}": "Impossible de vérifier le Nightly officiel de Horizon : {error}",
   "Could not download the official Nightly SDK: {error}": "Impossible de télécharger le SDK du Nightly officiel : {error}",
