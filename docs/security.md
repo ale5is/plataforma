@@ -58,9 +58,13 @@ and some are waiting for Ludovic:
   drew a world on the Mac mini) and only while no issue labelled `release-blocker` is open; otherwise nothing is
   published.
 - **Signed game and server updates.** Mirrored game and server archives retain the upstream Horizon
-  signature and are checked with `release-keys.txt`. PavoHorizon launcher binaries use a separate trust list,
+  signature and are checked with `release-keys.txt`. The explicit import of the original
+  `horizon-rust/horizon` Nightly uses a separate `upstream-release-keys.txt` trust list and verifies both
+  its Windows x64 archive and `sdk.json` against the build-specific v2 signature. That trust list can
+  authorize only this optional external game version; it cannot authorize a PavoHorizon client or launcher
+  update. PavoHorizon launcher binaries use a separate trust list,
   `pavohorizon-launcher-keys.txt`, and the `PAVOHORIZON_LAUNCHER_SIGNING_KEY` repository secret. The upstream
-  key can never authorize replacing the PavoHorizon launcher. A launcher update is offered only after the
+  keys can never authorize replacing the PavoHorizon launcher. A launcher update is offered only after the
   `launcher@X.Y.Z` release's checksum manifest verifies with the dedicated PavoHorizon key; the downloaded
   archive is checked against that signed digest again before it can replace the running executable. If the
   signing secret is missing, malformed or mismatched, the build still produces the installer and standalone
@@ -73,6 +77,10 @@ and some are waiting for Ludovic:
   `install.sh` parse that title strictly, refuse a Nightly whose title doesn't parse, and install it only with a v2
   signature for exactly that version. That way an older Nightly can't be served as tonight's: its signature names its own date. Installing
   an older Nightly on purpose still works as a rollback, with a warning, and never happens as an automatic update.
+  In this fork, the Versions page also offers a manual import from the original `horizon-rust/horizon` repository.
+  It requires the full release commit to match the title and signed SDK, checks the SDK's pinned Minecraft version,
+  and installs the Nightly as a separate imported version. It never changes the selected PavoHorizon client or
+  participates in PavoHorizon's update channel.
   **The changeover:** Nightlies published before this change have no `SHA256SUMS.v2.sig`, so they can't be installed
   or picked with `--version` any more; they leave GitHub with the 7-day rotation. Until a v2 Nightly exists, a
   launcher has nothing to update to, so the first Nightly is built right after this merges. A server can still go back

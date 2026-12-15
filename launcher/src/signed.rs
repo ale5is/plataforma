@@ -5,6 +5,14 @@
 use crate::backend::REPO;
 use horizon_release_sign::{PublicKey, SIGNATURE, SIGNATURE_V2, SUMS};
 
+/// The official Horizon game-release keys. They are deliberately separate from PavoHorizon
+/// launcher-update keys and from the legacy mirror keys in `release-keys.txt`.
+pub fn upstream_release_keys() -> Result<Vec<PublicKey>, String> {
+    horizon_release_sign::parse_keys(include_str!(
+        "../../crates/horizon-release-sign/upstream-release-keys.txt"
+    ))
+}
+
 /// Where a release's attached file downloads from (GitHub's fixed address for it).
 pub fn asset_url(tag: &str, name: &str) -> String {
     asset_url_from_repo(REPO, tag, name)
@@ -96,6 +104,12 @@ mod tests {
             !horizon_release_sign::trusted_keys().is_empty(),
             "crates/horizon-release-sign/release-keys.txt lists no key"
         );
+    }
+
+    #[test]
+    fn official_upstream_nightly_keys_are_pinned_separately() {
+        let keys = upstream_release_keys().expect("official upstream release keys parse");
+        assert_eq!(keys.len(), 2);
     }
 
     #[test]

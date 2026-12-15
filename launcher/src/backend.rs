@@ -1225,9 +1225,11 @@ fn unpack(archive: &Path, url: &str, to: &Path) -> Result<(), String> {
     }
 }
 
-/// Whether an asset belongs to any release download from the upstream launcher repository.
+/// Whether an asset belongs to the upstream Horizon game repository or its legacy launcher mirror.
 pub(crate) fn is_upstream_release_url(url: &str) -> bool {
-    url.starts_with("https://github.com/gerdaroot/Horizon-Offline-Launcher/releases/download/")
+    url.starts_with("https://github.com/horizon-rust/horizon/releases/download/")
+        || url
+            .starts_with("https://github.com/gerdaroot/Horizon-Offline-Launcher/releases/download/")
 }
 
 /// Whether an asset is hosted by PavoHorizon's own signed game-release mirror.
@@ -4100,6 +4102,10 @@ pub enum Msg {
     PavoProgress(f32),
     /// The downloaded PavoHorizon client archive is ready to install on prepared game files.
     PavoDownloaded(Result<(PathBuf, String), String>),
+    /// Progress while manually importing the signed official Horizon Nightly.
+    NightlyProgress(f32),
+    /// The official upstream Nightly import finished; it never changes the selected version.
+    NightlyImported(Result<String, String>),
     /// Skin copied from one Ely.by name onto a different offline player profile.
     ElySkinDownloaded(String, String, Result<Vec<u8>, String>),
     /// A Java instance's game is ready to start (`java_game`, wrapped): the instance's id and
@@ -4517,6 +4523,12 @@ mod tests {
         ));
         assert!(is_upstream_release_url(
             "https://github.com/gerdaroot/Horizon-Offline-Launcher/releases/download/nightly/horizon-windows-x64.zip"
+        ));
+        assert!(is_upstream_release_url(
+            "https://github.com/horizon-rust/horizon/releases/download/nightly/horizon-windows-x64.zip"
+        ));
+        assert!(!is_upstream_release_url(
+            "https://github.com/ale5is/plataforma/releases/download/client@1.0.13/PavoHorizon-client-windows-x64.zip"
         ));
     }
 

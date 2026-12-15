@@ -1958,8 +1958,8 @@ pub(super) fn auto_update(targets: &[AutoTarget]) -> (Vec<String>, Vec<String>) 
     (lines, rebuild)
 }
 
-/// Where a kind's tab searches first: Horizon's registry for mods and shader packs, Modrinth for
-/// the rest.
+/// Where a kind's tab searches first: Horizon's registry for mods and shader packs; Modrinth for
+/// resource packs, modpacks and data packs.
 fn source_for(kind: PackKind) -> SourceId {
     match kind {
         PackKind::Mod | PackKind::Shader => SourceId::Horizon,
@@ -1967,10 +1967,13 @@ fn source_for(kind: PackKind) -> SourceId {
     }
 }
 
-/// Whether a kind's tab picks its source: mods, modpacks, resource packs and data packs are on
-/// both Horizon's registry and Modrinth; Horizon's shader packs are on its registry only.
+/// Whether a kind's tab picks its source: resource, shader and data packs can use either Horizon's
+/// registry or Modrinth. Mods and modpacks keep their existing source rules.
 pub(super) fn switches(kind: PackKind) -> bool {
-    kind != PackKind::Shader
+    matches!(
+        kind,
+        PackKind::ResourcePack | PackKind::Shader | PackKind::DataPack
+    )
 }
 
 impl Launcher {
@@ -2015,6 +2018,16 @@ fn source_switch(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shader_pack_tab_can_switch_between_horizon_and_modrinth() {
+        assert_eq!(source_for(PackKind::Shader), SourceId::Horizon);
+        assert!(switches(PackKind::Shader));
+        assert!(switches(PackKind::ResourcePack));
+        assert!(switches(PackKind::DataPack));
+        assert!(!switches(PackKind::Mod));
+        assert!(!switches(PackKind::Modpack));
+    }
 
     #[test]
     fn counts_and_checksums_read_short() {

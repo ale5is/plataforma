@@ -1,11 +1,7 @@
-//! Nightly (docs/release-flow.md): the only build Horizon ships since 2026-10-28, main plus the pull
-//! requests the trusted reviewers picked, published as the `nightly` pre-release a few times a day.
-//! Every launcher installs it as its update (`backend::horizon_update`), as its own version
-//! `nightly-<date>-<commit>`, beside the player's worlds, which it never touches. Its checksums must
-//! be signed for the nightly channel (`signed::nightly_digest`).
-//!
-//! Before that it was opt-in and played in its own "Nightly" instance (`instances/nightly/`):
-//! that instance, and its worlds, stay, and keep following the Nightly.
+//! The official upstream Nightly is an optional external game build. PavoHorizon never installs
+//! it as an automatic update or makes it the default: the player explicitly imports it from the
+//! Versions page, where its version-specific signed checksums and SDK metadata are verified.
+//! It is kept beside PavoHorizon as `nightly-<date>-<commit>` and can be selected or removed there.
 use crate::backend::{self, Release};
 use crate::instances;
 use horizon_release_sign::NIGHTLY;

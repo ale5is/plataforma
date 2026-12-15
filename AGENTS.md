@@ -3,7 +3,10 @@
 ## This repository is a fork
 
 This is **Horizon Offline Launcher** (`gerdaroot/Horizon-Offline-Launcher`), a fork of
-[Horizon](https://github.com/horizon-rust/horizon). The fork changes the launcher only:
+[Horizon](https://github.com/horizon-rust/horizon). The fork primarily changes the launcher; when
+the repository owner explicitly requests client compatibility or bug fixes, the relevant client
+and renderer code may change too. Keep those changes scoped to the requested fixes and preserve
+launcher/client build separation:
 
 - Playing needs no Microsoft account (`launcher/src/account.rs`: `launch` never refuses;
   `session_for_game` gives an offline start when there is no session). An account is optional, for
@@ -28,10 +31,11 @@ This is **Horizon Offline Launcher** (`gerdaroot/Horizon-Offline-Launcher`), a f
   Nightly before using its complete game-file layout as a build input. The package itself is
   self-contained and contains no Minecraft JARs.
 - **Upstream Nightly signatures** are checked when CI downloads the pinned reference archive
-  used to assemble the PavoHorizon package. Manually imported external builds remain explicitly
-  user-supplied and are not authenticated by that check. Neither path signs or authenticates the
-  PavoHorizon `client` release. Native mods take sources and commits from this fork, else from
-  upstream (`native_mods::either_repo`, `backend::UPSTREAM_REPO`).
+  used to assemble the PavoHorizon package, and when the player explicitly imports the official
+  `horizon-rust/horizon` Nightly from Versions (build-specific signature plus signed `sdk.json`).
+  Other manually imported external builds remain user-supplied and are not authenticated. Neither
+  path signs or authenticates the PavoHorizon `client` release. Native mods take sources and commits
+  from this fork, else from upstream (`native_mods::either_repo`, `backend::UPSTREAM_REPO`).
 - The protocol reads a compressed packet like vanilla's Inflater: exactly the declared size, without
   needing the stream's end (`horizon-protocol` frame.rs, `Inflater::inflate`).
 - Horizon's GitHub mirror serves upstream's repository only (`github::mirror_url_with`).
@@ -47,9 +51,10 @@ This is **Horizon Offline Launcher** (`gerdaroot/Horizon-Offline-Launcher`), a f
 
 Upstream's process rules below (Ludovic's attribution lines, PR labels, release batches, the parity
 harnesses) are about upstream's repository; in this fork, commits and PRs carry no agent
-attribution (no `Co-Authored-By:` or "Generated with" lines), and changes are checked with
-`cargo test --release` in `launcher/`. The rest
-of this page still describes the code accurately.
+attribution (no `Co-Authored-By:` or "Generated with" lines), and launcher changes are checked with
+`cargo test --release` in `launcher/`. Client changes are validated through their GitHub Actions
+workflows when the owner requests Actions builds; do not substitute an unrequested local client
+build. The rest of this page still describes the code accurately.
 
 # Horizon: a map for agents
 

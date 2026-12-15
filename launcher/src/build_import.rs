@@ -1,12 +1,13 @@
-//! Game builds the player imports: a `horizon-client` they already have (one built on their
-//! fork's Actions, to try a merged change before the next Nightly), installed as its own
-//! version beside the releases. The program alone can't start: it needs a version folder's
-//! game files. So an import is a copy of an installed release or Nightly's folder (its
-//! research-lock.json, preparer sources and prepared resources) with the picked program in
-//! place of that version's own, as a native build is (`native_mods::install`).
+//! Local client builds the player imports: a `horizon-client` they already have (one built on
+//! their fork's Actions, to try a merged change before the next Nightly), installed as its own
+//! version beside the releases. The program alone can't start: it needs a version folder's game
+//! files. So a local import copies an installed release or Nightly's folder (its research-lock.json,
+//! preparer sources and prepared resources) with the picked program in place of that version's own,
+//! as a native build is (`native_mods::install`).
 //!
-//! Nothing signed it: the Versions page says so. Its tag (`imported-<date>-<sha>`) is no
-//! release's, so no update replaces it, prunes it or moves the selection off it.
+//! Player-supplied imports are not signed and are labelled as such. The official upstream Nightly
+//! has a separate path: its build-specific signature and signed SDK metadata are checked before
+//! the complete archive is installed as an optional external version.
 
 use crate::backend::{self, CLIENT};
 use crate::i18n::{tr, trf};
@@ -25,8 +26,13 @@ const MAX_PROGRAM: u64 = 1 << 30;
 
 const REMOTE_REPO: &str = "ale5is/plataforma";
 const REMOTE_ASSET: &str = "PavoHorizon-client-windows-x64.zip";
+const UPSTREAM_REPO: &str = "horizon-rust/horizon";
+const UPSTREAM_NIGHTLY_ASSET: &str = "horizon-windows-x64.zip";
+const UPSTREAM_SDK_ASSET: &str = "sdk.json";
+const OFFICIAL_NIGHTLY_RECORD: &str = "pavohorizon-official-nightly.json";
 const MAX_PACKAGE_BYTES: u64 = 4 << 30;
 const MAX_PACKAGE_ENTRIES: usize = 100_000;
+const MAX_UPSTREAM_SDK_BYTES: u64 = 1 << 20;
 
 /// An immutable, versioned PavoHorizon client release. The legacy `client` tag is
 /// still read for compatibility, but new packages use `client@MAJOR.MINOR.PATCH`.
@@ -214,6 +220,380 @@ pub fn download_remote_release(
         return Err(error);
     }
     Ok(path)
+}
+
+#[derive(Clone, Debug, PartialEq)]
+struct OfficialNightly {
+    version: String,
+    commit: String,
+    name: String,
+    date: String,
+    time: String,
+    url: String,
+    size: u64,
+    sha256: String,
+    sdk_url: String,
+    sdk_size: u64,
+    sdk_sha256: String,
+}
+
+/// Imports the current official Nightly only after its build-specific signature, archive digest,
+/// and separately published SDK metadata all agree. This is an explicit import; it is never an
+/// automatic update and does not change the selected PavoHorizon version.
+pub fn import_latest_official_nightly(progress: impl Fn(f32)) -> Result<String, String> {
+    if !cfg!(all(target_os = "windows", target_arch = "x86_64")) {
+        return Err(
+            tr("Official Horizon Nightly import is currently supported by the Windows x64 launcher only.")
+                .to_owned(),
+        );
+    }
+    let response = backend::get(&format!(
+        "https://api.github.com/repos/{UPSTREAM_REPO}/releases/tags/nightly"
+    ))
+    .map_err(|error| {
+        trf(
+            "Could not check the official Horizon Nightly: {error}",
+            &[("error", &error)],
+        )
+    })?;
+    let body = response.into_string().map_err(|e| {
+        trf(
+            "Official Horizon Nightly metadata: {error}",
+            &[("error", &e.to_string())],
+        )
+    })?;
+    let release: serde_json::Value = serde_json::from_str(&body).map_err(|e| {
+        trf(
+            "Official Horizon Nightly metadata: {error}",
+            &[("error", &e.to_string())],
+        )
+    })?;
+    let nightly = parse_official_nightly(&release)?;
+    let keys = crate::signed::upstream_release_keys().map_err(|error| {
+        trf(
+            "Could not load official Horizon release keys: {error}",
+            &[("error", &error)],
+        )
+    })?;
+
+    // Nightly's v2 signature binds the checksum list to the exact date+commit in its title.
+    // The channel signature alone is intentionally not accepted: it could replay an older build.
+    let signed_digest = |asset| {
+        crate::signed::nightly_digest_from_repo(
+            UPSTREAM_REPO,
+            "nightly",
+            &nightly.version,
+            asset,
+            &keys,
+            backend::fetch_small,
+        )
+    };
+    let archive_digest = signed_digest(UPSTREAM_NIGHTLY_ASSET).map_err(|error| {
+        trf(
+            "Could not verify the official Nightly's {asset} checksum: {error}",
+            &[("asset", UPSTREAM_NIGHTLY_ASSET), ("error", &error)],
+        )
+    })?;
+    let sdk_digest = signed_digest(UPSTREAM_SDK_ASSET).map_err(|error| {
+        trf(
+            "Could not verify the official Nightly's {asset} checksum: {error}",
+            &[("asset", UPSTREAM_SDK_ASSET), ("error", &error)],
+        )
+    })?;
+    if archive_digest != nightly.sha256 {
+        return Err(tr(
+            "GitHub's archive digest does not match the official Nightly's signed checksums.",
+        )
+        .to_owned());
+    }
+    if sdk_digest != nightly.sdk_sha256 {
+        return Err(tr(
+            "GitHub's SDK digest does not match the official Nightly's signed checksums.",
+        )
+        .to_owned());
+    }
+    let sdk_bytes = backend::fetch_small(&nightly.sdk_url)
+        .map_err(|error| {
+            trf(
+                "Could not download the official Nightly SDK: {error}",
+                &[("error", &error)],
+            )
+        })?
+        .ok_or_else(|| tr("The official Nightly is missing its signed sdk.json.").to_owned())?;
+    if sdk_bytes.len() as u64 != nightly.sdk_size
+        || horizon_release_sign::sha256_hex(&sdk_bytes) != sdk_digest
+    {
+        return Err(
+            tr("The official Nightly sdk.json failed its signed SHA-256 check.").to_owned(),
+        );
+    }
+    validate_official_sdk(&sdk_bytes, &nightly.version, &nightly.commit)?;
+
+    if backend::installed()
+        .iter()
+        .any(|tag| tag == &nightly.version)
+    {
+        let record = fs::read(backend::version_dir(&nightly.version).join(OFFICIAL_NIGHTLY_RECORD))
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok());
+        if record.as_ref().is_some_and(|record| {
+            official_nightly_record_matches(
+                record,
+                &nightly.version,
+                &nightly.commit,
+                &archive_digest,
+                &sdk_digest,
+            )
+        }) {
+            return Ok(nightly.version);
+        }
+        return Err(tr(
+            "A Nightly with this version is already installed but is not recorded as a verified official import. Remove it before importing again.",
+        )
+        .to_owned());
+    }
+    let install = backend::Release {
+        tag: "nightly".into(),
+        name: nightly.name,
+        date: nightly.date,
+        time: nightly.time,
+        asset: Some((nightly.url, nightly.size)),
+        prerelease: true,
+        nightly: Some(nightly.version.clone()),
+    };
+    backend::install_as(&install, &nightly.version, &archive_digest, None, progress).map_err(
+        |error| {
+            trf(
+                "Could not install the official Horizon Nightly: {error}",
+                &[("error", &error)],
+            )
+        },
+    )?;
+    save_official_nightly_record(
+        &nightly.version,
+        &nightly.commit,
+        &archive_digest,
+        &sdk_digest,
+    )
+    .map_err(|error| {
+        trf(
+            "The Nightly was installed, but its verification record could not be saved: {error}. Remove it manually before retrying.",
+            &[("error", &error)],
+        )
+    })?;
+    Ok(nightly.version)
+}
+
+fn official_nightly_record_matches(
+    record: &serde_json::Value,
+    version: &str,
+    commit: &str,
+    archive_sha256: &str,
+    sdk_sha256: &str,
+) -> bool {
+    record["schema"].as_u64() == Some(1)
+        && record["repository"].as_str() == Some(UPSTREAM_REPO)
+        && record["version"].as_str() == Some(version)
+        && record["commit"].as_str() == Some(commit)
+        && record["archive_sha256"].as_str() == Some(archive_sha256)
+        && record["sdk_sha256"].as_str() == Some(sdk_sha256)
+        && record["signature"].as_str() == Some("SHA256SUMS.v2.sig")
+}
+
+fn save_official_nightly_record(
+    version: &str,
+    commit: &str,
+    archive_sha256: &str,
+    sdk_sha256: &str,
+) -> Result<(), String> {
+    let dir = backend::version_dir(version);
+    let path = dir.join(OFFICIAL_NIGHTLY_RECORD);
+    let tmp = dir.join(format!(
+        ".{OFFICIAL_NIGHTLY_RECORD}.{}.tmp",
+        std::process::id()
+    ));
+    let record = serde_json::json!({
+        "schema": 1,
+        "repository": UPSTREAM_REPO,
+        "version": version,
+        "commit": commit,
+        "archive_sha256": archive_sha256,
+        "sdk_sha256": sdk_sha256,
+        "signature": "SHA256SUMS.v2.sig"
+    });
+    if let Ok(bytes) = fs::read(&path) {
+        if serde_json::from_slice::<serde_json::Value>(&bytes)
+            .ok()
+            .is_some_and(|existing| {
+                official_nightly_record_matches(
+                    &existing,
+                    version,
+                    commit,
+                    archive_sha256,
+                    sdk_sha256,
+                )
+            })
+        {
+            return Ok(());
+        }
+        return Err(
+            tr("The installed Nightly already has a different verification record.").to_owned(),
+        );
+    }
+    let bytes = serde_json::to_vec_pretty(&record).map_err(|e| e.to_string())?;
+    if let Err(error) = fs::write(&tmp, bytes).and_then(|()| fs::rename(&tmp, &path)) {
+        if fs::read(&path)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
+            .is_some_and(|existing| {
+                official_nightly_record_matches(
+                    &existing,
+                    version,
+                    commit,
+                    archive_sha256,
+                    sdk_sha256,
+                )
+            })
+        {
+            let _ = fs::remove_file(&tmp);
+            return Ok(());
+        }
+        let _ = fs::remove_file(&tmp);
+        return Err(trf(
+            "Could not save the official Nightly verification record: {error}",
+            &[("error", &error.to_string())],
+        ));
+    }
+    Ok(())
+}
+
+fn validate_official_sdk(bytes: &[u8], version: &str, expected_commit: &str) -> Result<(), String> {
+    let sdk: serde_json::Value = serde_json::from_slice(bytes).map_err(|e| {
+        trf(
+            "The official Nightly sdk.json is invalid: {error}",
+            &[("error", &e.to_string())],
+        )
+    })?;
+    let sdk_commit = sdk["build"]["commit"].as_str().unwrap_or_default();
+    let short_commit = version.rsplit('-').next().unwrap_or_default();
+    let sdk_date = sdk["build"]["date"].as_str().unwrap_or_default();
+    let version_date = version
+        .strip_prefix("nightly-")
+        .and_then(|rest| rest.get(..10))
+        .unwrap_or_default();
+    if sdk["schema"].as_u64() != Some(1)
+        || sdk["build"]["game"].as_str() != Some(horizon_core::VANILLA_VERSION)
+        || sdk["package_format"]
+            .as_u64()
+            .is_none_or(|format| format == 0)
+        || sdk_commit.len() != 40
+        || !sdk_commit.bytes().all(|byte| byte.is_ascii_hexdigit())
+        || !sdk_commit.starts_with(short_commit)
+        || !sdk_commit.eq_ignore_ascii_case(expected_commit)
+        || sdk_date != version_date
+    {
+        return Err(trf(
+            "The official Nightly SDK does not match the signed {version} build named by the release.",
+            &[("version", horizon_core::VANILLA_VERSION)],
+        ));
+    }
+    Ok(())
+}
+
+fn parse_official_nightly(release: &serde_json::Value) -> Result<OfficialNightly, String> {
+    if release["tag_name"].as_str() != Some("nightly")
+        || release["draft"].as_bool() != Some(false)
+        || release["prerelease"].as_bool() != Some(true)
+    {
+        return Err(
+            tr("The official Horizon Nightly channel is not a published pre-release.").to_owned(),
+        );
+    }
+    let name = release["name"]
+        .as_str()
+        .ok_or_else(|| tr("The official Horizon Nightly has no release title.").to_owned())?;
+    let version = horizon_release_sign::nightly_title_version(name).ok_or_else(|| {
+        tr("This Nightly's title does not name its signed date and commit.").to_owned()
+    })?;
+    let short_commit = version.rsplit('-').next().unwrap_or_default();
+    let target_commit = release["target_commitish"]
+        .as_str()
+        .filter(|commit| commit.len() == 40 && commit.bytes().all(|byte| byte.is_ascii_hexdigit()))
+        .ok_or_else(|| tr("The official Horizon Nightly has no full release commit.").to_owned())?;
+    if !target_commit.starts_with(short_commit) {
+        return Err(
+            tr("The official Nightly's release commit does not match its signed title.").to_owned(),
+        );
+    }
+    let date = version
+        .strip_prefix("nightly-")
+        .and_then(|rest| rest.get(..10))
+        .ok_or_else(|| tr("The official Nightly title has an invalid date.").to_owned())?
+        .to_owned();
+    let published_at = release["published_at"].as_str().unwrap_or_default();
+    let asset = |name: &str, max_size: u64| -> Result<(String, u64, String), String> {
+        let assets = release["assets"]
+            .as_array()
+            .ok_or_else(|| tr("The official Horizon Nightly has no asset list.").to_owned())?;
+        let matches: Vec<_> = assets
+            .iter()
+            .filter(|asset| asset["name"].as_str() == Some(name))
+            .collect();
+        let [asset] = matches.as_slice() else {
+            return Err(trf(
+                "The official Horizon Nightly must contain exactly one {asset}.",
+                &[("asset", name)],
+            ));
+        };
+        let expected_url =
+            format!("https://github.com/{UPSTREAM_REPO}/releases/download/nightly/{name}");
+        let url = asset["browser_download_url"]
+            .as_str()
+            .filter(|url| *url == expected_url.as_str())
+            .ok_or_else(|| {
+                trf(
+                    "The official Nightly has an unexpected {asset} URL.",
+                    &[("asset", name)],
+                )
+            })?;
+        let size = asset["size"]
+            .as_u64()
+            .filter(|size| *size > 0 && *size <= max_size)
+            .ok_or_else(|| {
+                trf(
+                    "The official Nightly has an invalid {asset} size.",
+                    &[("asset", name)],
+                )
+            })?;
+        let sha256 = asset["digest"]
+            .as_str()
+            .and_then(|digest| digest.strip_prefix("sha256:"))
+            .filter(|digest| {
+                digest.len() == 64 && digest.bytes().all(|byte| byte.is_ascii_hexdigit())
+            })
+            .ok_or_else(|| {
+                trf(
+                    "GitHub did not provide a valid SHA-256 digest for {asset}.",
+                    &[("asset", name)],
+                )
+            })?;
+        Ok((url.to_owned(), size, sha256.to_ascii_lowercase()))
+    };
+    let (url, size, sha256) = asset(UPSTREAM_NIGHTLY_ASSET, MAX_PACKAGE_BYTES)?;
+    let (sdk_url, sdk_size, sdk_sha256) = asset(UPSTREAM_SDK_ASSET, MAX_UPSTREAM_SDK_BYTES)?;
+    Ok(OfficialNightly {
+        version,
+        commit: target_commit.to_ascii_lowercase(),
+        name: name.to_owned(),
+        date,
+        time: published_at.get(11..16).unwrap_or_default().to_owned(),
+        url,
+        size,
+        sha256,
+        sdk_url,
+        sdk_size,
+        sdk_sha256,
+    })
 }
 
 /// Whether an installed version is an imported build.
@@ -1293,6 +1673,168 @@ mod tests {
                 "digest": "sha256:41e3600bb2c4c5695693a0666ad238a2b48325a401a164c5dd3e97e496dd23f6"
             }]
         })
+    }
+
+    fn official_nightly_fixture() -> serde_json::Value {
+        serde_json::json!({
+            "tag_name": "nightly",
+            "name": "Nightly 2026-12-13 · 7ec3f5b",
+            "draft": false,
+            "prerelease": true,
+            "published_at": "2026-12-14T01:08:56Z",
+            "target_commitish": "7ec3f5b46c2cd06bff377e8080bffef3e7edff19",
+            "assets": [
+                {
+                    "name": UPSTREAM_NIGHTLY_ASSET,
+                    "browser_download_url": "https://github.com/horizon-rust/horizon/releases/download/nightly/horizon-windows-x64.zip",
+                    "size": 90_000_000_u64,
+                    "digest": format!("sha256:{}", "a".repeat(64))
+                },
+                {
+                    "name": UPSTREAM_SDK_ASSET,
+                    "browser_download_url": "https://github.com/horizon-rust/horizon/releases/download/nightly/sdk.json",
+                    "size": 65_000_u64,
+                    "digest": format!("sha256:{}", "b".repeat(64))
+                }
+            ]
+        })
+    }
+
+    #[test]
+    fn official_nightly_requires_the_expected_signed_windows_archive_and_sdk() {
+        let nightly = parse_official_nightly(&official_nightly_fixture()).unwrap();
+        assert_eq!(nightly.version, "nightly-2026-12-13-7ec3f5b");
+        assert_eq!(nightly.commit, "7ec3f5b46c2cd06bff377e8080bffef3e7edff19");
+        assert_eq!(nightly.date, "2026-12-13");
+        assert_eq!(nightly.time, "01:08");
+        assert_eq!(nightly.size, 90_000_000);
+        assert_eq!(nightly.sdk_size, 65_000);
+        assert!(nightly.url.ends_with("/horizon-windows-x64.zip"));
+        assert!(nightly.sdk_url.ends_with("/sdk.json"));
+    }
+
+    #[test]
+    fn official_nightly_sdk_must_match_the_signed_commit_date_and_minecraft_version() {
+        let sdk = serde_json::json!({
+            "schema": 1,
+            "build": {
+                "commit": "7ec3f5b46c2cd06bff377e8080bffef3e7edff19",
+                "game": "26.3",
+                "date": "2026-12-13"
+            },
+            "package_format": 6
+        });
+        let bytes = serde_json::to_vec(&sdk).unwrap();
+        assert!(validate_official_sdk(
+            &bytes,
+            "nightly-2026-12-13-7ec3f5b",
+            "7ec3f5b46c2cd06bff377e8080bffef3e7edff19"
+        )
+        .is_ok());
+
+        let mut wrong_game = sdk.clone();
+        wrong_game["build"]["game"] = serde_json::json!("26.4");
+        assert!(validate_official_sdk(
+            &serde_json::to_vec(&wrong_game).unwrap(),
+            "nightly-2026-12-13-7ec3f5b",
+            "7ec3f5b46c2cd06bff377e8080bffef3e7edff19"
+        )
+        .is_err());
+
+        let mut wrong_commit = sdk.clone();
+        wrong_commit["build"]["commit"] =
+            serde_json::json!("0000000000000000000000000000000000000000");
+        assert!(validate_official_sdk(
+            &serde_json::to_vec(&wrong_commit).unwrap(),
+            "nightly-2026-12-13-7ec3f5b",
+            "7ec3f5b46c2cd06bff377e8080bffef3e7edff19"
+        )
+        .is_err());
+
+        let mut wrong_date = sdk;
+        wrong_date["build"]["date"] = serde_json::json!("2026-12-14");
+        assert!(validate_official_sdk(
+            &serde_json::to_vec(&wrong_date).unwrap(),
+            "nightly-2026-12-13-7ec3f5b",
+            "7ec3f5b46c2cd06bff377e8080bffef3e7edff19"
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn official_nightly_install_record_binds_both_signed_assets_to_the_version() {
+        let record = serde_json::json!({
+            "schema": 1,
+            "repository": UPSTREAM_REPO,
+            "version": "nightly-2026-12-13-7ec3f5b",
+            "commit": "7ec3f5b46c2cd06bff377e8080bffef3e7edff19",
+            "archive_sha256": "a".repeat(64),
+            "sdk_sha256": "b".repeat(64),
+            "signature": "SHA256SUMS.v2.sig"
+        });
+        assert!(official_nightly_record_matches(
+            &record,
+            "nightly-2026-12-13-7ec3f5b",
+            "7ec3f5b46c2cd06bff377e8080bffef3e7edff19",
+            &"a".repeat(64),
+            &"b".repeat(64)
+        ));
+        assert!(!official_nightly_record_matches(
+            &record,
+            "nightly-2026-12-13-7ec3f5b",
+            "7ec3f5b46c2cd06bff377e8080bffef3e7edff19",
+            &"c".repeat(64),
+            &"b".repeat(64)
+        ));
+        let mut wrong_signature = record;
+        wrong_signature["signature"] = serde_json::json!("SHA256SUMS.sig");
+        assert!(!official_nightly_record_matches(
+            &wrong_signature,
+            "nightly-2026-12-13-7ec3f5b",
+            "7ec3f5b46c2cd06bff377e8080bffef3e7edff19",
+            &"a".repeat(64),
+            &"b".repeat(64)
+        ));
+    }
+
+    #[test]
+    fn official_nightly_rejects_untrusted_or_incomplete_release_metadata() {
+        let mut release = official_nightly_fixture();
+        release["tag_name"] = serde_json::json!("v0.2.99");
+        assert!(parse_official_nightly(&release).is_err());
+
+        let mut release = official_nightly_fixture();
+        release["draft"] = serde_json::json!(true);
+        assert!(parse_official_nightly(&release).is_err());
+
+        let mut release = official_nightly_fixture();
+        release["prerelease"] = serde_json::json!(false);
+        assert!(parse_official_nightly(&release).is_err());
+
+        let mut release = official_nightly_fixture();
+        release["name"] = serde_json::json!("Nightly latest");
+        assert!(parse_official_nightly(&release).is_err());
+
+        let mut release = official_nightly_fixture();
+        release["target_commitish"] = serde_json::json!("0000000000000000000000000000000000000000");
+        assert!(parse_official_nightly(&release).is_err());
+
+        let mut release = official_nightly_fixture();
+        release["assets"][0]["browser_download_url"] =
+            serde_json::json!("https://example.test/horizon-windows-x64.zip");
+        assert!(parse_official_nightly(&release).is_err());
+
+        let mut release = official_nightly_fixture();
+        release["assets"][1]["digest"] = serde_json::json!("sha256:bad");
+        assert!(parse_official_nightly(&release).is_err());
+
+        let mut release = official_nightly_fixture();
+        release["assets"][1]["size"] = serde_json::json!(MAX_UPSTREAM_SDK_BYTES + 1);
+        assert!(parse_official_nightly(&release).is_err());
+
+        let mut release = official_nightly_fixture();
+        let _ = release["assets"].as_array_mut().unwrap().pop();
+        assert!(parse_official_nightly(&release).is_err());
     }
 
     #[test]
