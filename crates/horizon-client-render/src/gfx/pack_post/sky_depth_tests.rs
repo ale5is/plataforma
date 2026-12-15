@@ -88,7 +88,7 @@ fn picture(
     frame.title = false;
     frame.skybox = true;
     frame.celestial = celestial;
-    gpu.render(&mut post, &color, &depth, &frame, &mut |_, _, _, _| {})
+    gpu.render(&mut post, &color, &depth, &frame, &mut |_, _, _, _, _| {})
 }
 
 fn decode(p: [u8; 4]) -> f64 {

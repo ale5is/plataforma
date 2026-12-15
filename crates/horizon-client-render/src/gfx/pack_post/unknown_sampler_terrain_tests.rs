@@ -116,7 +116,7 @@ fn unknown_samplers_and_colortex0_to_3_in_gbuffers_terrain_read_the_atlas() {
         });
     let hud = HudBatch::new(SIZE);
     let frame = fixture_frame(&hud);
-    let pixels = gpu.render(&mut post, &color, &depth, &frame, &mut |rp, list, _, _| {
+    let pixels = gpu.render(&mut post, &color, &depth, &frame, &mut |rp, list, _, _, _| {
         if list == TerrainList::Solid {
             rp.set_vertex_buffer(0, buffer.slice(..));
             rp.draw(0..6, 0..1);

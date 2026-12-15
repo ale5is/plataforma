@@ -27,12 +27,19 @@ pub const RELIEF: &str = "
 override horizon_displace_distance: f32 = 0.0;
 // The mean LabPBR height of a sprite: its normal map's last mip level (1 without one).
 fn horizon_relief_mean(layer: u32) -> f32 {
-    if textureDimensions(horizon_pbr_normals).x <= 1u
-        || layer >= textureNumLayers(horizon_pbr_normals) {
+    let dims = textureDimensions(horizon_pbr_normals);
+    if dims.x <= 1u || layer / textureNumLayers(horizon_pbr_normals) >= dims.y / dims.x {
         return 1.0;
     }
     let top = i32(textureNumLevels(horizon_pbr_normals)) - 1;
-    return textureLoad(horizon_pbr_normals, vec2(0i), i32(layer), top).a;
+    return horizon_relief_load(vec2(0i), layer, top);
+}
+// A height map's texel `i` of mip level `lod`; stacked arrays occupy one sprite-height row each.
+fn horizon_relief_load(i: vec2<i32>, layer: u32, lod: i32) -> f32 {
+    let per = textureNumLayers(horizon_pbr_normals);
+    let side = i32(textureDimensions(horizon_pbr_normals, lod).x);
+    let row = vec2(0, i32(layer / per) * side);
+    return textureLoad(horizon_pbr_normals, i + row, i32(layer % per), lod).a;
 }
 // The quads the grid redraws near the camera (`PICK`): opaque, on a texture whose height
 // varies.
@@ -87,23 +94,22 @@ fn horizon_displace_corner(quad: u32, i: u32, step: f32) -> HorizonDisplaceCorne
 }
 // The height map at `uv`, filtered between the texels of mip level `lod`.
 fn horizon_displace_height(uv: vec2<f32>, layer: u32, lod: i32) -> f32 {
-    let size = vec2<i32>(textureDimensions(horizon_pbr_normals, lod));
+    let size = vec2<i32>(i32(textureDimensions(horizon_pbr_normals, lod).x));
     let p = clamp(uv, vec2(0.0), vec2(1.0)) * vec2<f32>(size) - 0.5;
     let i = vec2<i32>(floor(p));
     let f = p - floor(p);
     let m = size - 1;
-    let l = i32(layer);
-    let a = textureLoad(horizon_pbr_normals, clamp(i, vec2(0), m), l, lod).a;
-    let b = textureLoad(horizon_pbr_normals, clamp(i + vec2(1, 0), vec2(0), m), l, lod).a;
-    let c = textureLoad(horizon_pbr_normals, clamp(i + vec2(0, 1), vec2(0), m), l, lod).a;
-    let d = textureLoad(horizon_pbr_normals, clamp(i + vec2(1, 1), vec2(0), m), l, lod).a;
+    let a = horizon_relief_load(clamp(i, vec2(0), m), layer, lod);
+    let b = horizon_relief_load(clamp(i + vec2(1, 0), vec2(0), m), layer, lod);
+    let c = horizon_relief_load(clamp(i + vec2(0, 1), vec2(0), m), layer, lod);
+    let d = horizon_relief_load(clamp(i + vec2(1, 1), vec2(0), m), layer, lod);
     return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
 }
 // The height map's texel at `uv` of mip level `lod`.
 fn horizon_displace_texel(uv: vec2<f32>, layer: u32, lod: i32) -> f32 {
-    let size = vec2<i32>(textureDimensions(horizon_pbr_normals, lod));
+    let size = vec2<i32>(i32(textureDimensions(horizon_pbr_normals, lod).x));
     let i = clamp(vec2<i32>(uv * vec2<f32>(size)), vec2(0), size - 1);
-    return textureLoad(horizon_pbr_normals, i, i32(layer), lod).a;
+    return horizon_relief_load(i, layer, lod);
 }
 struct HorizonDisplacePoint {
     // Where it is drawn, and where it lies on the flat face (both camera-relative).
@@ -323,15 +329,18 @@ fn outside(lo: vec3<f32>, hi: vec3<f32>) -> bool {
         return;
     }
     let quad = section.first + id.x;
-    // As `horizon_displaced_layer`: opaque, with a LabPBR height that varies.
+    // As `horizon_displaced_layer`: opaque, with a LabPBR height that varies; stacked arrays
+    // occupy one sprite-height row each (`horizon_relief_load`).
     let layer = vertices[quad * 24u + 4u] & 0xffffu;
     let l = layer & 0x7fffu;
-    if (layer & 0x8000u) == 0u || textureDimensions(normals).x <= 1u
-        || l >= textureNumLayers(normals) {
+    let dims = textureDimensions(normals);
+    let per = textureNumLayers(normals);
+    if (layer & 0x8000u) == 0u || dims.x <= 1u || l / per >= dims.y / dims.x {
         return;
     }
     let top = i32(textureNumLevels(normals)) - 1;
-    if textureLoad(normals, vec2(0i), i32(l), top).a >= 0.998 {
+    let row = i32((l / per) * textureDimensions(normals, top).x);
+    if textureLoad(normals, vec2(0i, row), i32(l % per), top).a >= 0.998 {
         return;
     }
     let p0 = corner(quad, 0u, section.origin.xyz);
@@ -703,5 +712,8 @@ mod tests {
         )
         .validate(&module)
         .unwrap_or_else(|e| panic!("{}", e.emit_to_string(super::PICK)));
+        assert!(super::PICK.contains("l / per >= dims.y / dims.x"));
+        assert!(super::PICK.contains("i32((l / per) * textureDimensions(normals, top).x)"));
+        assert!(super::RELIEF.contains("layer / per) * side"));
     }
 }

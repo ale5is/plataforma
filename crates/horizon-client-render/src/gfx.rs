@@ -1215,6 +1215,10 @@ pub struct Renderer {
     globals: wgpu::Buffer,
     /// Resource-pack normal/specular maps, split like the colour sprite arrays.
     pbr_maps: Option<Vec<[wgpu::Texture; 2]>>,
+    /// `pbr_maps` stacked for native shader packs, made lazily only when they span arrays.
+    /// Both fields belong to this renderer's immutable resource atlas; a resource reload
+    /// replaces the renderer, so this cache cannot outlive or cross an atlas generation.
+    native_pbr_maps: Option<[wgpu::Texture; 2]>,
     lightmap: wgpu::Texture,
     /// The block sprites, `sprite_split` layers per array (the first is
     /// `sprites` in terrain.wgsl, the others `sprites_1`...).
@@ -3080,7 +3084,7 @@ impl Renderer {
         let mut mip_levels = 1;
         let gl = adapter.get_info().backend == wgpu::Backend::Gl;
         // Keep every colour layer's companion, split by the same device limit. Native
-        // material stages read the first array; terrain packs stitch all of them.
+        // material stages stack these arrays on demand; classic terrain packs stitch all of them.
         let pbr_maps = prepared
             .pbr
             .map(|(normals, specular, levels, map_layers, size)| {
@@ -4725,6 +4729,7 @@ impl Renderer {
             group,
             globals,
             pbr_maps,
+            native_pbr_maps: None,
             lightmap,
             sprite_textures,
             sprite_unused,
@@ -6609,6 +6614,7 @@ impl Renderer {
             self.native = None;
             return Ok(Vec::new());
         };
+        let pbr = self.native_pbr_maps();
         let terrain = native_material::TerrainShape {
             globals: &self.terrain_layout,
             flat: self.flat.as_ref().map(|f| &f.draw_layout),
@@ -6618,7 +6624,7 @@ impl Renderer {
             sprite_materials: &sprite_materials,
             entities: &self.entity_bindings,
             weather_groups: [&self.weather.entity_layout, &self.weather.time_layout],
-            pbr: self.pbr_maps.as_ref().and_then(|arrays| arrays.first()),
+            pbr: pbr.as_ref(),
         };
         let (pack, labels) = native_pack::NativePack::new(
             &self.device,
@@ -6635,6 +6641,70 @@ impl Renderer {
             self.pack_material_atlases = None;
         }
         Ok(labels)
+    }
+    /// The LabPBR maps native shader packs bind: one array while they fit; otherwise each
+    /// colour-array companion is copied into a vertical band of one texture per map. Native
+    /// shader stages bind one texture per map, so without this layers past the first array
+    /// incorrectly receive the default normal/specular values.
+    fn native_pbr_maps(&mut self) -> Option<[wgpu::Texture; 2]> {
+        let arrays = self.pbr_maps.as_ref()?;
+        if arrays.len() == 1 {
+            return arrays.first().cloned();
+        }
+        if let Some(stacked) = &self.native_pbr_maps {
+            return Some(stacked.clone());
+        }
+        let first = &arrays[0];
+        let (size, levels, layers) = (
+            first[0].width(),
+            first[0].mip_level_count(),
+            first[0].depth_or_array_layers(),
+        );
+        let n = u32::try_from(arrays.len()).ok()?;
+        let Some(height) = size.checked_mul(n) else {
+            log::warn!("Horizon: LabPBR maps are too tall to stack; native shader packs see only the first array");
+            return arrays.first().cloned();
+        };
+        let compatible = arrays.iter().enumerate().all(|(array, pair)| {
+            pair[0].depth_or_array_layers() == pair[1].depth_or_array_layers()
+                && pair.iter().enumerate().all(|(kind, texture)| {
+                    texture.width() == size
+                        && texture.height() == size
+                        && texture.mip_level_count() == levels
+                        && (if array == 0 {
+                            texture.depth_or_array_layers() == layers
+                        } else {
+                            texture.depth_or_array_layers() > 0
+                                && texture.depth_or_array_layers() <= layers
+                        })
+                        && texture.format() == first[kind].format()
+                })
+        });
+        if height > self.device.limits().max_texture_dimension_2d
+            || layers != self.sprite_split
+            || !compatible
+        {
+            log::warn!(
+                "Horizon: the LabPBR maps' {n} arrays of {size}px cannot be stacked on this device; native shader packs see the first {layers} layers' maps"
+            );
+            return arrays.first().cloned();
+        }
+
+        // Stack only on demand; an out-of-memory or validation failure keeps the old first-array
+        // behaviour and does not prevent the native pack from loading.
+        let checks = GpuChecks::push(&self.device);
+        let stacked = stack_pbr_arrays(&self.device, &self.queue, arrays, layers);
+        if let Some(error) = checks.pop() {
+            log::warn!(
+                "Horizon: the LabPBR maps' {n} arrays of {size}px could not be stacked ({error}); native shader packs see the first {layers} layers' maps"
+            );
+            return arrays.first().cloned();
+        }
+        log::info!(
+            "Horizon: LabPBR maps stacked for native shader packs: {n} arrays of {layers} layers at {size}px"
+        );
+        self.native_pbr_maps = Some(stacked.clone());
+        Some(stacked)
     }
     /// What a shader pack's gbuffers programs read from Horizon's geometry: the sky's, and
     /// terrain's in the pack's block atlas (made here when missing; none when it does not fit).
@@ -6987,6 +7057,24 @@ impl Renderer {
                     for level in 0..texture.mip_level_count() {
                         let size = texture.width() >> level;
                         let pixels = crate::sprites::resample(pixels, from, size);
+                        if let Some(stacked) = &self.native_pbr_maps {
+                            self.uploads.texture(
+                                encoder,
+                                wgpu::TexelCopyTextureInfo {
+                                    texture: &stacked[kind],
+                                    mip_level: level,
+                                    origin: wgpu::Origin3d {
+                                        x: 0,
+                                        y: (animation.layer / self.sprite_split) * size,
+                                        z: animation.layer % self.sprite_split,
+                                    },
+                                    aspect: wgpu::TextureAspect::All,
+                                },
+                                size,
+                                size,
+                                &pixels,
+                            );
+                        }
                         self.uploads.texture(
                             encoder,
                             wgpu::TexelCopyTextureInfo {
@@ -10435,7 +10523,8 @@ impl Renderer {
                 |rp: &mut wgpu::RenderPass<'_>,
                  list: pack_post::TerrainList,
                  page: &dyn Fn(&mut wgpu::RenderPass<'_>, u32),
-                 geometry: Option<(u32, &wgpu::BindGroupLayout)>| {
+                 geometry: Option<(u32, &wgpu::BindGroupLayout)>,
+                 geometry_indices: &mut pack_post::GeometryIndicesCache| {
                     use pack_post::TerrainList as L;
                     let shadow = matches!(list, L::ShadowSolid | L::ShadowTranslucent);
                     if !(if shadow {
@@ -10456,16 +10545,12 @@ impl Renderer {
                             };
                             match geometry {
                                 Some((instances, layout)) => {
-                                    let indices =
-                                        self.device.create_bind_group(&wgpu::BindGroupDescriptor {
-                                            label: Some("Shader pack geometry indices"),
-                                            layout,
-                                            entries: &[wgpu::BindGroupEntry {
-                                                binding: 0,
-                                                resource: flat.indices.as_entire_binding(),
-                                            }],
-                                        });
-                                    rp.set_bind_group(5, &indices, &[]);
+                                    let indices = geometry_indices.get_or_create(
+                                        &self.device,
+                                        &flat.indices,
+                                        layout,
+                                    );
+                                    rp.set_bind_group(5, indices, &[]);
                                     let vertices =
                                         flat_vertices(&self.arena, self.translucent_arena.as_ref());
                                     flat.draw_geometry(rp, calls, vertices, page, instances);
@@ -11159,6 +11244,70 @@ struct GpuChecks {
     memory: wgpu::ErrorScopeGuard,
     validation: wgpu::ErrorScopeGuard,
 }
+
+/// Copies every LabPBR sprite array into a vertical band of one texture per map. `layers` is
+/// the first (full) array's depth; a shorter last array leaves its unused depth slices blank.
+fn stack_pbr_arrays(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    arrays: &[[wgpu::Texture; 2]],
+    layers: u32,
+) -> [wgpu::Texture; 2] {
+    let first = &arrays[0];
+    let (size, levels) = (first[0].width(), first[0].mip_level_count());
+    let height = size * arrays.len() as u32;
+    let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+        label: Some("LabPBR maps, stacked"),
+    });
+    let stacked = [0, 1].map(|kind| {
+        let texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some(["LabPBR normals, stacked", "LabPBR specular, stacked"][kind]),
+            size: wgpu::Extent3d {
+                width: size,
+                height,
+                depth_or_array_layers: layers,
+            },
+            mip_level_count: levels,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: first[kind].format(),
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        for (array, pair) in arrays.iter().enumerate() {
+            for level in 0..levels {
+                let side = (size >> level).max(1);
+                encoder.copy_texture_to_texture(
+                    wgpu::TexelCopyTextureInfo {
+                        texture: &pair[kind],
+                        mip_level: level,
+                        origin: wgpu::Origin3d::ZERO,
+                        aspect: wgpu::TextureAspect::All,
+                    },
+                    wgpu::TexelCopyTextureInfo {
+                        texture: &texture,
+                        mip_level: level,
+                        origin: wgpu::Origin3d {
+                            x: 0,
+                            y: array as u32 * side,
+                            z: 0,
+                        },
+                        aspect: wgpu::TextureAspect::All,
+                    },
+                    wgpu::Extent3d {
+                        width: side,
+                        height: side,
+                        depth_or_array_layers: pair[kind].depth_or_array_layers().min(layers),
+                    },
+                );
+            }
+        }
+        texture
+    });
+    queue.submit([encoder.finish()]);
+    stacked
+}
+
 impl GpuChecks {
     fn push(device: &wgpu::Device) -> Self {
         let memory = device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);

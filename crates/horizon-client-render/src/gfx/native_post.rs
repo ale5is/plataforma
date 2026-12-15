@@ -198,9 +198,18 @@ fn frame_entry(visibility: wgpu::ShaderStages) -> wgpu::BindGroupLayoutEntry {
     }
 }
 
-/// The size of the water mirror for a world of `size`: half of it.
+/// The size of the water mirror for a world of `size`: half of it, capped at 1920 pixels
+/// along its longer side. Below the cap the original half-resolution size is unchanged.
+const MAX_REFLECTION_DIMENSION: u32 = 1920;
 pub fn reflection_size(size: [u32; 2]) -> [u32; 2] {
-    size.map(|s| s.div_ceil(2).max(1))
+    let half = size.map(|s| s.div_ceil(2).max(1));
+    let longest = u64::from(half[0].max(half[1]));
+    if longest <= u64::from(MAX_REFLECTION_DIMENSION) {
+        return half;
+    }
+    half.map(|s| {
+        (u64::from(s) * u64::from(MAX_REFLECTION_DIMENSION) / longest).max(1) as u32
+    })
 }
 
 /// Seconds between frames past which the last one is forgotten (`NativeFrame::write`).
@@ -1280,6 +1289,21 @@ pub(super) fn pack_texture_group_entries(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn reflection_size_keeps_half_resolution_through_the_1920_boundary() {
+        use super::reflection_size;
+        assert_eq!(reflection_size([3840, 2160]), [1920, 1080]);
+        assert_eq!(reflection_size([3838, 2158]), [1919, 1079]);
+    }
+
+    #[test]
+    fn reflection_size_caps_the_long_side_and_preserves_aspect_ratio() {
+        use super::reflection_size;
+        assert_eq!(reflection_size([3842, 2162]), [1920, 1080]);
+        assert_eq!(reflection_size([7680, 4320]), [1920, 1080]);
+        assert_eq!(reflection_size([1, 0]), [1, 1]);
+    }
+
     #[test]
     fn a_pass_with_an_output_leaves_the_chain_as_it_was() {
         use super::{Writes, plan};

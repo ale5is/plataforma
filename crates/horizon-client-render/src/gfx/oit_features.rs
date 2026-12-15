@@ -46,6 +46,14 @@ const PLAIN: wgpu::DepthBiasState = wgpu::DepthBiasState {
     clamp: 0.0,
 };
 
+/// Translucent entity eyes sit on their model's surface. Keep their OIT fragments just in
+/// front of the opaque depth, as the vanilla entity-shadow path does for coplanar geometry.
+const ENTITY_BIAS: wgpu::DepthBiasState = wgpu::DepthBiasState {
+    constant: 128,
+    slope_scale: 0.015,
+    clamp: 0.0,
+};
+
 impl Features {
     /// `layouts`: `Oit`'s stage groups (at group 2); `entity`, `weather` and
     /// `border` the bind group layouts of the classic pipelines.
@@ -170,7 +178,7 @@ impl Features {
                 &entity_module,
                 entities,
                 &entity_buffers,
-                kind("entities", "entity", None, PLAIN),
+                kind("entities", "entity", None, ENTITY_BIAS),
             ),
             text: set(
                 &entity_module,
@@ -254,5 +262,15 @@ impl Features {
                 },
             ),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn oit_entity_pipeline_uses_the_coplanar_entity_bias() {
+        assert_eq!(super::ENTITY_BIAS.constant, 128);
+        assert_eq!(super::ENTITY_BIAS.slope_scale, 0.015);
+        assert_eq!(super::ENTITY_BIAS.clamp, 0.0);
     }
 }

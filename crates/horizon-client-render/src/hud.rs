@@ -298,11 +298,15 @@ const MAX_PACKED_HEIGHT: u32 = 512;
 /// The dimensions a random entity texture occupies in the atlas. Animated strips
 /// consume only their first frame; a still image consumes its full dimensions.
 fn packed_size(path: &Path) -> Option<(u32, u32)> {
+    packed_size_and_animation(path).map(|(size, _)| size)
+}
+
+fn packed_size_and_animation(path: &Path) -> Option<((u32, u32), bool)> {
     let (width, height) = png_size(path)?;
     let metadata = path.with_extension("png.mcmeta");
     let text = fs::read_to_string(metadata).ok();
     let Some(animation) = animation_of(text.as_deref()) else {
-        return Some((width, height));
+        return Some(((width, height), false));
     };
     let [frame_width, frame_height] = animation.frame_size(width as i32, height as i32);
     match (u32::try_from(frame_width), u32::try_from(frame_height)) {
@@ -310,10 +314,73 @@ fn packed_size(path: &Path) -> Option<(u32, u32)> {
             if w > 0 && h > 0 && width % w == 0 && height % h == 0 && (w, h) != (width, height) =>
         {
             let side = w.max(h);
-            Some((side, side))
+            Some(((side, side), true))
         }
-        _ => Some((width, height)),
+        _ => Some(((width, height), false)),
     }
+}
+
+/// The dimensions of a named texture in the default resource layer. Entity variants
+/// can be larger than the texture they replace; the atlas size gate follows the default
+/// dimensions, while the budget below still charges the pixels actually packed.
+fn named_default_size(
+    defaults: Option<&Path>,
+    name: &str,
+    animated: bool,
+) -> Option<(u32, u32)> {
+    let defaults = defaults?;
+    let (namespace, path) = name.split_once(':').unwrap_or(("minecraft", name));
+    if namespace != "minecraft"
+        || path.is_empty()
+        || path.starts_with('/')
+        || path
+            .split('/')
+            .any(|part| part.is_empty() || part == "." || part == "..")
+    {
+        return None;
+    }
+    let exact = defaults.join(format!("{path}.png"));
+    let path = if exact.is_file() {
+        exact
+    } else {
+        // Random entity variants mirror the default entity path, with their variant
+        // number appended; emissive and blink frames append their own suffix first.
+        let mut base = path;
+        for suffix in ["_e", "_blink2", "_blink"] {
+            if let Some(stem) = base.strip_suffix(suffix) {
+                base = stem;
+                break;
+            }
+        }
+        let (directory, file) = base.rsplit_once('/').unwrap_or(("", base));
+        let file = if let Some((stem, index)) = file.rsplit_once('.')
+            && !index.is_empty()
+            && index.bytes().all(|b| b.is_ascii_digit())
+        {
+            stem
+        } else {
+            file.trim_end_matches(|c: char| c.is_ascii_digit())
+        };
+        if file.is_empty() || file == base {
+            return None;
+        }
+        defaults.join(if directory.is_empty() {
+            format!("{file}.png")
+        } else {
+            format!("{directory}/{file}.png")
+        })
+    };
+    let (width, height) = png_size(&path)?;
+    Some(if animated {
+        let side = width.min(height);
+        (side, side)
+    } else {
+        (width, height)
+    })
+}
+
+fn is_particle_texture(name: &str) -> bool {
+    name.starts_with("particle/") || name.contains(":particle/")
 }
 
 /// The variant images (and `overlays`) the atlas packs: every variant before any overlay, by
@@ -323,20 +390,35 @@ fn packed_size(path: &Path) -> Option<(u32, u32)> {
 fn budgeted<'a>(
     files: impl Iterator<Item = &'a PathBuf>,
     overlays: &HashSet<PathBuf>,
+    defaults: Option<&Path>,
+    named: &HashMap<PathBuf, String>,
     budget: u64,
 ) -> HashSet<PathBuf> {
     let mut files: Vec<&PathBuf> = files.collect();
     files.sort_by_key(|p| (overlays.contains(*p), *p));
-    within_budget(&files, budget)
+    within_budget(&files, defaults, named, budget)
 }
 /// The `files` (in order) whose sizes add up to at most `budget` texels.
-fn within_budget(files: &[&PathBuf], budget: u64) -> HashSet<PathBuf> {
+fn within_budget(
+    files: &[&PathBuf],
+    defaults: Option<&Path>,
+    named: &HashMap<PathBuf, String>,
+    budget: u64,
+) -> HashSet<PathBuf> {
     let mut texels = 0u64;
     files
         .iter()
         .filter(|p| {
-            let (w, h) = packed_size(p).unwrap_or((0, 0));
-            if w > MAX_PACKED_WIDTH || h > MAX_PACKED_HEIGHT {
+            let Some(((w, h), animated)) = packed_size_and_animation(p) else {
+                return false;
+            };
+            let name = named.get(**p).map(String::as_str).unwrap_or_default();
+            let particle = is_particle_texture(name);
+            let (gate_width, gate_height) = named_default_size(defaults, name, animated)
+                .unwrap_or((w, h));
+            if !particle
+                && (gate_width > MAX_PACKED_WIDTH || gate_height > MAX_PACKED_HEIGHT)
+            {
                 return false;
             }
             let Some(total) = u64::from(w)
@@ -1279,10 +1361,16 @@ impl HudAtlas {
                 .chain(blinks.files())
                 .map(|(f, _)| root.join(f))
                 .collect();
-            let kept = budgeted(named.keys(), &overlays, RANDOM_TEXELS);
+            let kept = budgeted(
+                named.keys(),
+                &overlays,
+                default_textures.as_deref(),
+                &named,
+                RANDOM_TEXELS,
+            );
             if kept.len() < named.len() {
                 log::warn!(
-                    "{} random entity textures left out of the atlas: past its budget",
+                    "{} random entity textures left out of the atlas: too big, or past its budget",
                     named.len() - kept.len()
                 );
             }
@@ -3606,16 +3694,19 @@ mod tests {
         }
         let refs: Vec<&PathBuf> = files.iter().collect();
         // 256 texels each: 600 holds two.
-        let kept = within_budget(&refs, 600);
+        let kept = within_budget(&refs, None, &HashMap::new(), 600);
         assert_eq!(kept, files[..2].iter().cloned().collect());
-        assert_eq!(within_budget(&refs, 768).len(), 3);
+        assert_eq!(
+            within_budget(&refs, None, &HashMap::new(), 768).len(),
+            3
+        );
         // An oversized image is refused by the atlas and must not consume the
         // budget before smaller, valid variants are considered.
         let oversized = dir.join("a1_oversized.png");
         write_strip(&oversized, 2048, 16, &[[4, 5, 6, 255]], None);
         let with_oversized = [&oversized, &files[0], &files[1]];
         assert_eq!(
-            within_budget(&with_oversized, 512),
+            within_budget(&with_oversized, None, &HashMap::new(), 512),
             [files[0].clone(), files[1].clone()].into()
         );
         // An animated strip is charged for the frame actually packed, not
@@ -3634,14 +3725,97 @@ mod tests {
             Some(r#"{"animation":{"frametime":2}}"#),
         );
         assert_eq!(packed_size(&strip), Some((16, 16)));
-        assert_eq!(within_budget(&[&strip], 256), [strip.clone()].into());
+        assert_eq!(
+            within_budget(&[&strip], None, &HashMap::new(), 256),
+            [strip.clone()].into()
+        );
         // a2's overlay sorts before a3 by name, but every variant comes first.
         let overlay = dir.join("a2_e.png");
         write_strip(&overlay, 16, 16, &[[1, 2, 3, 255]], None);
         let overlays: HashSet<PathBuf> = [overlay.clone()].into();
         let all = [&files[0], &overlay, &files[1]];
-        let kept = budgeted(all.into_iter(), &overlays, 600);
+        let kept = budgeted(all.into_iter(), &overlays, None, &HashMap::new(), 600);
         assert_eq!(kept, [files[0].clone(), files[1].clone()].into());
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn entity_budget_uses_shadowed_defaults_for_size_and_keeps_particles() {
+        let root = std::env::temp_dir().join(format!(
+            "horizon-atlas-shadow-budget-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&root);
+        let custom = root.join("pack");
+        let defaults = root.join("defaults/assets/minecraft/textures");
+        fs::create_dir_all(&custom).unwrap();
+        fs::create_dir_all(&defaults.join("entity/test")).unwrap();
+        write_strip(
+            &custom.join("variant.png"),
+            2048,
+            16,
+            &[[1, 2, 3, 255]],
+            None,
+        );
+        write_strip(
+            &defaults.join("entity/test/zombie.png"),
+            64,
+            64,
+            &[[1, 2, 3, 255]],
+            None,
+        );
+        write_strip(
+            &custom.join("particle.png"),
+            2048,
+            16,
+            &[[1, 2, 3, 255]],
+            None,
+        );
+        let variant = custom.join("variant.png");
+        let particle = custom.join("particle.png");
+        let named: HashMap<PathBuf, String> = [
+            (variant.clone(), "entity/test/zombie3".into()),
+            (particle.clone(), "minecraft:particle/smoke".into()),
+        ]
+        .into();
+        let files = [&variant, &particle];
+        // The default size admits the large entity variant; the particle exception
+        // bypasses the dimension gate. Both are charged at their actual packed size.
+        assert_eq!(
+            within_budget(&files, Some(&defaults), &named, 65_536),
+            [variant.clone(), particle.clone()].into()
+        );
+        // The gate uses the default's dimensions, but the budget still charges
+        // the actual 2048x16 pixels that the pack will put in the atlas.
+        assert!(within_budget(&[&variant], Some(&defaults), &named, 10_000).is_empty());
+        // Without a default, the oversized entity texture is refused while the
+        // particle remains eligible.
+        assert_eq!(
+            within_budget(&files, None, &named, 32_768),
+            [particle].into()
+        );
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn an_over_budget_entity_texture_does_not_exclude_later_smaller_variants() {
+        let dir = std::env::temp_dir().join(format!(
+            "horizon-atlas-budget-skipped-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let big = dir.join("a_big.png");
+        let small = [dir.join("b_small.png"), dir.join("c_small.png")];
+        write_strip(&big, 32, 32, &[[1, 2, 3, 255]], None);
+        for path in &small {
+            write_strip(path, 16, 16, &[[1, 2, 3, 255]], None);
+        }
+        let files = [&big, &small[0], &small[1]];
+        assert_eq!(
+            within_budget(&files, None, &HashMap::new(), 512),
+            small.into_iter().collect()
+        );
         fs::remove_dir_all(&dir).unwrap();
     }
     #[test]

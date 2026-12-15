@@ -414,7 +414,7 @@ fn check(sampler: &str, stage: Stage, scene: Scene, expected: [u8; 4]) {
     if hand {
         frame.hand = &quad;
     }
-    let actual = gpu.render(&mut post, &color, &depth, &frame, &mut |rp, list, _, _| {
+    let actual = gpu.render(&mut post, &color, &depth, &frame, &mut |rp, list, _, _, _| {
         if list == TerrainList::Solid || (water && list == TerrainList::Translucent) {
             rp.set_vertex_buffer(0, vertices.slice(..));
             rp.draw(0..6, 0..1);
@@ -758,7 +758,7 @@ fn shadow_depth_filtering(nearest: &str) -> Option<Vec<[u8; 4]>> {
     let hud = HudBatch::new(SIZE);
     let frame = fixture_frame(&hud);
     Some(
-        gpu.render(&mut post, &color, &depth, &frame, &mut |rp, list, _, _| {
+        gpu.render(&mut post, &color, &depth, &frame, &mut |rp, list, _, _, _| {
             if list == TerrainList::ShadowSolid {
                 rp.set_vertex_buffer(0, vertices.slice(..));
                 rp.draw(0..6, 0..1);
@@ -837,7 +837,7 @@ fn sky_covers_the_horizon_without_writing_depth_or_overpainting_terrain() {
             frame.yaw = yaw;
             frame.pitch = pitch;
             gpu.clear(&color, &depth, 0.0);
-            let pixels = gpu.render(&mut post, &color, &depth, &frame, &mut |_, _, _, _| {});
+            let pixels = gpu.render(&mut post, &color, &depth, &frame, &mut |_, _, _, _, _| {});
             all_pixels(
                 &pixels,
                 [255, 0, 0, 255],
@@ -847,7 +847,7 @@ fn sky_covers_the_horizon_without_writing_depth_or_overpainting_terrain() {
     }
     // A pre-existing foreground depth must survive the sky, as must its colour.
     gpu.clear(&color, &depth, 0.5);
-    let pixels = gpu.render(&mut post, &color, &depth, &frame, &mut |_, _, _, _| {});
+    let pixels = gpu.render(&mut post, &color, &depth, &frame, &mut |_, _, _, _, _| {});
     all_pixels(
         &pixels,
         [16, 16, 16, 128],

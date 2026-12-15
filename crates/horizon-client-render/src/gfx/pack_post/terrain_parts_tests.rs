@@ -155,7 +155,7 @@ fn strips_of(
     let undrawn = (!post.has_terrain()).then(|| post.notes.clone());
     let hud = HudBatch::new(SIZE);
     let frame = fixture_frame(&hud);
-    let pixels = gpu.render(&mut post, &color, &depth, &frame, &mut |rp, list, _, _| {
+    let pixels = gpu.render(&mut post, &color, &depth, &frame, &mut |rp, list, _, _, _| {
         if list == TerrainList::Solid {
             rp.set_vertex_buffer(0, buffer.slice(..));
             rp.draw(0..18, 0..1);
