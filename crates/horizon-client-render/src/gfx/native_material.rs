@@ -702,8 +702,17 @@ mod tests {
 
     #[test]
     fn pbr_maps_wgsl_parses_with_a_non_reserved_array_identifier() {
-        let module = naga::front::wgsl::parse_str(PBR_MAPS)
-            .unwrap_or_else(|e| panic!("{}", e.emit_to_string(PBR_MAPS)));
+        // Parse the PBR helper in the same minimum binding context it receives in
+        // the assembled terrain shader. Its texture and sampler globals are not
+        // declared inside PBR_MAPS itself.
+        let source = format!(
+            "@group(0) @binding(0) var horizon_terrain_sprite_sampler: sampler;\n\
+             @group(0) @binding(1) var horizon_terrain_sprites: texture_2d_array<f32>;\n\
+             {}",
+            PBR_MAPS.replace("@group(3)", "@group(0)")
+        );
+        let module = naga::front::wgsl::parse_str(&source)
+            .unwrap_or_else(|e| panic!("{}", e.emit_to_string(&source)));
         assert!(
             module
                 .functions
