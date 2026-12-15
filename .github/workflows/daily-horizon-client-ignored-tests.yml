@@ -27,7 +27,6 @@ jobs:
         uses: rhysd/actionlint@v1.7.7
 
   integration-tests:
-    if: github.event_name != 'pull_request'
     runs-on: windows-latest
     timeout-minutes: 180
     env:
