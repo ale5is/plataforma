@@ -1,6 +1,11 @@
 name: Daily ignored PavoHorizon client integration tests
 
 on:
+  pull_request:
+    branches: [main]
+    paths:
+      - ".github/workflows/daily-horizon-client-ignored-tests.yml"
+      - "tools/ci/ignored-tests/daily-horizon-client.txt"
   schedule:
     - cron: '23 7 * * *'
   workflow_dispatch:
@@ -13,7 +18,16 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  validate-workflow:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate GitHub Actions workflow syntax
+        uses: rhysd/actionlint@v1.7.7
+
   integration-tests:
+    if: github.event_name != 'pull_request'
     runs-on: windows-latest
     timeout-minutes: 180
     env:
