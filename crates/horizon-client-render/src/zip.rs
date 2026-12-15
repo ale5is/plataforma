@@ -382,6 +382,7 @@ mod tests {
         let end = bytes.len() - END_HEADER;
         let record = end - 76;
         assert_eq!(bytes[record..record + 4], [0x50, 0x4b, 0x06, 0x06]);
+        // One metadata entry plus 65,537 assets forces the ZIP64 count fields.
         assert_eq!(zip64_total_entries(&bytes, end, 0), Some(65_538));
         let (size, offset) = (
             bytes[record + 40..record + 48].to_vec(),
