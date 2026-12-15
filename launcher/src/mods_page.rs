@@ -1,7 +1,7 @@
 //! The Mods page: its tabs are the kinds (mods, modpacks, resource packs, shader packs, data
 //! packs). Search Horizon's own registry for what was made for Horizon, or Modrinth (CurseForge:
-//! coming soon) for Java mods, modpacks, resource packs and data packs (a Java instance's files
-//! always come from Modrinth, for its version), see where each comes
+//! coming soon) for Java mods, modpacks, resource packs and data packs, and for shader packs when
+//! the instance is Horizon (Java instances expose only their supported file types), see where each comes
 //! from and how well it runs (a Java mod's jar is checked first; a Horizon mod says whether it is
 //! signed and what it may do), install it with its checksum checked, turn Horizon mods on and
 //! off, and update or remove what was installed (`horizon_launcher::browser`). Imported modpacks
@@ -451,6 +451,18 @@ impl Launcher {
     pub(super) fn mods_search_keeping(&mut self, offset: usize, keep: bool) {
         let m = &mut self.mods;
         m.search += 1;
+        // Java shader packs are not supported by this browser. Invalidate any older
+        // request and show the explanation instead of searching Horizon's registry.
+        if m.java.is_some() && m.kind == PackKind::Shader {
+            m.searching = false;
+            m.searched = true;
+            m.results.clear();
+            m.more = false;
+            m.error = None;
+            m.results_list.reset();
+            m.installed_list.reset();
+            return;
+        }
         m.searching = true;
         if offset == 0 {
             if !keep {
@@ -1104,7 +1116,7 @@ impl Launcher {
         // inert, never searched (like the Microsoft account's "Coming soon").
         // A Java instance's files come from Modrinth, for its version.
         let java = self.mods.java_for(self.mods.kind).is_some();
-        let source_note = (switches(self.mods.kind) && !java)
+        let source_note = switches(self.mods.kind, self.mods.java.is_some())
             .then(|| div().flex().child(self.mods_source_switch(cx)));
         // The registry lists only what was made for Horizon: no "everything", and of the filters
         // only its categories.
@@ -1758,6 +1770,12 @@ impl Launcher {
     fn mods_results(&mut self, cx: &mut Context<Self>) -> Div {
         let t = self.theme;
         let m = &self.mods;
+        if m.kind == PackKind::Shader && m.java.is_some() {
+            return centered(
+                &tr("Shader packs for Java instances aren't supported yet."),
+                &t,
+            );
+        }
         if let Some(e) = &m.error {
             return div().child(notice(e.clone(), &t));
         }
@@ -1968,12 +1986,13 @@ fn source_for(kind: PackKind) -> SourceId {
 }
 
 /// Whether a kind's tab picks its source: resource, shader and data packs can use either Horizon's
-/// registry or Modrinth. Mods and modpacks keep their existing source rules.
-pub(super) fn switches(kind: PackKind) -> bool {
-    matches!(
-        kind,
-        PackKind::ResourcePack | PackKind::Shader | PackKind::DataPack
-    )
+/// registry or Modrinth, but Java instances use Modrinth's supported file types only.
+pub(super) fn switches(kind: PackKind, java: bool) -> bool {
+    !java
+        && matches!(
+            kind,
+            PackKind::ResourcePack | PackKind::Shader | PackKind::DataPack
+        )
 }
 
 impl Launcher {
@@ -2022,11 +2041,13 @@ mod tests {
     #[test]
     fn shader_pack_tab_can_switch_between_horizon_and_modrinth() {
         assert_eq!(source_for(PackKind::Shader), SourceId::Horizon);
-        assert!(switches(PackKind::Shader));
-        assert!(switches(PackKind::ResourcePack));
-        assert!(switches(PackKind::DataPack));
-        assert!(!switches(PackKind::Mod));
-        assert!(!switches(PackKind::Modpack));
+        assert!(switches(PackKind::Shader, false));
+        assert!(switches(PackKind::ResourcePack, false));
+        assert!(switches(PackKind::DataPack, false));
+        assert!(!switches(PackKind::Mod, false));
+        assert!(!switches(PackKind::Modpack, false));
+        assert!(!switches(PackKind::Shader, true));
+        assert!(!switches(PackKind::ResourcePack, true));
     }
 
     #[test]

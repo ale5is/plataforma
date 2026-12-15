@@ -378,6 +378,7 @@
   "Exported {file}: {count} files{linked}.": "Se exportó {file}: {count} archivos{linked}.",
   "Shader packs": "Paquetes de shaders",
   "Shaders": "Shaders",
+  "Shader packs for Java instances aren't supported yet.": "Los paquetes de shaders para instancias Java todavía no son compatibles.",
   "Preparing…": "Preparando…",
   "Screenshots": "Capturas",
   "Modpack": "Paquete de mods",

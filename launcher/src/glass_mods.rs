@@ -165,7 +165,7 @@ impl Launcher {
                         })),
                 )
             })
-            .when(switches(self.mods.kind) && !java, |d| {
+            .when(switches(self.mods.kind, self.mods.java.is_some()), |d| {
                 d.child(self.glass_source_switch(cx))
             })
             .child(self.mods_filters(cx))
@@ -370,7 +370,9 @@ impl Launcher {
                 .child(e.clone());
         }
         if m.results.is_empty() {
-            let line = if m.searching || !m.searched {
+            let line = if m.kind == PackKind::Shader && m.java.is_some() {
+                tr("Shader packs for Java instances aren't supported yet.").to_string()
+            } else if m.searching || !m.searched {
                 tr("Searching…").to_string()
             } else if let Some(target) = m.java_for(m.kind) {
                 trf(
