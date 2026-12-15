@@ -37,39 +37,36 @@ jobs:
       - name: Install stable Rust
         uses: dtolnay/rust-toolchain@stable
 
+      - name: Install Java 25 JDK for the pinned resource preparer
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "25"
+
       - name: Cache Rust build
         uses: Swatinem/rust-cache@v2
         with:
           shared-key: daily-horizon-client-ignored
 
-      - name: Download and authenticate prepared reference resources
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: bash tools/ci/download-reference-client.sh
+      - name: Build the PavoHorizon resource preparer
+        run: cargo build --release --locked -p horizon-prepare --bin horizon-prepare
 
-      - name: Expose the prepared resource directory to integration tests
+      - name: Download pinned Mojang inputs and compile verified exporters
+        run: python tools/ci/prepare-pavohorizon-exporters.py
+
+      - name: Prepare pinned resources for integration tests
         shell: pwsh
         run: |
-          $extract = Join-Path $env:RUNNER_TEMP "horizon-test-resources"
-          Remove-Item -LiteralPath $extract -Recurse -Force -ErrorAction SilentlyContinue
-          New-Item -ItemType Directory -Force -Path $extract | Out-Null
-          Expand-Archive -LiteralPath $env:PAVOHORIZON_BASE_ARCHIVE -DestinationPath $extract
-          $clients = @(Get-ChildItem -LiteralPath $extract -Recurse -File -Filter "horizon-client.exe")
-          if ($clients.Count -ne 1) {
-            throw "Expected exactly one authenticated reference horizon-client.exe; found $($clients.Count)."
+          $resourceRoot = Join-Path $env:RUNNER_TEMP "horizon-test-resources"
+          Remove-Item -LiteralPath $resourceRoot -Recurse -Force -ErrorAction SilentlyContinue
+          & target/release/horizon-prepare.exe --root $PWD --output $resourceRoot
+          if ($LASTEXITCODE -ne 0) { throw "horizon-prepare failed with exit code $LASTEXITCODE" }
+          foreach ($required in @("horizon-resources.json", "block-tags.json", "assets")) {
+            if (!(Test-Path -LiteralPath (Join-Path $resourceRoot $required))) {
+              throw "Prepared resource directory is missing: $required"
+            }
           }
-          $distributionRoot = $clients[0].Directory.FullName
-          $manifests = @(Get-ChildItem -LiteralPath $distributionRoot -Recurse -File -Filter "horizon-resources.json" | Where-Object {
-            $candidate = $_.Directory.FullName
-            (Test-Path -LiteralPath (Join-Path $candidate "block-tags.json") -PathType Leaf) -and
-              (Test-Path -LiteralPath (Join-Path $candidate "assets") -PathType Container)
-          })
-          if ($manifests.Count -ne 1) {
-            throw "Expected exactly one prepared resource root containing horizon-resources.json, block-tags.json and assets; found $($manifests.Count)."
-          }
-          $resourceRoot = $manifests[0].Directory.FullName
-          Write-Host "Using authenticated prepared resources from: $resourceRoot"
+          Write-Host "Using pinned PavoHorizon resources from: $resourceRoot"
           "HORIZON_TEST_RESOURCES=$resourceRoot" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
       - name: Run every registered ignored client integration test
