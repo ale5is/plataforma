@@ -50,11 +50,15 @@ jobs:
             fi
           fi
 
-          files="$(git diff --name-only "$base" "$HEAD_SHA")"
-          if grep -Eq '^(Cargo\.toml|Cargo\.lock|crates/|mods/|native-hooks\.json|research-lock\.json|tools/prepare_native_client\.py|tools/ci/)' <<< "$files"; then
-            echo "client=true" >> "$GITHUB_OUTPUT"
-          else
+          client_pathspecs=(
+            Cargo.toml Cargo.lock crates ':(exclude)crates/horizon-release-sign/**'
+            mods native-hooks.json research-lock.json tools/prepare_native_client.py
+            tools/ci ':(exclude)tools/ci/sign_release.sh' ':(exclude)tools/ci/ignored-tests/**'
+          )
+          if git diff --quiet "$base" "$HEAD_SHA" -- "${client_pathspecs[@]}"; then
             echo "client=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "client=true" >> "$GITHUB_OUTPUT"
           fi
 
   check:
