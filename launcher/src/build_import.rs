@@ -86,7 +86,9 @@ fn parse_remote_releases(releases: &serde_json::Value) -> Result<Vec<RemoteRelea
         version(b).cmp(&version(a))
     });
     if versioned.is_empty() {
-        return Err("No published PavoHorizon client@MAJOR.MINOR.PATCH release is available.".into());
+        return Err(
+            "No published PavoHorizon client@MAJOR.MINOR.PATCH release is available.".into(),
+        );
     }
     Ok(versioned)
 }
@@ -916,7 +918,8 @@ fn validate_pavo_package(
         || !commit.bytes().all(|byte| byte.is_ascii_hexdigit())
     {
         return Err(
-            "PavoHorizon package metadata does not match this versioned Windows x64 release.".into(),
+            "PavoHorizon package metadata does not match this versioned Windows x64 release."
+                .into(),
         );
     }
     for required in [
