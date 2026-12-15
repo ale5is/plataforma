@@ -111,7 +111,7 @@ Linux and macOS can be compiled from source with `cargo build --release` after i
 | Your own skin offline | no | yes, Settings → Account |
 | Windows installer | no, a zip | yes, Setup.exe |
 | Your own jar file | no, launcher folders only | yes, "Choose jar…" |
-| Launcher updates | automatic, from Horizon | automatic from the unsigned `launcher` release after one manual update to leave the old signed channel (GitHub asset SHA-256 corruption check) |
+| Launcher updates | automatic, from Horizon | automatic from the unsigned `launcher` release after one manual install of the updated launcher (GitHub asset SHA-256 corruption check) |
 | The game | Horizon releases | Complete, unsigned PavoHorizon package from a versioned `client@<SemVer>` tag (GitHub SHA-256 integrity check); Minecraft resources prepared from the player's own installation; external builds imported separately |
 
 The launcher's changes: `launcher/src/account.rs` (optional sign-in), `launcher/src/sources.rs` (`from_jar`), `launcher/src/main.rs` (the UI), `launcher/src/backend.rs` (PavoHorizon-only default catalog and unsigned launcher self-updates). In the game: `crates/horizon-protocol/src/frame.rs` (compressed packets as vanilla reads them), `crates/horizon-client/src/skins.rs` (the offline skin). The installer: `packaging/windows/setup.iss`.
