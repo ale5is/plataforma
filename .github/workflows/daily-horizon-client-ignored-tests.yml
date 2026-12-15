@@ -59,10 +59,17 @@ jobs:
           if ($clients.Count -ne 1) {
             throw "Expected exactly one authenticated reference horizon-client.exe; found $($clients.Count)."
           }
-          $resourceRoot = $clients[0].Directory.FullName
-          if (!(Test-Path -LiteralPath (Join-Path $resourceRoot "assets") -PathType Container)) {
-            throw "The authenticated reference distribution has no prepared assets directory."
+          $distributionRoot = $clients[0].Directory.FullName
+          $manifests = @(Get-ChildItem -LiteralPath $distributionRoot -Recurse -File -Filter "horizon-resources.json" | Where-Object {
+            $candidate = $_.Directory.FullName
+            (Test-Path -LiteralPath (Join-Path $candidate "block-tags.json") -PathType Leaf) -and
+              (Test-Path -LiteralPath (Join-Path $candidate "assets") -PathType Container)
+          })
+          if ($manifests.Count -ne 1) {
+            throw "Expected exactly one prepared resource root containing horizon-resources.json, block-tags.json and assets; found $($manifests.Count)."
           }
+          $resourceRoot = $manifests[0].Directory.FullName
+          Write-Host "Using authenticated prepared resources from: $resourceRoot"
           "HORIZON_TEST_RESOURCES=$resourceRoot" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
       - name: Run every registered ignored client integration test
