@@ -5749,7 +5749,6 @@ mod tests {
         // PavoHorizon client releases are also ordered by their own semver tags.
         assert_eq!(compare_versions("client@1.0.1", "client@1.0.0"), Greater);
         assert_eq!(compare_versions("client@1.0.0", "client@1.0.0"), Equal);
-
     }
 
     #[test]
