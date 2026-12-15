@@ -379,6 +379,13 @@ fn is_particle_texture(name: &str) -> bool {
     name.starts_with("particle/") || name.contains(":particle/")
 }
 
+/// UI and hotbar art keeps its authored dimensions. The shared-atlas memory
+/// fallback may reduce large world/resource-pack sprites, never the controls.
+fn is_ui_texture(name: &str) -> bool {
+    let path = name.split_once(':').map_or(name, |(_, path)| path);
+    path.starts_with("gui/") || path.starts_with("hud/") || path.contains("hotbar")
+}
+
 /// The variant images (and `overlays`) the atlas packs: every variant before any overlay, by
 /// name, while their sizes add up to at most `budget` texels. A full budget drops glows before
 /// looks. Textures the atlas refuses for their dimensions cost nothing, so they cannot crowd
@@ -474,11 +481,11 @@ const MAX_HUD_ATLAS_BYTES: u64 = 128 * 1024 * 1024;
 
 /// Downscale one oversized packed sprite without removing its name or entry.
 /// The atlas is re-laid out afterwards, so every sprite keeps its own gutter
-/// and UVs are rebuilt from the resized dimensions. Runtime-owned slots stay
-/// at their requested size.
+/// and UVs are rebuilt from the resized dimensions. Runtime-owned slots and
+/// GUI/hotbar textures stay at their requested size.
 fn shrink_packed_image(image: &mut PackedImage, min_side: u32, bordered: bool) -> bool {
     let (name, width, height, pixels) = image;
-    if name.starts_with("horizon/") {
+    if name.starts_with("horizon/") || is_ui_texture(name) {
         return false;
     }
     let (old_width, old_height) = (*width, *height);
@@ -3207,6 +3214,20 @@ mod tests {
         let mut image = ("horizon/map0".to_owned(), 128, 128, vec![7; 128 * 128 * 4]);
         assert!(!shrink_packed_image(&mut image, 64, false));
         assert_eq!((image.1, image.2), (128, 128));
+    }
+
+    #[test]
+    fn gui_and_hotbar_textures_are_not_downscaled() {
+        for name in [
+            "minecraft:gui/widgets",
+            "minecraft:gui/sprites/hud/hotbar",
+            "minecraft:hud/hotbar",
+            "minecraft:items/hotbar_slot",
+        ] {
+            let mut image = (name.to_owned(), 128, 128, vec![7; 128 * 128 * 4]);
+            assert!(!shrink_packed_image(&mut image, 64, false), "{name}");
+            assert_eq!((image.1, image.2), (128, 128), "{name}");
+        }
     }
 
     #[test]
