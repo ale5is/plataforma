@@ -1826,7 +1826,7 @@ impl Launcher {
     }
 
     /// Manually imports the latest official Horizon Nightly after verifying its build-specific
-    /// signature and SDK metadata. The stable PavoHorizon selection is left untouched.
+    /// signature and SDK metadata. The selected PavoHorizon version is left untouched.
     fn import_official_nightly(&mut self, cx: &mut Context<Self>) {
         if !self.can_import_build() {
             return;
