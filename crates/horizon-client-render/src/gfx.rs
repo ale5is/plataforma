@@ -6567,9 +6567,16 @@ impl Renderer {
     }
     /// Drops the running shader pack, of either kind.
     pub fn drop_shader_packs(&mut self) {
+        self.unload_shader_pack();
+        self.pack_atlas = None;
+        self.pack_material_atlases = None;
+    }
+    /// Drops the running shader pack while keeping the block atlases made from the game's
+    /// sprite arrays. Use this when reloading the same pack after its options change: rebuilding
+    /// those atlases needlessly duplicates GPU allocations and can fail on integrated GPUs.
+    pub fn unload_shader_pack(&mut self) {
         self.pack_post = None;
         self.native = None;
-        self.pack_atlas = None;
         self.separate_ao = false;
     }
     /// Sets whether shader pack terrain inputs pass vertex alpha to `hz_Color.a` (`separateAo=true`).

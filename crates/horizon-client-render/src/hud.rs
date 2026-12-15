@@ -291,9 +291,36 @@ pub fn decode_bytes(data: &[u8]) -> Result<(u32, u32, Vec<u8>)> {
 /// The most texels of OptiFine random entity variants the entity atlas packs: 2048 rows of
 /// its 4096, which keeps the default atlas (4096x5120) under the 8192 rows many GPUs take.
 const RANDOM_TEXELS: u64 = 4096 * 2048;
+/// The entity atlas refuses random entity textures wider or taller than these dimensions.
+const MAX_PACKED_WIDTH: u32 = 1024;
+const MAX_PACKED_HEIGHT: u32 = 512;
+
+/// The dimensions a random entity texture occupies in the atlas. Animated strips
+/// consume only their first frame; a still image consumes its full dimensions.
+fn packed_size(path: &Path) -> Option<(u32, u32)> {
+    let (width, height) = png_size(path)?;
+    let metadata = path.with_extension("png.mcmeta");
+    let text = fs::read_to_string(metadata).ok();
+    let Some(animation) = animation_of(text.as_deref()) else {
+        return Some((width, height));
+    };
+    let [frame_width, frame_height] = animation.frame_size(width as i32, height as i32);
+    match (u32::try_from(frame_width), u32::try_from(frame_height)) {
+        (Ok(w), Ok(h))
+            if w > 0 && h > 0 && width % w == 0 && height % h == 0
+                && (w, h) != (width, height) =>
+        {
+            let side = w.max(h);
+            Some((side, side))
+        }
+        _ => Some((width, height)),
+    }
+}
+
 /// The variant images (and `overlays`) the atlas packs: every variant before any overlay, by
 /// name, while their sizes add up to at most `budget` texels. A full budget drops glows before
-/// looks.
+/// looks. Textures the atlas refuses for their dimensions cost nothing, so they cannot crowd
+/// valid smaller textures out of the budget.
 fn budgeted<'a>(
     files: impl Iterator<Item = &'a PathBuf>,
     overlays: &HashSet<PathBuf>,
@@ -309,9 +336,19 @@ fn within_budget(files: &[&PathBuf], budget: u64) -> HashSet<PathBuf> {
     files
         .iter()
         .filter(|p| {
-            let (w, h) = png_size(p).unwrap_or((0, 0));
-            texels += u64::from(w) * u64::from(h);
-            texels <= budget
+            let (w, h) = packed_size(p).unwrap_or((0, 0));
+            if w > MAX_PACKED_WIDTH || h > MAX_PACKED_HEIGHT {
+                return false;
+            }
+            let Some(total) = u64::from(w)
+                .checked_mul(u64::from(h))
+                .and_then(|size| texels.checked_add(size))
+                .filter(|total| *total <= budget)
+            else {
+                return false;
+            };
+            texels = total;
+            true
         })
         .map(|p| (*p).clone())
         .collect()
@@ -3405,6 +3442,27 @@ mod tests {
         let kept = within_budget(&refs, 600);
         assert_eq!(kept, files[..2].iter().cloned().collect());
         assert_eq!(within_budget(&refs, 768).len(), 3);
+        // An oversized image is refused by the atlas and must not consume the
+        // budget before smaller, valid variants are considered.
+        let oversized = dir.join("a1_oversized.png");
+        write_strip(&oversized, 2048, 16, &[[4, 5, 6, 255]], None);
+        let with_oversized = [&oversized, &files[0], &files[1]];
+        assert_eq!(
+            within_budget(&with_oversized, 512),
+            [files[0].clone(), files[1].clone()].into()
+        );
+        // An animated strip is charged for the frame actually packed, not
+        // the full strip dimensions.
+        let strip = dir.join("animated.png");
+        write_strip(
+            &strip,
+            16,
+            64,
+            &[[1, 2, 3, 255], [4, 5, 6, 255], [7, 8, 9, 255], [10, 11, 12, 255]],
+            Some(r#"{"animation":{"frametime":2}}"#),
+        );
+        assert_eq!(packed_size(&strip), Some((16, 16)));
+        assert_eq!(within_budget(&[&strip], 256), [strip.clone()].into());
         // a2's overlay sorts before a3 by name, but every variant comes first.
         let overlay = dir.join("a2_e.png");
         write_strip(&overlay, 16, 16, &[[1, 2, 3, 255]], None);

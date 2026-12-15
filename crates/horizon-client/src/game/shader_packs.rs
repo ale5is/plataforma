@@ -461,7 +461,7 @@ impl Game<'_> {
         write_shader_options(&options);
         self.pack_ids = None;
         if let Some(renderer) = &mut self.renderer {
-            renderer.drop_shader_packs();
+            renderer.unload_shader_pack();
         }
     }
 
