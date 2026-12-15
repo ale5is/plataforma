@@ -142,7 +142,7 @@ jobs:
 
   build:
     needs: preflight
-    if: needs.preflight.outputs.should_build == 'true' && (github.event_name != 'pull_request' || github.event.action == 'closed')
+    if: needs.preflight.outputs.should_build == 'true'
     outputs:
       client_version: ${{ steps.client_version.outputs.version }}
     runs-on: windows-latest
@@ -198,7 +198,7 @@ jobs:
           if ((sys.argv[2] == "push" and sys.argv[3] == "refs/heads/main") or
               (sys.argv[2] == "schedule") or
               (sys.argv[2] == "workflow_dispatch" and sys.argv[3] == "refs/heads/main") or
-              (sys.argv[2] == "pull_request" and sys.argv[4] == "closed" and sys.argv[5] == "true")):
+              (sys.argv[2] == "pull_request")):
               if patch == 2**64 - 1:
                   raise SystemExit("Cannot safely increment the current client patch version.")
               patch += 1
