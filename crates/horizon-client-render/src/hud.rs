@@ -307,8 +307,7 @@ fn packed_size(path: &Path) -> Option<(u32, u32)> {
     let [frame_width, frame_height] = animation.frame_size(width as i32, height as i32);
     match (u32::try_from(frame_width), u32::try_from(frame_height)) {
         (Ok(w), Ok(h))
-            if w > 0 && h > 0 && width % w == 0 && height % h == 0
-                && (w, h) != (width, height) =>
+            if w > 0 && h > 0 && width % w == 0 && height % h == 0 && (w, h) != (width, height) =>
         {
             let side = w.max(h);
             Some((side, side))
@@ -3458,7 +3457,12 @@ mod tests {
             &strip,
             16,
             64,
-            &[[1, 2, 3, 255], [4, 5, 6, 255], [7, 8, 9, 255], [10, 11, 12, 255]],
+            &[
+                [1, 2, 3, 255],
+                [4, 5, 6, 255],
+                [7, 8, 9, 255],
+                [10, 11, 12, 255],
+            ],
             Some(r#"{"animation":{"frametime":2}}"#),
         );
         assert_eq!(packed_size(&strip), Some((16, 16)));
