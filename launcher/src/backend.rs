@@ -841,7 +841,7 @@ fn parse_launcher_channel_release(
     let asset = release["assets"]
         .as_array()?
         .iter()
-        .find(|asset| asset["name"].as_str() == asset_name)?;
+        .find(|asset| asset["name"].as_str() == Some(asset_name))?;
     let url = asset["browser_download_url"].as_str()?;
     if url != crate::signed::asset_url("launcher", asset_name) {
         return None;
