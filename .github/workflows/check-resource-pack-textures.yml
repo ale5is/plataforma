@@ -126,7 +126,7 @@ jobs:
         if: github.event_name != 'push'
         env:
           RUSTFLAGS: -C target-feature=+crt-static
-        run: cargo build --release --locked -p horizon-client --bin horizon-client
+        run: cargo build --profile fast --locked -p horizon-client --bin horizon-client
 
       - name: Create minimal client ZIP
         if: github.event_name != 'push'
