@@ -72,9 +72,8 @@ impl Launcher {
                 .items_start()
                 .child(page_title.w_full())
         };
-        // The space they take and Import a game build (not in the mockup): a quiet line above
-        // the list.
-        let import: AnyElement = if self.importing_build {
+        // The import actions (not in the mockup): a quiet line above the list.
+        let import: AnyElement = if self.importing_build && self.nightly_import_progress.is_none() {
             div()
                 .flex()
                 .items_center()
@@ -84,10 +83,43 @@ impl Launcher {
                 .child(ui::text(13., FontWeight::NORMAL, ink::QUIET).child(tr("Importing…")))
                 .into_any_element()
         } else {
-            ui::quiet("import-build", tr("Import a game build…"), 36., &t)
-                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.import_build(cx)))
-                .into_any_element()
+            let button = ui::quiet("import-build", tr("Import a game build…"), 36., &t);
+            if !self.can_import_build() {
+                button.opacity(0.4).cursor_default().into_any_element()
+            } else {
+                button
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.import_build(cx)))
+                    .into_any_element()
+            }
         };
+        let nightly_import: AnyElement = if let Some(progress) = self.nightly_import_progress {
+            self.glass_progress(Some(progress), tr("Importing Nightly"))
+                .into_any_element()
+        } else {
+            let button = ui::quiet(
+                "import-official-nightly",
+                tr("Import official Nightly"),
+                36.,
+                &t,
+            );
+            if !cfg!(all(target_os = "windows", target_arch = "x86_64")) || !self.can_import_build()
+            {
+                button.opacity(0.4).cursor_default().into_any_element()
+            } else {
+                button
+                    .on_click(
+                        cx.listener(|this, _: &ClickEvent, _, cx| this.import_official_nightly(cx)),
+                    )
+                    .into_any_element()
+            }
+        };
+        let import_actions = if wide {
+            div().flex().items_center().gap(px(8.))
+        } else {
+            div().flex().flex_col().items_end().gap(px(6.))
+        }
+        .child(import)
+        .child(nightly_import);
         let mut page = div()
             .flex()
             .flex_col()
@@ -108,7 +140,7 @@ impl Launcher {
                             ))
                         }),
                     )
-                    .child(import),
+                    .child(import_actions),
             );
         page = page
             .children(self.import_error.clone().map(|e| notice(e, &t).mb(px(10.))))

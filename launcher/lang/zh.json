@@ -514,7 +514,6 @@
   "account checks": "正版账号验证",
   "Settings, packs and Horizon mods go in; logs, screenshots, backups and your account never do. Worlds go without their per-player files.": "包含设置、包和 Horizon 模组；日志、截图、备份和你的账户绝不会包含在内。世界不包含单人玩家存档数据文件。",
   "Block and item icons come from your prepared game files: prepare a version to see them.": "方块和物品图标来自已准备好的游戏文件：请先准备一个版本以查看它们。",
-  "Packs": "资源包",
   "Unsigned": "未签名",
   "Data packs": "数据包",
   "Worlds": "世界",
@@ -1183,5 +1182,8 @@
   "Install or import a compatible game build first: an imported client needs its game files.": "请先安装或导入兼容的游戏构建版本：导入的客户端需要对应的游戏文件。",
   "Installing the official PavoHorizon client…": "正在安装官方 PavoHorizon 客户端…",
   "Manually imported builds and external game versions appear here. Select one to use it, or remove it here.": "手动导入的构建版本和外部游戏版本会显示在这里。选择一个版本使用，或在此移除。",
-  "Preparing Minecraft resources…": "正在准备 Minecraft 资源…"
+  "Preparing Minecraft resources…": "正在准备 Minecraft 资源…",
+  "No shaders. Find them on the Mods page under Modrinth.": "没有光影包。可以在模组页面的 Modrinth 分类下查找。",
+  "Shader packs for Java instances aren't supported yet.": "Java 实例的光影包暂不支持。",
+  "Shaders": "光影"
 }

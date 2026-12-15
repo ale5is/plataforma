@@ -3,7 +3,10 @@
 ## This repository is a fork
 
 This is **Horizon Offline Launcher** (`gerdaroot/Horizon-Offline-Launcher`), a fork of
-[Horizon](https://github.com/horizon-rust/horizon). The fork changes the launcher only:
+[Horizon](https://github.com/horizon-rust/horizon). The fork primarily changes the launcher; when
+the repository owner explicitly requests client compatibility or bug fixes, the relevant client
+and renderer code may change too. Keep those changes scoped to the requested fixes and preserve
+launcher/client build separation:
 
 - Playing needs no Microsoft account (`launcher/src/account.rs`: `launch` never refuses;
   `session_for_game` gives an offline start when there is no session). An account is optional, for
@@ -14,25 +17,32 @@ This is **Horizon Offline Launcher** (`gerdaroot/Horizon-Offline-Launcher`), a f
   Prism's folder; a lone jar (copied to Downloads) takes the libraries and assets of a launcher folder
   that has 26.3 (`backend::minecraft_folders`). AstralRinth (`AstralRinthApp`) is searched like the
   Modrinth App.
-- **Launcher self-updates** come only from this fork (`backend::REPO`) and remain signed with
-  the dedicated launcher key (`crates/horizon-release-sign/pavohorizon-launcher-keys.txt` and
-  `PAVOHORIZON_LAUNCHER_SIGNING_KEY`). The launcher updates itself unless
+- **Launcher self-updates** come only from this fork (`backend::REPO`) through the mutable GitHub
+  Release tag `launcher`; its title carries the version (`PavoHorizon Launcher vX.Y.Z`) and its
+  `PavoHorizon-windows-x64.zip` asset is intentionally unsigned. The launcher checks GitHub's
+  asset SHA-256 digest after download and again immediately before replacing itself. This detects
+  accidental corruption, not a compromised repository/release. No PavoHorizon launcher signing
+  key or `SHA256SUMS.sig` is used. The launcher updates itself unless
   `HORIZON_LAUNCHER_NO_SELF_UPDATE=1`.
-- **Official PavoHorizon game client** is a separate unsigned Windows x64 package. Each version has
-  its own immutable GitHub Release tag `client@<SemVer>` and title `PavoHorizon client@<SemVer>`;
-  the only install asset is `PavoHorizon-client-windows-x64.zip`. The launcher reads the release
-  catalog and considers only `client@...` tags. There is no mutable `client` channel or stable-channel
-  fallback, and client selection does not inspect GitHub's stable/prerelease flag. It checks GitHub's
-  SHA-256 asset digest at download and again before install; this detects corruption, not authenticity.
-  No client signing key or `SHA256SUMS.sig` is required. Publish manually from protected `main` with
-  `.github/workflows/publish-client.yml`; the workflow verifies the pinned upstream reference
-  Nightly before using its complete game-file layout as a build input. The package itself is
-  self-contained and contains no Minecraft JARs.
+- **Official PavoHorizon game client** is a separate unsigned Windows x64 package published at
+  immutable, versioned GitHub Release tags `client@<SemVer>`, with matching titles such as
+  `PavoHorizon client@1.0.14` and the install asset `PavoHorizon-client-windows-x64.zip`. The launcher
+  reads the versioned `client@` releases, parses and sorts SemVer descending, and selects the newest
+  version by default. It does not use a mutable `client` alias or inspect GitHub's stable/prerelease
+  channel flag; valid SemVer prerelease tags are not filtered out. It checks GitHub's SHA-256 asset
+  digest after download and again before install, and does not require a client signing key or
+  `SHA256SUMS.sig`. The digest detects corruption; it is not cryptographic authentication. The
+  primary `.github/workflows/build-client-package.yml` workflow validates and publishes a new
+  immutable version from protected `main`; `.github/workflows/publish-client.yml` is the manual
+  recovery path. Both verify the pinned upstream reference Nightly before using its complete
+  game-file layout as a build input. The package itself is self-contained and contains no Minecraft
+  JARs.
 - **Upstream Nightly signatures** are checked when CI downloads the pinned reference archive
-  used to assemble the PavoHorizon package. Manually imported external builds remain explicitly
-  user-supplied and are not authenticated by that check. Neither path signs or authenticates the
-  PavoHorizon `client` release. Native mods take sources and commits from this fork, else from
-  upstream (`native_mods::either_repo`, `backend::UPSTREAM_REPO`).
+  used to assemble the PavoHorizon package, and when the player explicitly imports the official
+  `horizon-rust/horizon` Nightly from Versions (build-specific signature plus signed `sdk.json`).
+  Other manually imported external builds remain user-supplied and are not authenticated. Neither
+  path signs or authenticates the PavoHorizon `client` release. Native mods take sources and commits
+  from this fork, else from upstream (`native_mods::either_repo`, `backend::UPSTREAM_REPO`).
 - The protocol reads a compressed packet like vanilla's Inflater: exactly the declared size, without
   needing the stream's end (`horizon-protocol` frame.rs, `Inflater::inflate`).
 - Horizon's GitHub mirror serves upstream's repository only (`github::mirror_url_with`).
@@ -48,9 +58,10 @@ This is **Horizon Offline Launcher** (`gerdaroot/Horizon-Offline-Launcher`), a f
 
 Upstream's process rules below (Ludovic's attribution lines, PR labels, release batches, the parity
 harnesses) are about upstream's repository; in this fork, commits and PRs carry no agent
-attribution (no `Co-Authored-By:` or "Generated with" lines), and changes are checked with
-`cargo test --release` in `launcher/`. The rest
-of this page still describes the code accurately.
+attribution (no `Co-Authored-By:` or "Generated with" lines), and launcher changes are checked with
+`cargo test --release` in `launcher/`. Client changes are validated through their GitHub Actions
+workflows when the owner requests Actions builds; do not substitute an unrequested local client
+build. The rest of this page still describes the code accurately.
 
 # Horizon: a map for agents
 

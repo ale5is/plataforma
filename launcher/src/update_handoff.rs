@@ -4,7 +4,7 @@
 //! `horizon-launcher apply-update <tag> <staged file> [--restart [-- <the window's arguments>]]`.
 //! The installer waits until the window's process has exited (its stdin is a pipe only that
 //! process holds, which closes with it). If the launcher in place is already that version or newer
-//! it changes nothing. Otherwise it checks the signed SHA-256 again and puts the new launcher in
+//! it changes nothing. Otherwise it checks GitHub's SHA-256 asset digest again and puts the new launcher in
 //! place ([`backend::place_checked`], the same code `horizon-launcher update` uses), then starts
 //! it. When that fails it starts the old one again, which says why ([`take_failure`]). A window
 //! closed with an update staged hands it over the same way without the restart ([`on_quit`]), so a
@@ -208,8 +208,8 @@ fn install(staged: &Staged) -> Result<(), String> {
 
 /// `installed` is the version of the launcher in place, which may have changed since this update
 /// was staged: `horizon-launcher update` or another window can have put this version there, or a
-/// newer one this older stage must not replace. Only what a launcher downloaded and whose signed
-/// SHA-256 still holds goes in, never a file from elsewhere.
+/// newer one this older stage must not replace. Only the downloaded bytes matching GitHub's
+/// SHA-256 asset digest go in, never a file from elsewhere.
 fn install_over(
     installed: Option<&str>,
     staged: &Staged,
@@ -407,7 +407,7 @@ mod tests {
         let _ = fs::remove_dir_all(work);
     }
 
-    /// The window can sit on a stage for days. An archive that no longer has its signed SHA-256 (a
+    /// The window can sit on a stage for days. An archive that no longer has its GitHub SHA-256 (a
     /// partial file, say) never goes in, and neither does one with no SHA-256 to check, as from
     /// a window older than this check.
     #[test]

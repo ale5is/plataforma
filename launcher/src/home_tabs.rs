@@ -11,6 +11,7 @@ pub(super) enum HomeTab {
     Worlds,
     Multiplayer,
     Packs,
+    Shaders,
     Screenshots,
     Console,
 }
@@ -24,6 +25,7 @@ impl HomeTab {
             Ok("worlds") => HomeTab::Worlds,
             Ok("multiplayer") => HomeTab::Multiplayer,
             Ok("packs") => HomeTab::Packs,
+            Ok("shader-packs") => HomeTab::Shaders,
             Ok("screenshots") => HomeTab::Screenshots,
             Ok("console") => HomeTab::Console,
             _ => HomeTab::Overview,
@@ -47,7 +49,9 @@ impl Launcher {
         }
         tabs.push((HomeTab::Worlds, self.worlds_count(cx)));
         tabs.push((HomeTab::Multiplayer, Some(self.servers_count())));
-        tabs.push((HomeTab::Packs, Some(self.packs_count())));
+        let counts = self.pack_counts(cx);
+        tabs.push((HomeTab::Packs, counts.map(|(resource, _)| resource)));
+        tabs.push((HomeTab::Shaders, counts.map(|(_, shader)| shader)));
         let shots = self.screenshots_count();
         if shots > 0 {
             tabs.push((HomeTab::Screenshots, Some(shots)));
@@ -78,7 +82,8 @@ impl Launcher {
                     HomeTab::Mods => tr("Mods"),
                     HomeTab::Worlds => tr("Worlds"),
                     HomeTab::Multiplayer => tr("Multiplayer"),
-                    HomeTab::Packs => tr("Packs"),
+                    HomeTab::Packs => tr("Textures"),
+                    HomeTab::Shaders => tr("Shaders"),
                     HomeTab::Screenshots => tr("Screenshots"),
                     HomeTab::Console => tr("Console"),
                 };
@@ -105,7 +110,14 @@ impl Launcher {
                 self.worlds_section(cx).map(IntoElement::into_any_element),
             ),
             HomeTab::Multiplayer => self.multiplayer_section(cx).map(split).unzip(),
-            HomeTab::Packs => self.packs_section(cx).map(split).unzip(),
+            HomeTab::Packs => self
+                .packs_section(horizon_launcher::packs::Kind::Resource, cx)
+                .map(split)
+                .unzip(),
+            HomeTab::Shaders => self
+                .packs_section(horizon_launcher::packs::Kind::Shader, cx)
+                .map(split)
+                .unzip(),
             HomeTab::Screenshots => self.screenshots_section(cx).map(split).unzip(),
             HomeTab::Console => self.console_section(cx).map(split).unzip(),
         };

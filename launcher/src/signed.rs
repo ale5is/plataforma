@@ -1,9 +1,16 @@
-//! Signature verification for upstream Horizon game/Nightly archives and PavoHorizon launcher
-//! updates. The official PavoHorizon client channel is intentionally unsigned: its GitHub asset
-//! SHA-256 digest is checked by build_import at download and installation, but is not a signature.
+//! Signature verification for upstream Horizon game releases and Nightly imports. PavoHorizon
+//! launcher and client channels are intentionally unsigned and use GitHub asset SHA-256 digests
+//! only for corruption detection.
 
 use crate::backend::REPO;
 use horizon_release_sign::{PublicKey, SIGNATURE, SIGNATURE_V2, SUMS};
+
+/// The official upstream Horizon keys used only for explicit Nightly import and its signed SDK.
+pub fn upstream_release_keys() -> Result<Vec<PublicKey>, String> {
+    horizon_release_sign::parse_keys(include_str!(
+        "../../crates/horizon-release-sign/upstream-release-keys.txt"
+    ))
+}
 
 /// Where a release's attached file downloads from (GitHub's fixed address for it).
 pub fn asset_url(tag: &str, name: &str) -> String {
@@ -51,7 +58,7 @@ pub fn digest_from_repo(
 /// `nightly-<date>`) that installs as `version` (`nightly-<date>-<commit>`, parsed strictly from its
 /// title by `horizon_release_sign::nightly_title_version`): its SHA256SUMS.v2.sig must sign the
 /// checksums for exactly that version, so an older Nightly can't be served as a newer one. The
-/// channel's SHA256SUMS.sig is for launchers from before and is not read.
+/// channel's SHA256SUMS.sig remains for legacy Horizon launchers/servers and is not read here.
 pub fn nightly_digest(
     tag: &str,
     version: &str,
@@ -89,13 +96,19 @@ mod tests {
     use horizon_release_sign::{sha256_hex, sums_file, SigningKey};
 
     #[test]
-    fn the_launcher_ships_with_a_release_key() {
+    fn the_pavo_mirror_ships_with_a_game_release_key() {
         // With no key in release-keys.txt every release after the pinned ones would be refused:
         // this fails until the release environment's public key is listed (docs/security.md).
         assert!(
             !horizon_release_sign::trusted_keys().is_empty(),
             "crates/horizon-release-sign/release-keys.txt lists no key"
         );
+    }
+
+    #[test]
+    fn official_upstream_nightly_keys_are_pinned_separately() {
+        let keys = upstream_release_keys().expect("official upstream release keys parse");
+        assert_eq!(keys.len(), 2);
     }
 
     #[test]

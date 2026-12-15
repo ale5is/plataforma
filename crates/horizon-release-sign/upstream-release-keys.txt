@@ -1,0 +1,8 @@
+# Official horizon-rust/horizon release keys used only for manually importing its Nightlies
+# and verifying the Nightly's signed SDK. PavoHorizon client and launcher releases are unsigned;
+# legacy mirrored game/server releases use the separate release-keys.txt trust list.
+# Source snapshot: horizon-rust/horizon at 7ec3f5b46c2cd06bff377e8080bffef3e7edff19.
+# 2026-10-19: GitHub release environment.
+MU4oiIQcCxkZvbwSjjXs7SySCuM6ywRQ3nGaJYZG0gw=
+# 2026-12-06: owner-held rotation key for the protected release pipeline.
+m++JJAsVOqwwVfOArWR4yvwctB7mxJbeapvFs2ZcUfw=

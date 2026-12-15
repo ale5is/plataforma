@@ -36,8 +36,8 @@ and some are waiting for Ludovic:
 | `verify` always runs | **Live** (#1010). |
 | Fork pull requests need approval | **Live**: every outside contributor's workflows wait for a maintainer's approval. |
 | Private vulnerability reporting | **Live** (see the end of this page). |
-| Signed checksums on mirrored Horizon game/server releases and Nightlies | **Live** for those upstream channels. The separate PavoHorizon Windows client releases (`client@...`) are intentionally unsigned and check GitHub's asset SHA-256 only (see below). |
-| PavoHorizon launcher self-updates | **Live**: launcher update archives require the separate PavoHorizon launcher signing key. This does not apply to the unsigned game-client ZIPs in the versioned `client@...` releases. |
+| Signed checksums on mirrored Horizon game/server releases and Nightlies | **Live** for those upstream channels. The separate PavoHorizon Windows client channel (`client@<SemVer>`) is intentionally unsigned and checks GitHub's asset SHA-256 only (see below). |
+| PavoHorizon launcher self-updates | **Live**: intentionally unsigned; the launcher checks GitHub's SHA-256 asset digest for corruption only. No PavoHorizon launcher signing key is used. |
 | Smoke test and release-blocker before publishing | **Live**: since 2026-10-23 every release is the latest at once (one channel, Ludovic's decision), so it is published only after its smoke test passed and while no `release-blocker` is open. The 6-hour beta of the old Alpha, then stable flow (#1012) is gone. |
 | Reports marked suspicious | **Partly**: the scan of Discord for agents does it. Kira's issues do it once its pull request merges. |
 | Code owners' review of the pipeline | **Not yet**: `.github/CODEOWNERS` and its protection (#1015) wait for the App, below. Until then pipeline changes merge like any other once `verify` passes. |
@@ -58,14 +58,19 @@ and some are waiting for Ludovic:
   drew a world on the Mac mini) and only while no issue labelled `release-blocker` is open; otherwise nothing is
   published.
 - **Signed game and server updates.** Mirrored game and server archives retain the upstream Horizon
-  signature and are checked with `release-keys.txt`. PavoHorizon launcher binaries use a separate trust list,
-  `pavohorizon-launcher-keys.txt`, and the `PAVOHORIZON_LAUNCHER_SIGNING_KEY` repository secret. The upstream
-  key can never authorize replacing the PavoHorizon launcher. A launcher update is offered only after the
-  `launcher@X.Y.Z` release's checksum manifest verifies with the dedicated PavoHorizon key; the downloaded
-  archive is checked against that signed digest again before it can replace the running executable. If the
-  signing secret is missing, malformed or mismatched, the build still produces the installer and standalone
-  executable, but does not upload an update archive.
-- **PavoHorizon client updates.** Each Windows x64 client version is published as its own immutable GitHub Release tag `client@<SemVer>`; there is no mutable `client` channel. The ZIP is intentionally unsigned and the launcher does not require a client signing key or `SHA256SUMS.sig`. It reads the release catalog and considers only `client@...` tags, without inspecting GitHub's stable/prerelease channel flag. It requires the exact `PavoHorizon-client-windows-x64.zip` asset and checks GitHub's SHA-256 asset digest after download and again immediately before installation. That digest detects accidental corruption; because it comes from GitHub alongside the asset, it is not cryptographic authentication against a compromised repository/release. Publishing creates a new versioned tag without replacing earlier releases. Each version is installed into its own PavoHorizon folder, preserving previous installs for rollback and leaving shared worlds and settings untouched.
+  signature and are checked with `release-keys.txt`. The explicit import of the original
+  `horizon-rust/horizon` Nightly uses a separate `upstream-release-keys.txt` trust list and verifies both
+  its Windows x64 archive and `sdk.json` against the build-specific v2 signature. That trust list can
+  authorize only this optional external game version; it cannot authorize a PavoHorizon client or launcher
+  update. **PavoHorizon launcher updates are intentionally unsigned.** The launcher reads only the mutable
+  GitHub Release tag `launcher`, whose title carries the version (`PavoHorizon Launcher vX.Y.Z`), and uses
+  the GitHub API's SHA-256 digest for `PavoHorizon-windows-x64.zip`. It checks the digest after download and
+  again immediately before replacement. This detects accidental corruption, but it is not cryptographic
+  authentication against a compromised repository or release. No PavoHorizon launcher key or
+  `SHA256SUMS.sig` is used; the `launcher` release also carries the manual installer and standalone EXE.
+  Existing launcher binaries that predate this unsigned channel require one manual update; subsequent
+  versions use the mutable `launcher` release automatically.
+- **PavoHorizon client updates.** The official Windows client channel uses immutable, versioned GitHub Release tags `client@<SemVer>` with matching titles such as `PavoHorizon client@1.0.14`. The launcher reads those versioned releases, parses and sorts SemVer newest first, and does not use a mutable `client` alias or filter on GitHub's stable/prerelease channel flag. Valid SemVer prerelease tags are not excluded by the launcher catalog. The ZIP is intentionally unsigned and the launcher does not require a client signing key or `SHA256SUMS.sig`; it accepts only the exact `PavoHorizon-client-windows-x64.zip` asset and checks GitHub's SHA-256 asset digest after download and again immediately before installation. That digest detects accidental corruption; because it comes from GitHub alongside the asset, it is not cryptographic authentication against a compromised repository/release. The publishing workflows create a strictly newer immutable `client@` tag for each package; each version is installed into its own PavoHorizon folder, preserving the previous install for rollback and leaving shared worlds and settings untouched.
 - **Nightly signatures.** A Nightly carries two signatures over the same `SHA256SUMS`. `SHA256SUMS.sig` is signed
   for the channel (`horizon release nightly`), for launchers and servers from before this change, which read only
   that one. `SHA256SUMS.v2.sig` is signed for the Nightly's own version (`horizon release nightly-<date>-<commit>`),
@@ -73,6 +78,10 @@ and some are waiting for Ludovic:
   `install.sh` parse that title strictly, refuse a Nightly whose title doesn't parse, and install it only with a v2
   signature for exactly that version. That way an older Nightly can't be served as tonight's: its signature names its own date. Installing
   an older Nightly on purpose still works as a rollback, with a warning, and never happens as an automatic update.
+  In this fork, the Versions page also offers a manual import from the original `horizon-rust/horizon` repository.
+  It requires the full release commit to match the title and signed SDK, checks the SDK's pinned Minecraft version,
+  and installs the Nightly as a separate imported version. It never changes the selected PavoHorizon client or
+  participates in PavoHorizon's update channel.
   **The changeover:** Nightlies published before this change have no `SHA256SUMS.v2.sig`, so they can't be installed
   or picked with `--version` any more; they leave GitHub with the 7-day rotation. Until a v2 Nightly exists, a
   launcher has nothing to update to, so the first Nightly is built right after this merges. A server can still go back

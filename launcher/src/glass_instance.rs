@@ -1083,6 +1083,7 @@ mod tests {
             date: String::new(),
             time: String::new(),
             asset: asset.then(|| ("horizon.tar.gz".into(), 1)),
+            asset_sha256: None,
             prerelease: false,
             nightly: nightly.then(|| "nightly".into()),
         }
