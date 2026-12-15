@@ -121,6 +121,13 @@ jobs:
       - name: Test adaptive shared-atlas memory budget and sprite preservation
         run: cargo test --locked -p horizon-client-render --lib hud::tests
 
+      - name: Test Nightly renderer caches, PBR maps, OIT bias and mirror bounds
+        run: |
+          cargo test --locked -p horizon-client-render --lib gfx::pack_post::tests
+          cargo test --locked -p horizon-client-render --lib gfx::native_material::tests
+          cargo test --locked -p horizon-client-render --lib gfx::oit_features::tests
+          cargo test --locked -p horizon-client-render --lib gfx::native_post::tests::reflection_size_
+
 
       - name: Build Windows game executable
         if: github.event_name != 'push'
