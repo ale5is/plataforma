@@ -13,7 +13,7 @@ pub(super) struct Packs {
     pub(super) resource: Vec<(Pack, Option<Arc<Image>>)>,
     pub(super) shader: Vec<Pack>,
     fresh: bool,
-    arrived: bool,
+    pub(super) arrived: bool,
     reading: bool,
     read_generation: u64,
     /// The pack waiting for its removal to be confirmed: its kind and file.
