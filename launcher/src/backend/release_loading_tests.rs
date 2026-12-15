@@ -157,7 +157,7 @@ fn publish_games_before_older_launcher_fallback() {
                 let asset_name = LAUNCHER_ASSET.unwrap_or("unsupported");
                 Ok(serde_json::json!({
                     "tag_name": "launcher",
-                    "name": "PavoHorizon Launcher v1.4.4",
+                    "name": "PavoHorizon Launcher v1.4.5",
                     "draft": false,
                     "prerelease": false,
                     "assets": [{
