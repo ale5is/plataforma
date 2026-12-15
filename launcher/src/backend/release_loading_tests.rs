@@ -150,16 +150,23 @@ fn publish_games_before_older_launcher_fallback() {
             launcher_releases_in_with(list, |url| {
                 assert_eq!(events.borrow().first(), Some(&"releases"));
                 events.borrow_mut().push("fallback");
-                if url.contains("matching-refs") {
-                    Ok(serde_json::json!([{"ref": "refs/tags/launcher@99.0.0"}]))
-                } else {
-                    Ok(
-                        serde_json::json!({"tag_name": "launcher@99.0.0", "assets": [{
-                            "name": LAUNCHER_ASSET.unwrap_or("unsupported"),
-                            "browser_download_url": "u", "size": 1
-                        }]}),
-                    )
-                }
+                assert_eq!(
+                    url,
+                    format!("https://api.github.com/repos/{PAVO_GAME_REPO}/releases/tags/launcher")
+                );
+                let asset_name = LAUNCHER_ASSET.unwrap_or("unsupported");
+                Ok(serde_json::json!({
+                    "tag_name": "launcher",
+                    "name": "PavoHorizon Launcher v1.4.4",
+                    "draft": false,
+                    "prerelease": false,
+                    "assets": [{
+                        "name": asset_name,
+                        "browser_download_url": crate::signed::asset_url("launcher", asset_name),
+                        "size": 1,
+                        "digest": format!("sha256:{}", "a".repeat(64))
+                    }]
+                }))
             })
         },
         |r| {
@@ -168,7 +175,7 @@ fn publish_games_before_older_launcher_fallback() {
         },
     )
     .unwrap();
-    assert_eq!(*events.borrow(), ["releases", "fallback", "fallback"]);
+    assert_eq!(*events.borrow(), ["releases", "fallback"]);
     assert_eq!(result.launcher.is_some(), LAUNCHER_ASSET.is_some());
 }
 
