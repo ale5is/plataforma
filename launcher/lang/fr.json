@@ -1244,6 +1244,5 @@
   "The official Nightly sdk.json is invalid: {error}": "Le fichier sdk.json du Nightly officiel est invalide : {error}",
   "The official Nightly title has an invalid date.": "La date du titre du Nightly officiel est invalide.",
   "The official Nightly's release commit does not match its signed title.": "Le commit de publication du Nightly officiel ne correspond pas à son titre signé.",
-  "This Nightly's title does not name its signed date and commit.": "Le titre de ce Nightly n'indique pas sa date et son commit signés.",
-  "Loading packs?": "Loading packs?"
+  "This Nightly's title does not name its signed date and commit.": "Le titre de ce Nightly n'indique pas sa date et son commit signés."
 }

@@ -1217,7 +1217,6 @@
   "GitHub's archive digest does not match the official Nightly's signed checksums.": "GitHub's archive digest does not match the official Nightly's signed checksums.",
   "Import official Nightly": "Import official Nightly",
   "Importing Nightly": "Importing Nightly",
-  "Loading packs?": "Loading packs?",
   "No shaders. Find them on the Mods page under Modrinth.": "No shaders. Find them on the Mods page under Modrinth.",
   "Official Horizon Nightly import is currently supported by the Windows x64 launcher only.": "Official Horizon Nightly import is currently supported by the Windows x64 launcher only.",
   "Official Horizon Nightly metadata: {error}": "Official Horizon Nightly metadata: {error}",
