@@ -86,9 +86,7 @@ fn parse_remote_releases(releases: &serde_json::Value) -> Result<Vec<RemoteRelea
         version(b).cmp(&version(a))
     });
     if versioned.is_empty() {
-        return Err(
-            "No published PavoHorizon client@SEMVER release is available.".into(),
-        );
+        return Err("No published PavoHorizon client@SEMVER release is available.".into());
     }
     Ok(versioned)
 }
@@ -108,11 +106,7 @@ fn parse_remote_release(release: &serde_json::Value) -> Result<RemoteRelease, St
         .ok_or_else(|| "The client release has no semantic-version title.".to_string())?;
     let version = name
         .strip_prefix("PavoHorizon client@")
-        .filter(|version| {
-            semver::Version::parse(version).is_ok_and(|parsed| {
-                parsed.major < 1000
-            })
-        })
+        .filter(|version| semver::Version::parse(version).is_ok_and(|parsed| parsed.major < 1000))
         .ok_or_else(|| {
             "The client release name must contain a valid client@SemVer version."
                 .to_string()
@@ -1132,9 +1126,7 @@ fn pavo_record(base: Option<&str>, sha256: &str, release_tag: &str) -> serde_jso
 fn is_versioned_client_tag(tag: &str) -> bool {
     tag.strip_prefix("client@")
         .and_then(|version| semver::Version::parse(version).ok())
-        .is_some_and(|version| {
-            version.major < 1000
-        })
+        .is_some_and(|version| version.major < 1000)
 }
 
 /// Replaces the marker through a same-directory staging file, preserving the old complete
