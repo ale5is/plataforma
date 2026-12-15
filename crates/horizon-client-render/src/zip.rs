@@ -108,7 +108,7 @@ impl Zip {
                 tail = read_range(&file, tail_at, len)?;
             }
         }
-        normalize_end(&mut tail);
+        normalize_end(&mut tail, tail_at);
         Self::new(Reader {
             file: Some(Arc::new(file)),
             tail: Arc::from(tail),
@@ -117,7 +117,7 @@ impl Zip {
         })
     }
     pub fn from_bytes(mut data: Vec<u8>) -> io::Result<Self> {
-        normalize_end(&mut data);
+        normalize_end(&mut data, 0);
         Self::new(Reader {
             file: None,
             tail: Arc::from(data),
@@ -229,6 +229,22 @@ fn find_end(data: &[u8]) -> Option<usize> {
     })
 }
 
+/// The total entry count in the Zip64 end record pointed to by `end`'s locator.
+/// `data_start` is the absolute archive offset represented by `data[0]` (zero
+/// for `from_bytes`, the tail offset for a file opened lazily).
+fn zip64_total_entries(data: &[u8], end: usize, data_start: u64) -> Option<u64> {
+    let absolute_at = u64::from_le_bytes(data.get(end.checked_sub(12)?..end.checked_sub(4)?)?.try_into().ok()?);
+    let at = usize::try_from(absolute_at.checked_sub(data_start)?).ok()?;
+    let signature_end = at.checked_add(4)?;
+    if data.get(at..signature_end)? != [0x50, 0x4b, 0x06, 0x06] {
+        return None;
+    }
+    let count_at = at.checked_add(32)?;
+    Some(u64::from_le_bytes(
+        data.get(count_at..count_at.checked_add(8)?)?.try_into().ok()?,
+    ))
+}
+
 /// Java's `ZipFile` ignores the END record's disk numbers and file counts,
 /// reading the central directory from `cenpos` to `cenpos + cenlen` whatever
 /// they say; the `zip` crate insists the record agrees with the directory.
@@ -237,8 +253,20 @@ fn find_end(data: &[u8]) -> Option<usize> {
 /// at 0 and 0xFFFF: archives Java opens but the crate refuses. Count the real
 /// directory entries and normalize the record so it does not look multi-disk
 /// or empty.
-fn normalize_end(data: &mut [u8]) {
+fn normalize_end(data: &mut [u8], data_start: u64) {
     let Some(end) = find_end(data) else { return };
+    // Zip64 puts its end record and locator between the central directory and
+    // END. Its ZIP32 directory size/count fields are sentinels, so the recount
+    // below starts at the wrong offset and can turn a large server pack empty.
+    // Trust the Zip64 total before attempting the legacy streaming-archive fix.
+    let zip64_total = if end >= 20 && data[end - 20..end - 16] == [0x50, 0x4b, 0x06, 0x07] {
+        match zip64_total_entries(data, end, data_start) {
+            Some(total) => Some(total),
+            None => return,
+        }
+    } else {
+        None
+    };
     // The directory's real position and length, as Java derives them; the
     // recorded offset is relative to the archive's start.
     let cenlen = u32_at(data, end + 12) as usize;
@@ -251,6 +279,12 @@ fn normalize_end(data: &mut [u8]) {
             + u16_at(data, p + 28) as usize
             + u16_at(data, p + 30) as usize
             + u16_at(data, p + 32) as usize;
+    }
+    // The partial tail may contain no directory entries at all. Do not replace
+    // a valid Zip64 count with that incomplete recount (or a fake header in an
+    // entry comment with a false count).
+    if zip64_total.is_some_and(|total| u64::from(count) <= total) {
+        return;
     }
     let disk = u16_at(data, end + 4);
     let with_directory = u16_at(data, end + 6);
@@ -300,6 +334,32 @@ mod tests {
         let zip = opened("long-directory", &archive_of(&files)).unwrap();
         assert_eq!(zip.names().count(), 2000);
         assert_eq!(zip.read(&names[0]).unwrap(), b"x");
+    }
+    /// A Zip64 server pack with more than 65,535 entries must retain the count
+    /// from its Zip64 end record instead of being normalized to an empty pack.
+    #[test]
+    fn a_zip64_archive_keeps_its_total_entry_count() {
+        use std::io::Write as _;
+
+        let mut writer = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        let options = zip::write::SimpleFileOptions::default()
+            .compression_method(CompressionMethod::Stored);
+        writer.start_file("pack.mcmeta", options).unwrap();
+        writer.write_all(b"{\"pack\":{}}").unwrap();
+        for i in 0..65_537 {
+            writer
+                .start_file(format!("assets/server/{i}.json"), options)
+                .unwrap();
+        }
+        let bytes = writer.finish().unwrap().into_inner();
+
+        let opened = opened("zip64-count", &bytes).unwrap();
+        assert_eq!(opened.names().count(), 65_538);
+        assert_eq!(opened.read("pack.mcmeta").unwrap(), b"{\"pack\":{}}");
+
+        let from_bytes = Zip::from_bytes(bytes).unwrap();
+        assert_eq!(from_bytes.names().count(), 65_538);
+        assert_eq!(from_bytes.read("pack.mcmeta").unwrap(), b"{\"pack\":{}}");
     }
     #[test]
     fn a_file_is_opened_past_end_counts_java_ignores() {
