@@ -13,7 +13,8 @@ use std::sync::{Arc, Mutex};
 /// Launcher and client updates are intentionally unsigned and use GitHub asset digests for
 /// corruption detection; upstream game/Nightly archives retain their independent signature checks.
 pub const REPO: &str = "ale5is/plataforma";
-/// Repository holding this fork's stable external game releases; never a PavoHorizon client base.
+/// Legacy external game-release repository for explicit manual installs; never the PavoHorizon
+/// client version/update catalog.
 pub const PAVO_GAME_REPO: &str = "ale5is/plataforma";
 /// Horizon's own repository: native mods' sources and commits this fork doesn't have come from it.
 pub const UPSTREAM_REPO: &str = "horizon-rust/horizon";
@@ -48,8 +49,8 @@ pub struct Release {
     /// GitHub's SHA-256 digest for the asset (`sha256:<hex>`), when the API provides one.
     /// Used for PavoHorizon launcher self-updates as a corruption check, not authentication.
     pub asset_sha256: Option<String>,
-    /// A legacy pre-release marker. The official install catalog contains stable game releases
-    /// only; external Nightlies enter through explicit import instead.
+    /// A legacy marker for manually imported external releases. The PavoHorizon client catalog
+    /// is keyed only by `client@SemVer`; it does not use this flag to choose versions.
     pub prerelease: bool,
     /// Legacy Nightly metadata retained for imported-version compatibility. It is always None
     /// for releases returned by the official game catalog.
@@ -751,11 +752,6 @@ fn github_asset_sha256(value: &str) -> Option<String> {
         .then(|| hex.to_ascii_lowercase())
 }
 
-#[cfg(test)]
-fn is_launcher_tag(tag: &str) -> bool {
-    launcher_version(tag).is_some()
-}
-
 /// Stable external game releases, newest first. Nightlies are excluded and can appear in Imported
 /// only when the player has installed/imported them from an external source.
 pub fn releases() -> Result<Vec<Release>, String> {
@@ -861,22 +857,6 @@ fn parse_launcher_channel_release(
         nightly: None,
     })
 }
-
-/// The newest Horizon release that has a build for this platform.
-pub fn latest(releases: &[Release]) -> Option<&Release> {
-    // Legacy external-release helper only. PavoHorizon first-run installation uses its
-    // separately published unsigned client@X.Y.Z package, never this upstream release catalog.
-    releases.iter().find(|r| r.asset.is_some() && !r.prerelease)
-}
-
-/// Stable external releases accepted by legacy update helpers. The official PavoHorizon
-/// startup and update path does not consume this catalog; external builds are manually imported.
-pub fn installable_updates(releases: &[Release]) -> Vec<Release> {
-    releases.iter().filter(|r| !r.prerelease).cloned().collect()
-}
-
-/// How often a launcher left open looks for new releases: they come out several times a day.
-pub const CHECK_EVERY: std::time::Duration = std::time::Duration::from_secs(30 * 60);
 
 /// The community and website links and the official server's address, from
 /// `launcher/links.json` on main, so they can change without a launcher release. An empty address
@@ -3206,45 +3186,12 @@ impl Logged {
 
 // ----- Updates -----------------------------------------------------------------------------------
 
-/// What a check found: a Horizon build newer than every installed one, and a newer launcher.
+/// The legacy game-update slot is retained for UI/CLI compatibility and stays `None` in PavoHorizon.
+/// PavoHorizon client versions are read separately from immutable `client@SemVer` releases.
 #[derive(Clone, Debug, Default, serde::Serialize)]
 pub struct Updates {
     pub horizon: Option<Release>,
     pub launcher: Option<Release>,
-}
-
-/// The newest published stable Horizon game build, only when a stable game version is already
-/// installed and the release is newer. Nightly is reserved for explicit import/selection flows.
-pub fn horizon_update(releases: &[Release], installed: &[String]) -> Option<Release> {
-    // Nightly remains available to explicit import workflows, never as the launcher's
-    // default update channel. Only published stable game releases may be offered automatically.
-    let newest = releases.iter().find(|release| {
-        release
-            .asset
-            .as_ref()
-            .is_some_and(|(url, _)| !is_upstream_release_url(url))
-            && release.nightly.is_none()
-            && !release.prerelease
-            && is_game_tag(&release.tag)
-    })?;
-    let installed_game_versions: Vec<&String> =
-        installed.iter().filter(|tag| is_game_tag(tag)).collect();
-    // A fresh PavoHorizon installation must not bootstrap a separate upstream game release
-    // automatically. The PavoHorizon release panel owns the default installation flow.
-    if installed_game_versions.is_empty() {
-        return None;
-    }
-    let newer = !installed.contains(&newest.tag)
-        && installed_game_versions
-            .iter()
-            .all(|tag| compare_versions(&newest.tag, tag).is_ge());
-    newer.then(|| newest.clone())
-}
-
-/// The newest launcher release with an archive for this platform, if newer than this launcher
-/// ([`own_tag`]: a launcher from before 0.2 takes any `launcher@` release).
-pub fn launcher_update(releases: &[Release]) -> Option<Release> {
-    launcher_update_from(releases, &own_tag())
 }
 
 fn launcher_update_from(releases: &[Release], own: &str) -> Option<Release> {
@@ -3259,6 +3206,9 @@ fn launcher_update_from(releases: &[Release], own: &str) -> Option<Release> {
         .cloned()
 }
 
+/// How often an open launcher checks its own `launcher` update channel.
+pub const CHECK_EVERY: std::time::Duration = std::time::Duration::from_secs(30 * 60);
+
 /// Launcher updates use GitHub's asset digest to detect corruption; it is not a signature.
 fn unsigned_launcher_update(releases: &[Release]) -> Option<Release> {
     if !self_update_allowed() {
@@ -3267,9 +3217,9 @@ fn unsigned_launcher_update(releases: &[Release]) -> Option<Release> {
     launcher_update_from(releases, &own_tag())
 }
 
-/// Load only PavoHorizon launcher updates. The game itself is distributed as a complete,
-/// independently published unsigned PavoHorizon client package; no mirrored Horizon release or Nightly is fetched
-/// during startup or used as an installation prerequisite.
+/// Load only the launcher's own self-update channel. PavoHorizon client versions are fetched
+/// separately by `build_import::remote_releases`, which accepts only immutable `client@SemVer`
+/// releases; stable external game releases and Nightlies never participate in update checks.
 pub fn releases_and_updates(
     on_releases: impl FnOnce(Result<Vec<Release>, String>),
 ) -> Result<Updates, String> {
@@ -3281,48 +3231,6 @@ pub fn releases_and_updates(
         horizon: None,
         launcher,
     })
-}
-
-fn releases_and_updates_with(
-    load: impl FnOnce() -> Result<serde_json::Value, String>,
-    installed: impl FnOnce() -> Vec<String>,
-    launchers: impl FnOnce(&serde_json::Value) -> Vec<Release>,
-    on_releases: impl FnOnce(Result<Vec<Release>, String>),
-) -> Result<Updates, String> {
-    let list = match load() {
-        Ok(list) => list,
-        Err(e) => {
-            on_releases(Err(e.clone()));
-            return Err(e);
-        }
-    };
-    let releases = game_releases(&list);
-    let installed_versions = installed();
-    let horizon = horizon_update(&installable_updates(&releases), &installed_versions)
-        .or_else(|| architecture_update(&releases, &installed_versions));
-    on_releases(Ok(releases));
-    Ok(Updates {
-        horizon,
-        launcher: launcher_update(&launchers(&list)),
-    })
-}
-
-/// If the selected installed game has the wrong architecture, offer the same release again so
-/// the preference also applies when there is no newer game version.
-fn architecture_update(releases: &[Release], installed: &[String]) -> Option<Release> {
-    if !can_choose_game_architecture() {
-        return None;
-    }
-    let settings = Settings::load();
-    let tag = settings
-        .selected
-        .filter(|tag| installed.contains(tag))
-        .or_else(|| installed.iter().find(|tag| is_game_tag(tag)).cloned())?;
-    if !is_game_tag(&tag) {
-        return None;
-    }
-    let release = releases.iter().find(|release| release.tag == tag)?;
-    needs_game_architecture_install(&tag, release).then(|| release.clone())
 }
 
 /// A fresh release-list request for both kinds of update (plus older-launcher fallback if needed).
@@ -4501,26 +4409,6 @@ mod tests {
     use std::ffi::OsStr;
 
     #[test]
-    fn latest_base_release_skips_unsigned_or_historical_prereleases() {
-        let release = |tag: &str, prerelease: bool| Release {
-            tag: tag.into(),
-            name: tag.into(),
-            date: String::new(),
-            time: String::new(),
-            asset: Some((format!("https://example.test/{tag}.zip"), 1)),
-            asset_sha256: None,
-            prerelease,
-            nightly: None,
-        };
-        let releases = [
-            release("nightly-2026-12-01-abcdef0", true),
-            release("nightly", false),
-            release("v2026.11.01", false),
-        ];
-        assert_eq!(latest(&releases).map(|r| r.tag.as_str()), Some("nightly"));
-    }
-
-    #[test]
     fn pavo_game_base_urls_are_confined_to_our_repository() {
         assert!(is_pavo_game_release_url(
             "https://github.com/ale5is/plataforma/releases/download/nightly/horizon-windows-x64.zip"
@@ -5291,31 +5179,22 @@ mod tests {
         assert!(!is_game_tag("launcher@0.2.0"));
         assert!(is_game_tag("v0.2.0"));
         assert!(!is_game_tag("v1.0.1"));
-        assert!(is_launcher_tag("launcher@0.2.0"));
         assert_eq!(launcher_version("v2026.10.13"), None);
         assert_eq!(launcher_version("launcher-vx"), None);
         let list = serde_json::json!([
             {"tag_name": "v2026.10.12", "assets": [{"name": "horizon-linux-x86_64.tar.gz", "browser_download_url": "u", "size": 1}]},
-            {"tag_name": "launcher-v9.0.0", "assets": [{"name": "horizon-launcher-linux-x86_64.tar.gz", "browser_download_url": "u", "size": 1}]},
             {"tag_name": "v2026.10.13", "assets": []},
-            {"tag_name": "launcher-v0.0.1", "draft": true, "assets": []},
         ]);
         let game: Vec<_> = parse_releases(&list, ASSET, is_game_tag)
             .into_iter()
             .map(|r| r.tag)
             .collect();
         assert_eq!(game, ["v2026.10.13", "v2026.10.12"]);
-        let launcher: Vec<_> = parse_releases(&list, LAUNCHER_ASSET, is_launcher_tag)
-            .into_iter()
-            .map(|r| r.tag)
-            .collect();
-        assert_eq!(launcher, ["launcher-v9.0.0"]);
     }
 
-    /// Rolling a release back (`gh release edit <tag> --draft`, docs/release-flow.md) makes the
-    /// previous one the newest again: it is what `install latest` and the update check offer.
+    /// Draft external game releases are omitted from the manual external-version catalog.
     #[test]
-    fn withdrawn_release_is_never_offered() {
+    fn withdrawn_external_release_is_not_listed() {
         let asset = ASSET.unwrap_or("horizon-linux-x86_64.tar.gz");
         let list = serde_json::json!([
             {"tag_name": "v2026.10.15.1", "draft": true, "assets": [{"name": asset, "browser_download_url": "bad", "size": 1}]},
@@ -5324,51 +5203,6 @@ mod tests {
         ]);
         let releases = parse_releases(&list, Some(asset), is_game_tag);
         assert!(releases.iter().all(|r| r.tag != "v2026.10.15.1"));
-        assert_eq!(
-            latest(&releases).map(|r| r.tag.as_str()),
-            Some("v2026.10.15")
-        );
-        let offered = |installed: &[&str]| {
-            let installed: Vec<String> = installed.iter().map(|t| t.to_string()).collect();
-            horizon_update(&releases, &installed).map(|r| r.tag)
-        };
-        assert_eq!(offered(&["v2026.10.14"]), Some("v2026.10.15".into()));
-        // A clean install is bootstrapped by the PavoHorizon client panel, not by upstream game updates.
-        assert_eq!(offered(&[]), None);
-        // Who installed the withdrawn one is not told to "update" to an older version.
-        assert_eq!(offered(&["v2026.10.15.1", "v2026.10.14"]), None);
-    }
-
-    /// Every release is published as the release, and launchers update to it. The pre-releases
-    /// of the old Alpha channel (v0.2.1 on) are only installed by hand: a launcher that
-    /// had one installed waits for the next release instead of going back.
-    #[test]
-    fn updates_follow_every_release_and_leave_the_old_alpha_ones_out() {
-        let asset = ASSET.unwrap_or("horizon-linux-x86_64.tar.gz");
-        let list = serde_json::json!([
-            {"tag_name": "v0.2.13", "assets": [{"name": asset, "browser_download_url": "n", "size": 1}]},
-            {"tag_name": "v0.2.12", "prerelease": true, "assets": [{"name": asset, "browser_download_url": "a", "size": 1}]},
-            {"tag_name": "v0.2.0", "assets": [{"name": asset, "browser_download_url": "s", "size": 1}]},
-        ]);
-        let releases = parse_releases(&list, Some(asset), is_game_tag);
-        assert_eq!(
-            releases.iter().map(|r| r.prerelease).collect::<Vec<_>>(),
-            [false, true, false]
-        );
-        let offered = |releases: &[Release], installed: &[&str]| {
-            let installed: Vec<String> = installed.iter().map(|t| t.to_string()).collect();
-            horizon_update(&installable_updates(releases), &installed).map(|r| r.tag)
-        };
-        // A fresh install is not bootstrapped from the upstream game catalog.
-        assert_eq!(offered(&releases, &[]), None);
-        assert_eq!(offered(&releases, &["v0.2.0"]), Some("v0.2.13".into()));
-        assert_eq!(offered(&releases, &["v0.2.12"]), Some("v0.2.13".into()));
-        assert_eq!(offered(&releases, &["v0.2.13"]), None);
-        // Before the first release of the single channel: the old Alpha one stays where it is.
-        let before = &releases[1..];
-        assert_eq!(offered(before, &["v0.2.0"]), None);
-        assert_eq!(offered(before, &["v0.2.12", "v0.2.0"]), None);
-        assert_eq!(CHECK_EVERY.as_secs(), 30 * 60);
     }
 
     #[test]
@@ -5524,7 +5358,7 @@ mod tests {
             prerelease: false,
             nightly: None,
         };
-        assert!(launcher_update(&[r(own_tag())]).is_none());
+        assert!(launcher_update_from(&[r(own_tag())], &own_tag()).is_none());
         assert_eq!(launcher_version(&own_tag()), Some(VERSION));
         assert_eq!(
             parse_version_output(&format!("horizon-launcher {VERSION}\n")),
@@ -5885,7 +5719,7 @@ mod tests {
     }
 
     #[test]
-    fn game_0_2_follows_every_date_release() {
+    fn legacy_game_and_client_tags_keep_numeric_semver_ordering() {
         assert_eq!(compare_versions("v0.2.0", "v2026.10.19.15"), Greater);
         assert_eq!(compare_versions("v0.2.0", "v2026.10.21"), Greater);
         assert_eq!(compare_versions("v2099.12.31.9", "v0.2.0"), Less);
@@ -5916,33 +5750,6 @@ mod tests {
         assert_eq!(compare_versions("client@1.0.1", "client@1.0.0"), Greater);
         assert_eq!(compare_versions("client@1.0.0", "client@1.0.0"), Equal);
 
-        let asset = ASSET.unwrap_or("horizon-linux-x86_64.tar.gz");
-        let list = serde_json::json!([
-            {"tag_name": "v0.2.0", "prerelease": true, "assets": [{"name": asset, "browser_download_url": "b", "size": 1}]},
-            {"tag_name": "v2026.10.21", "prerelease": true, "assets": [{"name": asset, "browser_download_url": "d", "size": 1}]},
-            {"tag_name": "v2026.10.19.15", "assets": [{"name": asset, "browser_download_url": "s", "size": 1}]},
-        ]);
-        let releases = parse_releases(&list, Some(asset), is_game_tag);
-        let installed = ["v2026.10.19.15".to_string(), "v2026.10.12".to_string()];
-        // A pre-release 0.2.0 is not an update; once published as the release, it is one.
-        let offered = |releases: &[Release]| {
-            horizon_update(&installable_updates(releases), &installed).map(|r| r.tag)
-        };
-        assert_eq!(offered(&releases), None);
-        let mut released = releases.clone();
-        released[0].prerelease = false;
-        assert_eq!(offered(&released), Some("v0.2.0".into()));
-        let mut sorted = vec![
-            "v2026.10.19.15".to_string(),
-            "v0.2.1".into(),
-            "v0.2.0".into(),
-            "v2026.10.21".into(),
-        ];
-        sorted.sort_by(|a, b| compare_versions(b, a));
-        assert_eq!(
-            sorted,
-            ["v0.2.1", "v0.2.0", "v2026.10.21", "v2026.10.19.15"]
-        );
     }
 
     #[test]
@@ -5992,7 +5799,7 @@ mod tests {
     }
 
     #[test]
-    fn updates() {
+    fn launcher_self_updates_and_manual_external_selection_are_separate() {
         let r = |tag: &str| Release {
             tag: tag.into(),
             name: String::new(),
@@ -6003,14 +5810,8 @@ mod tests {
             prerelease: false,
             nightly: None,
         };
-        let releases = [r("v2026.10.13"), r("v2026.10.12")];
-        assert_eq!(
-            horizon_update(&releases, &["v2026.10.12".into()]).map(|r| r.tag),
-            Some("v2026.10.13".into())
-        );
-        assert!(horizon_update(&releases, &["v2026.10.13".into()]).is_none());
-        assert!(launcher_update(&[r("launcher-v0.0.1")]).is_none());
-        assert!(launcher_update(&[r("launcher@99.0.0")]).is_some());
+        assert!(launcher_update_from(&[r("launcher-v0.0.1")], "launcher@1.4.4").is_none());
+        assert!(launcher_update_from(&[r("launcher@99.0.0")], "launcher@1.4.4").is_some());
         assert!(launcher_update_from(&[r("launcher-v99.0.0")], "launcher-v0.16.0").is_some());
         let installed = ["v2026.10.12".to_string(), "v2026.10.1".to_string()];
         assert!(select_after_update(Some("v2026.10.12"), &installed));
@@ -6050,10 +5851,6 @@ mod tests {
         assert!(releases
             .iter()
             .all(|release| release.nightly.is_none() && !release.prerelease));
-        assert_eq!(
-            horizon_update(&installable_updates(&releases), &[]).map(|r| r.tag),
-            None
-        );
     }
 
     #[test]
