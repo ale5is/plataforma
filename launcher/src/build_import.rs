@@ -108,8 +108,7 @@ fn parse_remote_release(release: &serde_json::Value) -> Result<RemoteRelease, St
         .strip_prefix("PavoHorizon client@")
         .filter(|version| semver::Version::parse(version).is_ok_and(|parsed| parsed.major < 1000))
         .ok_or_else(|| {
-            "The client release name must contain a valid client@SemVer version."
-                .to_string()
+            "The client release name must contain a valid client@SemVer version.".to_string()
         })?;
     let tag = format!("client@{version}");
     if release_tag != tag {
