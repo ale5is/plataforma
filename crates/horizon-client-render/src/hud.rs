@@ -382,8 +382,9 @@ fn is_particle_texture(name: &str) -> bool {
 /// UI and hotbar art keeps its authored dimensions. The shared-atlas memory
 /// fallback may reduce large world/resource-pack sprites, never the controls.
 fn is_ui_texture(name: &str) -> bool {
-    let path = name.split_once(':').map_or(name, |(_, path)| path);
-    path.starts_with("gui/") || path.starts_with("hud/") || path.contains("hotbar")
+    let (namespace, path) = name.split_once(':').unwrap_or(("minecraft", name));
+    namespace == "minecraft"
+        && (path.starts_with("gui/") || path.starts_with("hud/") || path.contains("hotbar"))
 }
 
 /// The variant images (and `overlays`) the atlas packs: every variant before any overlay, by
