@@ -382,6 +382,7 @@ mod tests {
         let end = bytes.len() - END_HEADER;
         let record = end - 76;
         assert_eq!(bytes[record..record + 4], [0x50, 0x4b, 0x06, 0x06]);
+        assert_eq!(zip64_total_entries(&bytes, end, 0), Some(65_538));
         let (size, offset) = (
             bytes[record + 40..record + 48].to_vec(),
             bytes[record + 48..record + 56].to_vec(),
