@@ -91,7 +91,7 @@ fn parse_remote_releases(releases: &serde_json::Value) -> Result<Vec<RemoteRelea
     Ok(versioned)
 }
 
-/// Validates one numeric versioned release and its only installable asset.
+/// Validates one SemVer versioned release and its only installable asset.
 fn parse_remote_release(release: &serde_json::Value) -> Result<RemoteRelease, String> {
     let release_tag = release["tag_name"]
         .as_str()
@@ -1855,6 +1855,9 @@ mod tests {
         prerelease["tag_name"] = serde_json::json!("client@1.0.4-rc.1");
         prerelease["name"] = serde_json::json!("PavoHorizon client@1.0.4-rc.1");
         prerelease["prerelease"] = serde_json::json!(true);
+        prerelease["assets"][0]["browser_download_url"] = serde_json::json!(
+            "https://github.com/ale5is/plataforma/releases/download/client@1.0.4-rc.1/PavoHorizon-client-windows-x64.zip"
+        );
         let mut legacy_alias = client_release_fixture();
         legacy_alias["tag_name"] = serde_json::json!("client");
         legacy_alias["assets"][0]["browser_download_url"] = serde_json::json!(
