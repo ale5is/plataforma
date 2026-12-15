@@ -157,7 +157,6 @@ jobs:
             dist/PavoHorizon.exe
             dist/PavoHorizon-windows-x64.zip
           fail_on_unmatched_files: true
-          overwrite_files: true
           draft: true
           prerelease: false
           make_latest: false

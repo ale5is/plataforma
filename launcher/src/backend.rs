@@ -862,7 +862,6 @@ fn parse_launcher_channel_release(
     })
 }
 
-
 /// The newest Horizon release that has a build for this platform.
 pub fn latest(releases: &[Release]) -> Option<&Release> {
     // Legacy external-release helper only. PavoHorizon first-run installation uses its
@@ -5132,12 +5131,14 @@ mod tests {
         assert!(launcher_update_from(&[parsed], "launcher@1.4.5").is_none());
 
         let mut no_digest = release;
-        no_digest["assets"][0].as_object_mut().unwrap().remove("digest");
-        assert!(parse_launcher_channel_release(
-            &no_digest,
-            Some("PavoHorizon-windows-x64.zip")
-        )
-        .is_none());
+        no_digest["assets"][0]
+            .as_object_mut()
+            .unwrap()
+            .remove("digest");
+        assert!(
+            parse_launcher_channel_release(&no_digest, Some("PavoHorizon-windows-x64.zip"))
+                .is_none()
+        );
     }
 
     /// The current PavoHorizon release pipelines publish the Windows launcher and client assets.
@@ -5963,7 +5964,12 @@ mod tests {
             assert!(url.ends_with("/releases/tags/launcher"));
             Ok(release.clone())
         });
-        assert_eq!(*requested.borrow(), [format!("https://api.github.com/repos/{PAVO_GAME_REPO}/releases/tags/launcher")]);
+        assert_eq!(
+            *requested.borrow(),
+            [format!(
+                "https://api.github.com/repos/{PAVO_GAME_REPO}/releases/tags/launcher"
+            )]
+        );
         assert_eq!(releases.len(), 1);
         assert_eq!(releases[0].tag, "launcher@1.4.5");
         let expected = "b".repeat(64);
