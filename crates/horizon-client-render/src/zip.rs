@@ -259,7 +259,9 @@ fn zip64_total_entries(data: &[u8], end: usize, data_start: u64) -> Option<u64> 
     }
     let count_at = at.checked_add(32)?;
     Some(u64::from_le_bytes(
-        data.get(count_at..count_at.checked_add(8)?)?.try_into().ok()?,
+        data.get(count_at..count_at.checked_add(8)?)?
+            .try_into()
+            .ok()?,
     ))
 }
 
@@ -360,8 +362,8 @@ mod tests {
         use std::io::Write as _;
 
         let mut writer = zip::ZipWriter::new(Cursor::new(Vec::new()));
-        let options = zip::write::SimpleFileOptions::default()
-            .compression_method(CompressionMethod::Stored);
+        let options =
+            zip::write::SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
         writer.start_file("pack.mcmeta", options).unwrap();
         writer.write_all(b"{\"pack\":{}}").unwrap();
         for i in 0..65_537 {
@@ -402,8 +404,8 @@ mod tests {
         use std::io::Write as _;
 
         let mut writer = zip::ZipWriter::new(Cursor::new(Vec::new()));
-        let options = zip::write::SimpleFileOptions::default()
-            .compression_method(CompressionMethod::Stored);
+        let options =
+            zip::write::SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
         let commented = zip::write::FullFileOptions::default()
             .compression_method(CompressionMethod::Stored)
             .with_file_comment("c".repeat(200));
@@ -417,8 +419,7 @@ mod tests {
         let mut bytes = writer.finish().unwrap().into_inner();
         let end = bytes.len() - END_HEADER;
         let record = end - 76;
-        let size =
-            u64::from_le_bytes(bytes[record + 40..record + 48].try_into().unwrap()) as usize;
+        let size = u64::from_le_bytes(bytes[record + 40..record + 48].try_into().unwrap()) as usize;
         let offset =
             u64::from_le_bytes(bytes[record + 48..record + 56].try_into().unwrap()) as usize;
         bytes[end + 12..end + 16].copy_from_slice(&(size as u32).to_le_bytes());
