@@ -222,6 +222,43 @@ impl Drop for Link {
 const SCAN_TRIES: u32 = 5;
 
 #[cfg(not(target_os = "ios"))]
+const RETRY_INTERVAL: Duration = Duration::from_secs(1);
+
+#[cfg(not(target_os = "ios"))]
+const RAPID_LOSS_LIMIT: u8 = 5;
+
+#[cfg(not(target_os = "ios"))]
+#[derive(Default)]
+struct RetryBudget {
+    opened_at: Option<Instant>,
+    rapid_losses: u8,
+}
+
+#[cfg(not(target_os = "ios"))]
+impl RetryBudget {
+    fn opened(&mut self, now: Instant) {
+        self.opened_at = Some(now);
+    }
+
+    fn reset(&mut self) {
+        self.rapid_losses = 0;
+    }
+
+    fn reopen_at(&mut self, now: Instant) -> Option<Instant> {
+        let rapid = self
+            .opened_at
+            .take()
+            .is_some_and(|opened| now.duration_since(opened) < RETRY_INTERVAL);
+        if rapid {
+            self.rapid_losses = self.rapid_losses.saturating_add(1);
+            return (self.rapid_losses < RAPID_LOSS_LIMIT).then_some(now + RETRY_INTERVAL);
+        }
+        self.reset();
+        Some(now)
+    }
+}
+
+#[cfg(not(target_os = "ios"))]
 struct Writer {
     api: Option<HidApi>,
     pad: Option<Box<dyn Handle>>,
@@ -235,6 +272,7 @@ struct Writer {
     rumble: Rumble,
     /// When the vibration's current step ends.
     step_end: Option<Instant>,
+    retry_budget: RetryBudget,
     scans_left: u32,
     next_scan: Instant,
 }
@@ -300,6 +338,7 @@ impl Writer {
             lights: Lights::Ready,
             rumble: Vec::new(),
             step_end: None,
+            retry_budget: RetryBudget::default(),
             scans_left: 1,
             next_scan: Instant::now(),
         }
@@ -332,6 +371,7 @@ impl Writer {
                     self.step_end = None;
                 }
                 Ok(Message::Scan) => {
+                    self.retry_budget.reset();
                     // A pad that was unplugged while idle fails to read.
                     if self.pad.is_some() {
                         self.probe();
@@ -364,7 +404,7 @@ impl Writer {
 
     fn scan(&mut self) {
         self.scans_left -= 1;
-        self.next_scan = Instant::now() + Duration::from_secs(1);
+        self.next_scan = Instant::now() + RETRY_INTERVAL;
         let api = match self.api.as_mut() {
             Some(api) => api.refresh_devices().map(|()| &*api),
             None => HidApi::new().map(|api| &*self.api.insert(api)),
@@ -388,6 +428,7 @@ impl Writer {
                     }
                 };
                 self.pad = Some(Box::new(pad));
+                self.retry_budget.opened(Instant::now());
                 self.sent = None;
                 self.scans_left = 0;
                 self.flush();
@@ -546,8 +587,13 @@ impl Writer {
         self.sent = None;
         self.lights = Lights::Ready;
         self.open.store(0, Ordering::Relaxed);
-        self.scans_left = SCAN_TRIES;
-        self.next_scan = Instant::now();
+        let now = Instant::now();
+        if let Some(next_scan) = self.retry_budget.reopen_at(now) {
+            self.scans_left = SCAN_TRIES;
+            self.next_scan = next_scan;
+        } else {
+            self.scans_left = 0;
+        }
     }
 }
 
@@ -603,31 +649,75 @@ mod tests {
             read_fails,
             write_fails,
         }));
+        writer.retry_budget.opened(Instant::now());
         (writer, writes, reads)
+    }
+
+    #[test]
+    fn retry_budget_stops_after_five_rapid_losses_and_manual_scan_resets_it() {
+        let mut budget = RetryBudget::default();
+        let mut now = Instant::now();
+        for loss in 1..RAPID_LOSS_LIMIT {
+            budget.opened(now);
+            assert_eq!(
+                budget.reopen_at(now),
+                Some(now + RETRY_INTERVAL),
+                "rapid loss {loss} should schedule one delayed retry"
+            );
+            now += RETRY_INTERVAL;
+        }
+        budget.opened(now);
+        assert_eq!(budget.reopen_at(now), None, "fifth rapid loss stops retries");
+
+        // A user-requested scan is a fresh chance for a reconnected controller.
+        budget.reset();
+        budget.opened(now);
+        assert_eq!(budget.reopen_at(now), Some(now + RETRY_INTERVAL));
+    }
+
+    #[test]
+    fn a_stable_open_resets_the_rapid_loss_count() {
+        let mut budget = RetryBudget::default();
+        let mut now = Instant::now();
+        for _ in 0..4 {
+            budget.opened(now);
+            assert_eq!(budget.reopen_at(now), Some(now + RETRY_INTERVAL));
+            now += RETRY_INTERVAL;
+        }
+        budget.opened(now);
+        now += RETRY_INTERVAL + Duration::from_millis(1);
+        assert_eq!(budget.reopen_at(now), Some(now));
+
+        budget.opened(now);
+        assert_eq!(budget.reopen_at(now), Some(now + RETRY_INTERVAL));
     }
 
     #[test]
     fn a_failed_read_drops_the_pad_without_writing() {
         let open = Arc::new(AtomicU8::new(1));
         let (mut writer, writes, reads) = writer(&open, true, false);
+        let before = Instant::now();
         writer.flush();
         assert_eq!(reads.load(Ordering::Relaxed), 1);
         assert_eq!(writes.load(Ordering::Relaxed), 0);
         assert!(writer.pad.is_none());
         assert_eq!(open.load(Ordering::Relaxed), 0);
         assert_eq!(writer.scans_left, SCAN_TRIES);
+        assert!(writer.next_scan >= before + RETRY_INTERVAL);
     }
 
     #[test]
     fn a_failed_write_drops_the_pad_and_schedules_a_rescan() {
         let open = Arc::new(AtomicU8::new(1));
         let (mut writer, writes, _) = writer(&open, false, true);
+        let before = Instant::now();
         writer.flush();
         assert_eq!(writes.load(Ordering::Relaxed), 1);
         assert!(writer.pad.is_none());
         assert_eq!(open.load(Ordering::Relaxed), 0);
         assert!(writer.sent.is_none());
         assert_eq!(writer.scans_left, SCAN_TRIES);
+        assert!(writer.next_scan >= before + RETRY_INTERVAL);
         // The handle that failed is not written through again.
         writer.flush();
         assert_eq!(writes.load(Ordering::Relaxed), 1);

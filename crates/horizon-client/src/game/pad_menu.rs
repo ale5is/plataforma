@@ -131,6 +131,9 @@ pub(super) struct MenuCursor {
     pub(super) osk: Option<Keyboard>,
     /// The keyboard was closed on this screen (it doesn't open by itself again).
     osk_dismissed: bool,
+    /// Steam's keyboard request is still being dispatched; a failed xdg-open
+    /// process falls back to Horizon's keyboard on the same screen.
+    steam_keyboard: Option<(std::process::Child, Screen)>,
     /// The keyboard drives the focus (`key_focus`: Tab, the arrows, Enter):
     /// focus mode whatever the screen, the OS pointer shown.
     pub(super) keyboard: bool,
@@ -1098,6 +1101,7 @@ impl Game<'_> {
     /// follows its widget from frame to frame, and the OS pointer hides
     /// while the pad drives.
     pub(super) fn pad_menu_frame(&mut self, event_loop: &dyn EventLoopCtl) {
+        self.pad_steam_keyboard_answer();
         let now = Instant::now();
         let seconds = self
             .pad
@@ -1124,6 +1128,7 @@ impl Game<'_> {
             menu.nudge = None;
             menu.osk = None;
             menu.osk_dismissed = false;
+            menu.steam_keyboard = None;
             self.pad_show_os_pointer(true);
             return;
         }
@@ -1918,17 +1923,38 @@ impl Game<'_> {
     fn pad_open_keyboard(&mut self) {
         // Without xdg-open (macOS, Windows), Horizon's keyboard instead.
         if gamepad::steam_keyboard(self.settings.controller.keyboard)
-            && std::process::Command::new("xdg-open")
+            && let Ok(child) = std::process::Command::new("xdg-open")
                 .arg("steam://open/keyboard")
                 .stdin(std::process::Stdio::null())
                 .stdout(std::process::Stdio::null())
                 .stderr(std::process::Stdio::null())
                 .spawn()
-                .is_ok()
         {
+            self.pad.menu.steam_keyboard = Some((child, self.screen));
             return;
         }
         self.pad.menu.osk = Some(Keyboard::default());
+    }
+
+    /// If xdg-open couldn't hand Steam's keyboard link to a handler, use the
+    /// built-in keyboard instead. A successful handoff cannot prove Steam
+    /// displayed its keyboard, so only process failure is actionable.
+    fn pad_steam_keyboard_answer(&mut self) {
+        let Some((screen, failed)) = (|| {
+            let (child, screen) = self.pad.menu.steam_keyboard.as_mut()?;
+            match child.try_wait() {
+                Ok(None) => None,
+                Ok(Some(status)) => Some((*screen, !status.success())),
+                Err(_) => Some((*screen, true)),
+            }
+        })() else {
+            return;
+        };
+        self.pad.menu.steam_keyboard = None;
+        if steam_keyboard_fallback(failed, self.screen == screen, self.pad.menu.osk.is_some()) {
+            log::warn!("Controllers: Steam's keyboard didn't open; Horizon's opens instead");
+            self.pad.menu.osk = Some(Keyboard::default());
+        }
     }
 
     /// Chat or a sign opened by the pad (either menu mode): the keyboard
@@ -2085,6 +2111,10 @@ impl Game<'_> {
     }
 }
 
+fn steam_keyboard_fallback(failed: bool, same_screen: bool, osk_open: bool) -> bool {
+    failed && same_screen && !osk_open
+}
+
 /// Whether the keyboard opens by itself over chat or a sign: the pad is in
 /// use and the screen has been open for a few polls, and it is neither
 /// open nor dismissed already. Independent of the menu mode.
@@ -2131,6 +2161,14 @@ mod tests {
         assert!(!osk_auto_opens(false, true, true, 5, true));
         assert!(!osk_auto_opens(true, false, true, 5, true));
         assert!(!osk_auto_opens(false, false, true, 5, false));
+    }
+
+    #[test]
+    fn failed_steam_keyboard_handoff_falls_back_only_on_the_original_screen() {
+        assert!(steam_keyboard_fallback(true, true, false));
+        assert!(!steam_keyboard_fallback(false, true, false));
+        assert!(!steam_keyboard_fallback(true, false, false));
+        assert!(!steam_keyboard_fallback(true, true, true));
     }
 
     #[test]

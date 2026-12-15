@@ -264,8 +264,10 @@ impl Game<'_> {
             self.send_pack_status(p.id, action::INVALID_URL);
             return;
         }
-        let setting = self.server_setting();
-        let prompt = Prompt::for_server(setting);
+        // A push belongs to the current session. The server-list setting was
+        // already applied by `server_packs_connect`; looking it up again can
+        // disagree with a direct join or with an answer given in this session.
+        let prompt = self.server_packs.packs.prompt();
         if prompt != Prompt::Pending && (!p.required || prompt != Prompt::Declined) {
             self.server_packs
                 .packs
@@ -293,14 +295,6 @@ impl Game<'_> {
             Some(id) => self.server_packs.packs.pop(id),
             None => self.server_packs.packs.pop_all(),
         }
-    }
-    /// The joined server's entry in the server list: its `acceptTextures`.
-    fn server_setting(&self) -> Option<bool> {
-        let address = self.server_packs.address.as_deref()?;
-        servers::load(&multiplayer::servers_file(&saves()))
-            .into_iter()
-            .find(|s| s.ip == address)?
-            .accept_textures
     }
     fn send_pack_status(&self, id: u128, status: i32) {
         if let Some(r) = &self.remote {
@@ -591,6 +585,80 @@ impl Game<'_> {
 mod tests {
     use super::*;
     use download::Progress::*;
+
+    #[test]
+    #[ignore = "needs prepared resources in HORIZON_TEST_RESOURCES"]
+    fn pack_push_uses_the_current_session_prompt_and_updates_an_open_prompt() {
+        use super::super::{Audio, Game, Options, Progress, Settings, load_resources};
+        use horizon_core::nbt::Tag;
+
+        let root = PathBuf::from(std::env::var_os("HORIZON_TEST_RESOURCES").unwrap());
+        let settings = Settings::default();
+        let loaded = load_resources(
+            root.clone(),
+            None,
+            &root,
+            &settings,
+            std::time::Instant::now(),
+            false,
+            true,
+            &Progress::new(),
+            &mut |_, _| unreachable!("no menu handoff"),
+        )
+        .unwrap();
+        let mut options = Options::parse(std::iter::empty()).unwrap().unwrap();
+        options.resources = root.clone();
+        let mut game = Game::new(
+            &loaded.resources,
+            loaded.pack,
+            loaded.gui.unwrap(),
+            options,
+            settings,
+            Audio::silent(&root),
+            None,
+        )
+        .unwrap();
+
+        // Direct joins have no matching servers.dat setting. The active session
+        // prompt, not a second lookup of that file, governs subsequent pushes.
+        game.server_packs.address = None;
+        game.server_packs.packs.connect(Prompt::Pending);
+        game.handle_pack_push(ResourcePackPush {
+            id: 1,
+            url: "https://example.com/a.zip".into(),
+            hash: "0".repeat(40),
+            required: true,
+            prompt: Some(Tag::String("First".into())),
+        });
+        game.handle_pack_push(ResourcePackPush {
+            id: 2,
+            url: "https://example.com/b.zip".into(),
+            hash: "1".repeat(40),
+            required: false,
+            prompt: None,
+        });
+        let open = game.server_packs.prompt.as_ref().unwrap();
+        assert!(!open.required);
+        assert!(open.prompt.is_none());
+        assert_eq!(open.requests.len(), 2);
+
+        game.server_packs.prompt = None;
+        game.server_packs.packs.allow();
+        game.handle_pack_push(ResourcePackPush {
+            id: 3,
+            url: "https://example.com/c.zip".into(),
+            hash: "2".repeat(40),
+            required: false,
+            prompt: None,
+        });
+        assert!(game.server_packs.prompt.is_none());
+        assert!(
+            game.server_packs
+                .packs
+                .take_replies()
+                .contains(&(3, action::ACCEPTED))
+        );
+    }
 
     fn notifier(total: usize, events: &[download::Progress]) -> PackNotifier {
         let (send, receive) = std::sync::mpsc::channel();

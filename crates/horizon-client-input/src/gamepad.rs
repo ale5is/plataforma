@@ -473,14 +473,22 @@ impl TextKeyboard {
 }
 
 /// Whether A on a text field asks Steam for its keyboard
-/// (`steam://open/keyboard`) instead of opening Horizon's: chosen, or `Auto`
-/// on a Steam Deck (Steam sets `SteamDeck=1` for the games it starts).
+/// (`steam://open/keyboard`) instead of opening Horizon's. Steam must have
+/// started the game; Auto additionally requires a Steam Deck.
 pub fn steam_keyboard(choice: TextKeyboard) -> bool {
-    match choice {
-        TextKeyboard::Steam => true,
-        TextKeyboard::Horizon => false,
-        TextKeyboard::Auto => std::env::var("SteamDeck").is_ok_and(|v| v == "1"),
-    }
+    steam_keyboard_in(choice, |name| std::env::var(name).ok())
+}
+
+fn steam_keyboard_in(choice: TextKeyboard, var: impl Fn(&str) -> Option<String>) -> bool {
+    let under_steam = ["SteamGameId", "SteamAppId"]
+        .iter()
+        .any(|name| var(name).is_some_and(|value| !value.is_empty()));
+    under_steam
+        && match choice {
+            TextKeyboard::Steam => true,
+            TextKeyboard::Horizon => false,
+            TextKeyboard::Auto => var("SteamDeck").is_some_and(|value| value == "1"),
+        }
 }
 
 /// The controller settings (`horizon-controller.txt`).
@@ -1811,6 +1819,29 @@ mod tests {
     }
 
     #[test]
+    fn steam_keyboard_requires_steam_and_auto_requires_a_deck() {
+        let env = |vars: &'static [(&'static str, &'static str)]| {
+            move |name: &str| {
+                vars.iter()
+                    .find(|(key, _)| *key == name)
+                    .map(|(_, value)| value.to_string())
+            }
+        };
+        let steam = env(&[("SteamGameId", "123")]);
+        let deck = env(&[("SteamAppId", "123"), ("SteamDeck", "1")]);
+        let outside = env(&[]);
+        assert!(super::steam_keyboard_in(TextKeyboard::Steam, steam));
+        assert!(super::steam_keyboard_in(TextKeyboard::Auto, deck));
+        assert!(!super::steam_keyboard_in(TextKeyboard::Auto, env(&[("SteamGameId", "123")])));
+        assert!(!super::steam_keyboard_in(TextKeyboard::Horizon, deck));
+        assert!(!super::steam_keyboard_in(TextKeyboard::Steam, outside));
+        assert!(!super::steam_keyboard_in(
+            TextKeyboard::Auto,
+            env(&[("SteamGameId", ""), ("SteamDeck", "1")])
+        ));
+    }
+
+    #[test]
     fn focus_follows_vanilla_arrow_navigation() {
         // An options screen: two columns of 150-wide buttons 20 high with
         // 4 pixels between rows, a full-width Done button under them.
@@ -1956,7 +1987,6 @@ mod tests {
             PadSettings::parse(&s.serialize()).keyboard,
             TextKeyboard::Horizon
         );
-        assert!(steam_keyboard(TextKeyboard::Steam) && !steam_keyboard(TextKeyboard::Horizon));
     }
 
     #[test]
