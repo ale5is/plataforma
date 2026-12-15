@@ -20,8 +20,16 @@ impl Launcher {
         let instance = self.selected_instance()?;
         let (home, name) = (instance.home.clone(), instance.name.clone());
         self.load_packs_list(home.clone(), cx);
-        let resource = if kind == PackKind::Resource { self.game_packs.resource.clone() } else { Vec::new() };
-        let shader = if kind == PackKind::Shader { self.game_packs.shader.clone() } else { Vec::new() };
+        let resource = if kind == PackKind::Resource {
+            self.game_packs.resource.clone()
+        } else {
+            Vec::new()
+        };
+        let shader = if kind == PackKind::Shader {
+            self.game_packs.shader.clone()
+        } else {
+            Vec::new()
+        };
         let count = resource.len() + shader.len();
         // The whole tab takes dropped packs, lit as a row under the pointer while one is over it.
         let mut body = div()
@@ -54,8 +62,12 @@ impl Launcher {
                         .flex()
                         .gap(px(4.))
                         .child(match kind {
-                            PackKind::Resource => tr("No resource packs. Find them on the Mods page under Modrinth."),
-                            PackKind::Shader => tr("No shaders. Find them on the Mods page under Modrinth."),
+                            PackKind::Resource => {
+                                tr("No resource packs. Find them on the Mods page under Modrinth.")
+                            }
+                            PackKind::Shader => {
+                                tr("No shaders. Find them on the Mods page under Modrinth.")
+                            }
                         })
                         .child(ui::link("packs-add", tr("Add pack…")).on_click(add())),
                 ),

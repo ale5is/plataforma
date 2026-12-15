@@ -124,16 +124,12 @@ impl Launcher {
     }
 
     /// How many resource and shader packs the selected instance has.
-    pub(super) fn pack_counts(
-        &mut self,
-        cx: &mut Context<Self>,
-    ) -> Option<(usize, usize)> {
+    pub(super) fn pack_counts(&mut self, cx: &mut Context<Self>) -> Option<(usize, usize)> {
         let home = self.selected_instance()?.home.clone();
         self.load_packs_list(home, cx);
-        self.game_packs.arrived.then_some((
-            self.game_packs.resource.len(),
-            self.game_packs.shader.len(),
-        ))
+        self.game_packs
+            .arrived
+            .then_some((self.game_packs.resource.len(), self.game_packs.shader.len()))
     }
 
     /// Home's Resource packs or Shaders tab for the selected instance.
@@ -158,7 +154,7 @@ impl Launcher {
                 )),
             )
             .child(
-                    tab_action("packs-folder", "Open folder", &t).on_click(move |_, _, cx| {
+                tab_action("packs-folder", "Open folder", &t).on_click(move |_, _, cx| {
                     let dir = home.join(kind.folder());
                     let _ = std::fs::create_dir_all(&dir);
                     crate::glass_toast::open(cx, &dir);
@@ -192,7 +188,9 @@ impl Launcher {
                 &t,
             ));
         }
-        let resource = (kind == PackKind::Resource).then(|| self.game_packs.resource.clone()).unwrap_or_default();
+        let resource = (kind == PackKind::Resource)
+            .then(|| self.game_packs.resource.clone())
+            .unwrap_or_default();
         // Each group's title and its empty line share a plate, like the rows below them.
         let mut head = plate(&t)
             .flex()
@@ -201,7 +199,13 @@ impl Launcher {
             .px(px(12.))
             .py(px(8.))
             .mt(px(4.))
-            .child(caps(match kind { PackKind::Resource => tr("Resource packs"), PackKind::Shader => tr("Shader packs") }).text_color(t.muted));
+            .child(
+                caps(match kind {
+                    PackKind::Resource => tr("Resource packs"),
+                    PackKind::Shader => tr("Shader packs"),
+                })
+                .text_color(t.muted),
+            );
         let has_packs = match kind {
             PackKind::Resource => !resource.is_empty(),
             PackKind::Shader => !self.game_packs.shader.is_empty(),
@@ -211,7 +215,9 @@ impl Launcher {
                 tr("Loading packs…")
             } else {
                 match kind {
-                    PackKind::Resource => tr("None yet: drop a .zip here, or find some on the Mods page."),
+                    PackKind::Resource => {
+                        tr("None yet: drop a .zip here, or find some on the Mods page.")
+                    }
                     PackKind::Shader => tr("None yet: drop a .hshader or a shader pack .zip here."),
                 }
             };
