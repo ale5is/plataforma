@@ -18,12 +18,13 @@ This is **Horizon Offline Launcher** (`gerdaroot/Horizon-Offline-Launcher`), a f
   the dedicated launcher key (`crates/horizon-release-sign/pavohorizon-launcher-keys.txt` and
   `PAVOHORIZON_LAUNCHER_SIGNING_KEY`). The launcher updates itself unless
   `HORIZON_LAUNCHER_NO_SELF_UPDATE=1`.
-- **Official PavoHorizon game client** is a separate unsigned Windows x64 package published at the
-  single mutable GitHub Release tag `client`. Its title carries the SemVer (`PavoHorizon client@X.Y.Z`)
-  and its only install asset is `PavoHorizon-client-windows-x64.zip`. The launcher reads only
-  `/releases/tags/client`, checks GitHub's SHA-256 asset digest at download and again before install,
-  and does not require a client signing key or `SHA256SUMS.sig`. The digest detects corruption; it is
-  not cryptographic authentication. Publish manually from protected `main` with
+- **Official PavoHorizon game client** is a separate unsigned Windows x64 package. Each version has
+  its own immutable GitHub Release tag `client@<SemVer>` and title `PavoHorizon client@<SemVer>`;
+  the only install asset is `PavoHorizon-client-windows-x64.zip`. The launcher reads the release
+  catalog and considers only `client@...` tags. There is no mutable `client` channel or stable-channel
+  fallback, and client selection does not inspect GitHub's stable/prerelease flag. It checks GitHub's
+  SHA-256 asset digest at download and again before install; this detects corruption, not authenticity.
+  No client signing key or `SHA256SUMS.sig` is required. Publish manually from protected `main` with
   `.github/workflows/publish-client.yml`; the workflow verifies the pinned upstream reference
   Nightly before using its complete game-file layout as a build input. The package itself is
   self-contained and contains no Minecraft JARs.

@@ -51,8 +51,8 @@ permissions:
   contents: read
 
 concurrency:
-  # Serialize main-branch pushes and the retry schedule so a scheduled build
-  # cannot race a just-started stable publication for the same client commit.
+  # Serialize main-branch pushes and the retry schedule so version allocation
+  # cannot race another build for the same client commit.
   group: pavohorizon-client-package-v2-${{ github.ref }}
   cancel-in-progress: false
 
@@ -89,7 +89,7 @@ jobs:
                   and .status == "in_progress"))
                 | sort_by(.created_at) | last | .id // empty' <<< "$active_runs")"
               [[ -n "$active_id" ]] || break
-              echo "Waiting for active client build $active_id before allocating another stable version (attempt $attempt/360)..."
+              echo "Waiting for active client build $active_id before allocating another client@ version (attempt $attempt/360)..."
               sleep 15
             done
             if [[ -n "$active_id" ]]; then
@@ -97,18 +97,39 @@ jobs:
               exit 1
             fi
           fi
-          latest_client_sha="$(git ls-remote --tags origin refs/tags/client | awk 'NR == 1 { print $1 }')"
+          latest_client_sha="$(git ls-remote --tags origin 'refs/tags/client@*' | python3 -c '
+          import re, sys
+          tags = {}
+          pattern = re.compile(r"client@((0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))")
+          for line in sys.stdin:
+              sha, ref = line.split()
+              peeled = ref.endswith("^{}")
+              if peeled:
+                  ref = ref[:-3]
+              tag = ref.removeprefix("refs/tags/")
+              match = pattern.fullmatch(tag)
+              if not match:
+                  continue
+              version = tuple(map(int, match.group(1).split(".")))
+              current = tags.get(tag)
+              if current is None:
+                  tags[tag] = [version, sha]
+              elif peeled:
+                  current[1] = sha
+          if tags:
+              print(max(tags.values(), key=lambda entry: entry[0])[1])
+          ' )"
           if [[ -n "$latest_client_sha" ]]; then
             git fetch --no-tags origin "$latest_client_sha"
             if git merge-base --is-ancestor "$HEAD_SHA" "$latest_client_sha"; then
-              echo "Client commit $HEAD_SHA is already included in the published stable client; skipping."
+              echo "Client commit $HEAD_SHA is already included in a published client@ version; skipping."
               echo "should_build=false" >> "$GITHUB_OUTPUT"
               exit 0
             fi
             if [[ "$EVENT_NAME" == "schedule" ]]; then
               changed_files="$(git diff --name-only "$latest_client_sha" "$HEAD_SHA")"
               if ! grep -Eq '^(Cargo\.toml|Cargo\.lock|LICENSE|THIRD_PARTY_NOTICES\.md|\.github/scripts/package-pavohorizon-windows\.ps1|crates/|mods/horizon/src/|native-hooks\.json|research-lock\.json|tools/prepare_native_client\.py|tools/ci/(download-reference-client\.sh|prepare-pavohorizon-exporters\.py|verify-pavohorizon-exporters\.py|reference-client-release-key\.txt))' <<< "$changed_files"; then
-                echo "No client source or package-input changes since the latest stable build; skipping scheduled client compilation."
+                echo "No client source or package-input changes since the latest client@ build; skipping scheduled client compilation."
                 echo "should_build=false" >> "$GITHUB_OUTPUT"
                 exit 0
               fi
@@ -158,13 +179,13 @@ jobs:
           pattern = re.compile(r"PavoHorizon client@((0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))")
           versions = []
           for release in releases:
-              if release.get("draft") or release.get("prerelease"):
+              if release.get("draft"):
                   continue
               match = pattern.fullmatch(release.get("name") or "")
               if not match:
                   continue
               version = match.group(1)
-              if release.get("tag_name") not in ("client", "client@" + version):
+              if release.get("tag_name") != "client@" + version:
                   continue
               parts = tuple(map(int, version.split(".")))
               if parts[0] < 1000 and all(part <= 2**64 - 1 for part in parts):
@@ -182,7 +203,7 @@ jobs:
           print(f"{major}.{minor}.{patch}")
           '@
           $version = python -c $script $releaseFile $env:GITHUB_EVENT_NAME $env:GITHUB_REF $env:EVENT_ACTION $env:PULL_REQUEST_MERGED
-          if ($LASTEXITCODE -ne 0 -or !$version) { throw "Could not determine the next stable PavoHorizon client version" }
+          if ($LASTEXITCODE -ne 0 -or !$version) { throw "Could not determine the next PavoHorizon client@ version" }
           "CLIENT_VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
 
@@ -226,7 +247,7 @@ jobs:
         run: |
           & ".github/scripts/package-pavohorizon-windows.ps1" -Version $env:CLIENT_VERSION -Commit $env:GITHUB_SHA -BaseArchive $env:PAVOHORIZON_BASE_ARCHIVE
 
-      - name: Validate stable package and prepare manual-publish checksum
+      - name: Validate versioned client package and prepare manual-publish checksum
         shell: pwsh
         env:
           CLIENT_VERSION: ${{ steps.client_version.outputs.version }}
@@ -372,20 +393,20 @@ jobs:
           pattern = re.compile(r"PavoHorizon client@((0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))")
           versions = []
           for release in releases:
-              if release.get("draft") or release.get("prerelease"):
+              if release.get("draft"):
                   continue
               match = pattern.fullmatch(release.get("name") or "")
               if not match:
                   continue
               version = match.group(1)
-              if release.get("tag_name") not in ("client", "client@" + version):
+              if release.get("tag_name") != "client@" + version:
                   continue
               parts = tuple(map(int, version.split(".")))
               if parts[0] < 1000 and all(part <= 2**64 - 1 for part in parts):
                   versions.append(parts)
           requested = tuple(map(int, sys.argv[2].split(".")))
           if not versions or requested <= max(versions):
-              raise SystemExit(f"New client version {sys.argv[2]} must be greater than every published stable client release.")
+              raise SystemExit(f"New client@ version {sys.argv[2]} must be greater than every published client@ version.")
           if any(release.get("tag_name") == "client@" + sys.argv[2] for release in releases):
               raise SystemExit(f"Immutable client tag client@{sys.argv[2]} already exists.")
           PY
@@ -415,7 +436,7 @@ jobs:
           body: |
             Official PavoHorizon Windows x64 client release.
 
-            This version has its own immutable tag; earlier stable versions remain available for rollback.
+            This version has its own immutable tag; earlier client@ versions remain available for rollback.
             The ZIP is unsigned. SHA-256 detects accidental corruption only; it is not a digital signature.
             Minecraft JAR files are not bundled; required game files are prepared from the player's own Minecraft installation.
           files: |
@@ -423,52 +444,4 @@ jobs:
             dist/SHA256SUMS
           fail_on_unmatched_files: true
           draft: false
-          prerelease: false
           make_latest: false
-
-      - name: Move mutable client channel tag after immutable release is published
-        shell: bash
-        run: |
-          set -euo pipefail
-          git tag -f client "$GITHUB_SHA"
-          git push origin refs/tags/client --force
-
-      - name: Remove old assets from the mutable client channel
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          release_id="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/client" --jq '.id' 2>/dev/null || true)"
-          if [[ -z "$release_id" ]]; then
-            echo "No existing mutable client release; nothing to replace."
-            exit 0
-          fi
-          for name in PavoHorizon-client-windows-x64.zip SHA256SUMS; do
-            asset_id="$(gh api "repos/$GITHUB_REPOSITORY/releases/$release_id/assets" \
-              --jq ".[] | select(.name == \"$name\") | .id" | head -n 1)"
-            if [[ -n "$asset_id" ]]; then
-              gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/assets/$asset_id"
-              echo "Removed previous mutable channel asset $name."
-            fi
-          done
-
-      - name: Publish the stable client channel release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: client
-          target_commitish: ${{ github.sha }}
-          name: PavoHorizon client@${{ needs.build.outputs.client_version }}
-          body: |
-            Official PavoHorizon Windows x64 client release.
-
-            This version has its own immutable tag; earlier client releases remain available for rollback.
-            The ZIP is unsigned. SHA-256 is provided only to detect accidental corruption, not as a digital signature.
-            Minecraft JAR files are not bundled; required game files are prepared from the player's own Minecraft installation.
-          files: |
-            dist/PavoHorizon-client-windows-x64.zip
-            dist/SHA256SUMS
-          fail_on_unmatched_files: true
-          draft: false
-          prerelease: false
-          make_latest: true

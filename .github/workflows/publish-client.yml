@@ -1,10 +1,10 @@
-name: Publish unsigned PavoHorizon Windows x64 client channel
+name: Publish unsigned versioned PavoHorizon Windows x64 client
 
 on:
   workflow_dispatch:
     inputs:
       version:
-        description: Stable client version to publish (MAJOR.MINOR.PATCH)
+        description: Version to publish as client@MAJOR.MINOR.PATCH
         required: true
         type: string
 
@@ -12,7 +12,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: pavohorizon-client-channel
+  group: pavohorizon-client-versioned-release
   cancel-in-progress: false
 
 jobs:
@@ -36,7 +36,7 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$CLIENT_VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || {
-            echo "::error::Use a stable MAJOR.MINOR.PATCH version."
+            echo "::error::Use MAJOR.MINOR.PATCH for the immutable client@ tag."
             exit 1
           }
           python - "$CLIENT_VERSION" <<'PY'
@@ -66,20 +66,20 @@ jobs:
           pattern = re.compile(r"PavoHorizon client@((0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))")
           versions = []
           for release in releases:
-              if release.get("draft") or release.get("prerelease"):
+              if release.get("draft"):
                   continue
               match = pattern.fullmatch(release.get("name") or "")
               if not match:
                   continue
               version = match.group(1)
-              if release.get("tag_name") not in ("client", "client@" + version):
+              if release.get("tag_name") != "client@" + version:
                   continue
               parts = tuple(map(int, version.split(".")))
               if parts[0] < 1000 and all(part <= 2**64 - 1 for part in parts):
                   versions.append(parts)
           requested = tuple(map(int, sys.argv[2].split(".")))
           if not versions or requested <= max(versions):
-              raise SystemExit(f"New client version {sys.argv[2]} must be greater than every published stable client release.")
+              raise SystemExit(f"New client@ version {sys.argv[2]} must be greater than every published client@ version.")
           if any(release.get("tag_name") == "client@" + sys.argv[2] for release in releases):
               raise SystemExit(f"Immutable client tag client@{sys.argv[2]} already exists.")
           PY
@@ -216,20 +216,20 @@ jobs:
           pattern = re.compile(r"PavoHorizon client@((0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))")
           versions = []
           for release in releases:
-              if release.get("draft") or release.get("prerelease"):
+              if release.get("draft"):
                   continue
               match = pattern.fullmatch(release.get("name") or "")
               if not match:
                   continue
               version = match.group(1)
-              if release.get("tag_name") not in ("client", "client@" + version):
+              if release.get("tag_name") != "client@" + version:
                   continue
               parts = tuple(map(int, version.split(".")))
               if parts[0] < 1000 and all(part <= 2**64 - 1 for part in parts):
                   versions.append(parts)
           requested = tuple(map(int, sys.argv[2].split(".")))
           if not versions or requested <= max(versions):
-              raise SystemExit(f"New client version {sys.argv[2]} must be greater than every published stable client release.")
+              raise SystemExit(f"New client@ version {sys.argv[2]} must be greater than every published client@ version.")
           if any(release.get("tag_name") == "client@" + sys.argv[2] for release in releases):
               raise SystemExit(f"Immutable client tag client@{sys.argv[2]} already exists.")
           PY
@@ -251,5 +251,4 @@ jobs:
             dist/SHA256SUMS
           fail_on_unmatched_files: true
           draft: false
-          prerelease: false
           make_latest: false

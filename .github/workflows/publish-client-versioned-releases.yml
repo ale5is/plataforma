@@ -91,7 +91,7 @@ jobs:
             local version commit product platform architecture minecraft_version
             read -r version commit product platform architecture minecraft_version < "$dir/build-fields.txt"
             [[ "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || {
-              echo "::error::Invalid stable client version in package metadata: $version"
+              echo "::error::Invalid client@ version in package metadata: $version"
               return 1
             }
             [[ "$product" == "PavoHorizon" && "$platform" == "windows" &&
@@ -158,7 +158,7 @@ jobs:
             gh release create "$tag" "$archive" "$sums" \
               --repo "$GITHUB_REPOSITORY" \
               --title "PavoHorizon client@$version" \
-              --notes "Official unsigned PavoHorizon Windows x64 client release. This version has its own immutable tag; earlier stable versions remain available for rollback. SHA-256 detects accidental corruption only; it is not a digital signature. Minecraft JAR files are not bundled." \
+              --notes "Official unsigned PavoHorizon Windows x64 client release. This version has its own immutable client@ tag; earlier versions remain available for rollback. SHA-256 detects accidental corruption only; it is not a digital signature. Minecraft JAR files are not bundled." \
               --verify-tag || { echo "::error::Could not create immutable release $tag"; return 1; }
             local release_id
             release_id="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" --jq '.id')" || { echo "::error::Could not verify created release $tag"; return 1; }
