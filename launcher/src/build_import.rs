@@ -34,7 +34,7 @@ const MAX_PACKAGE_BYTES: u64 = 4 << 30;
 const MAX_PACKAGE_ENTRIES: usize = 100_000;
 const MAX_UPSTREAM_SDK_BYTES: u64 = 1 << 20;
 
-/// An immutable, versioned PavoHorizon client release (`client@MAJOR.MINOR.PATCH`).
+/// An immutable, versioned PavoHorizon client release (`client@SEMVER`).
 #[derive(Clone, Debug)]
 pub struct RemoteRelease {
     /// Version encoded in the release name (for example `client@1.0.3`).
@@ -62,7 +62,7 @@ pub fn remote_releases() -> Result<Vec<RemoteRelease>, String> {
     parse_remote_releases(&releases)
 }
 
-/// Keeps only valid `client@MAJOR.MINOR.PATCH` releases and sorts them by SemVer descending.
+/// Keeps only valid `client@SEMVER` releases and sorts them by SemVer descending.
 fn parse_remote_releases(releases: &serde_json::Value) -> Result<Vec<RemoteRelease>, String> {
     let list = releases
         .as_array()
@@ -87,7 +87,7 @@ fn parse_remote_releases(releases: &serde_json::Value) -> Result<Vec<RemoteRelea
     });
     if versioned.is_empty() {
         return Err(
-            "No published PavoHorizon client@MAJOR.MINOR.PATCH release is available.".into(),
+            "No published PavoHorizon client@SEMVER release is available.".into(),
         );
     }
     Ok(versioned)
@@ -98,10 +98,9 @@ fn parse_remote_release(release: &serde_json::Value) -> Result<RemoteRelease, St
     let release_tag = release["tag_name"]
         .as_str()
         .ok_or_else(|| "The PavoHorizon client release has no Git tag.".to_string())?;
-    if !release_tag.starts_with("client@")
-        || release["draft"].as_bool() != Some(false)
-        || release["prerelease"].as_bool() != Some(false)
-    {
+    // The client catalog is keyed only by immutable `client@...` tags. Do not
+    // classify or filter versions by GitHub's stable/prerelease channel flag.
+    if !release_tag.starts_with("client@") || release["draft"].as_bool() != Some(false) {
         return Err("The PavoHorizon versioned client release tag is unavailable.".into());
     }
     let name = release["name"]
@@ -111,11 +110,11 @@ fn parse_remote_release(release: &serde_json::Value) -> Result<RemoteRelease, St
         .strip_prefix("PavoHorizon client@")
         .filter(|version| {
             semver::Version::parse(version).is_ok_and(|parsed| {
-                parsed.major < 1000 && parsed.pre.is_empty() && parsed.build.is_empty()
+                parsed.major < 1000
             })
         })
         .ok_or_else(|| {
-            "The client release name must contain a numeric client@MAJOR.MINOR.PATCH version."
+            "The client release name must contain a valid client@SemVer version."
                 .to_string()
         })?;
     let tag = format!("client@{version}");
@@ -1129,12 +1128,12 @@ fn pavo_record(base: Option<&str>, sha256: &str, release_tag: &str) -> serde_jso
     })
 }
 
-/// Official client tags use exactly `client@MAJOR.MINOR.PATCH`.
+/// Official client tags use `client@` followed by a valid SemVer version.
 fn is_versioned_client_tag(tag: &str) -> bool {
     tag.strip_prefix("client@")
         .and_then(|version| semver::Version::parse(version).ok())
         .is_some_and(|version| {
-            version.major < 1000 && version.pre.is_empty() && version.build.is_empty()
+            version.major < 1000
         })
 }
 
@@ -1882,16 +1881,17 @@ mod tests {
                 .iter()
                 .map(|release| release.tag.as_str())
                 .collect::<Vec<_>>(),
-            ["client@1.0.3", "client@1.0.0"]
+            ["client@1.0.4-rc.1", "client@1.0.3", "client@1.0.0"]
         );
-        assert!(releases[0].url.contains("/download/client@1.0.3/"));
-        assert!(releases[1].url.contains("/download/client@1.0.0/"));
+        assert!(releases[0].url.contains("/download/client@1.0.4-rc.1/"));
+        assert!(releases[1].url.contains("/download/client@1.0.3/"));
+        assert!(releases[2].url.contains("/download/client@1.0.0/"));
         assert!(parse_remote_release(&legacy_alias).is_err());
         assert!(parse_remote_releases(&serde_json::json!([legacy_alias])).is_err());
     }
 
     #[test]
-    fn versioned_client_release_rejects_wrong_tag_draft_and_prerelease() {
+    fn versioned_client_release_rejects_wrong_tag_and_draft_but_ignores_channel_flag() {
         let mut release = client_release_fixture();
         release["tag_name"] = serde_json::json!("client@1.0.1");
         assert!(parse_remote_release(&release).is_err());
@@ -1902,7 +1902,7 @@ mod tests {
 
         let mut release = client_release_fixture();
         release["prerelease"] = serde_json::json!(true);
-        assert!(parse_remote_release(&release).is_err());
+        assert_eq!(parse_remote_release(&release).unwrap().tag, "client@1.0.0");
     }
 
     #[test]
@@ -2319,8 +2319,13 @@ mod tests {
     }
 
     #[test]
-    fn only_numeric_semver_client_tags_are_official() {
-        for tag in ["client@1.0.0", "client@2.3.14"] {
+    fn only_semver_client_tags_are_official() {
+        for tag in [
+            "client@1.0.0",
+            "client@2.3.14",
+            "client@1.0.0-rc.1",
+            "client@2.3.14+build.5",
+        ] {
             assert!(is_versioned_client_tag(tag), "{tag}");
         }
         for tag in [
@@ -2328,11 +2333,10 @@ mod tests {
             "client-build-12345",
             "build-2026-12-01",
             "client@1.0",
-            "client@1.0.0-rc.1",
             "client@01.0.0",
             "client@1.0.0.1",
             "client@999999999999999999999999999999999999.0.0",
-            "client@1.0.0+metadata",
+            "client@1.0.0-",
         ] {
             assert!(!is_versioned_client_tag(tag), "{tag}");
         }
