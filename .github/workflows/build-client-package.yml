@@ -127,7 +127,7 @@ jobs:
             crates ':(exclude)crates/horizon-release-sign/**'
             mods/horizon/src native-hooks.json research-lock.json
             tools/prepare_native_client.py
-            tools/ci ':(exclude)tools/ci/sign_release.sh'
+            tools/ci ':(exclude)tools/ci/sign_release.sh' ':(exclude)tools/ci/ignored-tests/**'
             scripts
           )
           if [[ -n "$latest_client_sha" ]]; then
