@@ -667,7 +667,11 @@ mod tests {
             now += RETRY_INTERVAL;
         }
         budget.opened(now);
-        assert_eq!(budget.reopen_at(now), None, "fifth rapid loss stops retries");
+        assert_eq!(
+            budget.reopen_at(now),
+            None,
+            "fifth rapid loss stops retries"
+        );
 
         // A user-requested scan is a fresh chance for a reconnected controller.
         budget.reset();

@@ -414,12 +414,18 @@ fn check(sampler: &str, stage: Stage, scene: Scene, expected: [u8; 4]) {
     if hand {
         frame.hand = &quad;
     }
-    let actual = gpu.render(&mut post, &color, &depth, &frame, &mut |rp, list, _, _, _| {
-        if list == TerrainList::Solid || (water && list == TerrainList::Translucent) {
-            rp.set_vertex_buffer(0, vertices.slice(..));
-            rp.draw(0..6, 0..1);
-        }
-    });
+    let actual = gpu.render(
+        &mut post,
+        &color,
+        &depth,
+        &frame,
+        &mut |rp, list, _, _, _| {
+            if list == TerrainList::Solid || (water && list == TerrainList::Translucent) {
+                rp.set_vertex_buffer(0, vertices.slice(..));
+                rp.draw(0..6, 0..1);
+            }
+        },
+    );
     all_pixels(&actual, expected, &format!("{sampler} {stage:?} {scene:?}"));
 }
 
@@ -757,14 +763,18 @@ fn shadow_depth_filtering(nearest: &str) -> Option<Vec<[u8; 4]>> {
         });
     let hud = HudBatch::new(SIZE);
     let frame = fixture_frame(&hud);
-    Some(
-        gpu.render(&mut post, &color, &depth, &frame, &mut |rp, list, _, _, _| {
+    Some(gpu.render(
+        &mut post,
+        &color,
+        &depth,
+        &frame,
+        &mut |rp, list, _, _, _| {
             if list == TerrainList::ShadowSolid {
                 rp.set_vertex_buffer(0, vertices.slice(..));
                 rp.draw(0..6, 0..1);
             }
-        }),
-    )
+        },
+    ))
 }
 
 #[test]

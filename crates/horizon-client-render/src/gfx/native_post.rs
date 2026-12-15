@@ -207,9 +207,7 @@ pub fn reflection_size(size: [u32; 2]) -> [u32; 2] {
     if longest <= u64::from(MAX_REFLECTION_DIMENSION) {
         return half;
     }
-    half.map(|s| {
-        (u64::from(s) * u64::from(MAX_REFLECTION_DIMENSION) / longest).max(1) as u32
-    })
+    half.map(|s| (u64::from(s) * u64::from(MAX_REFLECTION_DIMENSION) / longest).max(1) as u32)
 }
 
 /// Seconds between frames past which the last one is forgotten (`NativeFrame::write`).

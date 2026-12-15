@@ -6662,7 +6662,9 @@ impl Renderer {
         );
         let n = u32::try_from(arrays.len()).ok()?;
         let Some(height) = size.checked_mul(n) else {
-            log::warn!("Horizon: LabPBR maps are too tall to stack; native shader packs see only the first array");
+            log::warn!(
+                "Horizon: LabPBR maps are too tall to stack; native shader packs see only the first array"
+            );
             return arrays.first().cloned();
         };
         let compatible = arrays.iter().enumerate().all(|(array, pair)| {

@@ -323,11 +323,7 @@ fn packed_size_and_animation(path: &Path) -> Option<((u32, u32), bool)> {
 /// The dimensions of a named texture in the default resource layer. Entity variants
 /// can be larger than the texture they replace; the atlas size gate follows the default
 /// dimensions, while the budget below still charges the pixels actually packed.
-fn named_default_size(
-    defaults: Option<&Path>,
-    name: &str,
-    animated: bool,
-) -> Option<(u32, u32)> {
+fn named_default_size(defaults: Option<&Path>, name: &str, animated: bool) -> Option<(u32, u32)> {
     let defaults = defaults?;
     let (namespace, path) = name.split_once(':').unwrap_or(("minecraft", name));
     if namespace != "minecraft"
@@ -414,11 +410,9 @@ fn within_budget(
             };
             let name = named.get(**p).map(String::as_str).unwrap_or_default();
             let particle = is_particle_texture(name);
-            let (gate_width, gate_height) = named_default_size(defaults, name, animated)
-                .unwrap_or((w, h));
-            if !particle
-                && (gate_width > MAX_PACKED_WIDTH || gate_height > MAX_PACKED_HEIGHT)
-            {
+            let (gate_width, gate_height) =
+                named_default_size(defaults, name, animated).unwrap_or((w, h));
+            if !particle && (gate_width > MAX_PACKED_WIDTH || gate_height > MAX_PACKED_HEIGHT) {
                 return false;
             }
             let Some(total) = u64::from(w)
@@ -3696,10 +3690,7 @@ mod tests {
         // 256 texels each: 600 holds two.
         let kept = within_budget(&refs, None, &HashMap::new(), 600);
         assert_eq!(kept, files[..2].iter().cloned().collect());
-        assert_eq!(
-            within_budget(&refs, None, &HashMap::new(), 768).len(),
-            3
-        );
+        assert_eq!(within_budget(&refs, None, &HashMap::new(), 768).len(), 3);
         // An oversized image is refused by the atlas and must not consume the
         // budget before smaller, valid variants are considered.
         let oversized = dir.join("a1_oversized.png");

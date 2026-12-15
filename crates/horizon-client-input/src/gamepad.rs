@@ -1832,7 +1832,10 @@ mod tests {
         let outside = env(&[]);
         assert!(super::steam_keyboard_in(TextKeyboard::Steam, steam));
         assert!(super::steam_keyboard_in(TextKeyboard::Auto, deck));
-        assert!(!super::steam_keyboard_in(TextKeyboard::Auto, env(&[("SteamGameId", "123")])));
+        assert!(!super::steam_keyboard_in(
+            TextKeyboard::Auto,
+            env(&[("SteamGameId", "123")])
+        ));
         assert!(!super::steam_keyboard_in(TextKeyboard::Horizon, deck));
         assert!(!super::steam_keyboard_in(TextKeyboard::Steam, outside));
         assert!(!super::steam_keyboard_in(

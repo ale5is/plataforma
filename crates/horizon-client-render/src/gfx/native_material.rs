@@ -704,10 +704,12 @@ mod tests {
     fn pbr_maps_wgsl_parses_with_a_non_reserved_array_identifier() {
         let module = naga::front::wgsl::parse_str(PBR_MAPS)
             .unwrap_or_else(|e| panic!("{}", e.emit_to_string(PBR_MAPS)));
-        assert!(module
-            .functions
-            .iter()
-            .any(|f| f.name.as_deref() == Some("horizon_block_pbr")));
+        assert!(
+            module
+                .functions
+                .iter()
+                .any(|f| f.name.as_deref() == Some("horizon_block_pbr"))
+        );
         assert!(PBR_MAPS.contains("let array_index = layer / per;"));
         assert!(PBR_MAPS.contains("f32(array_index)"));
         assert!(!PBR_MAPS.contains("let array ="));
@@ -733,9 +735,7 @@ mod tests {
             .map(|array| {
                 [0u8, 1].map(|map| {
                     let data: Vec<u8> = (0..2u8)
-                        .flat_map(|layer| {
-                            [value(array * 2 + layer, map), 0, 0, 255].repeat(4)
-                        })
+                        .flat_map(|layer| [value(array * 2 + layer, map), 0, 0, 255].repeat(4))
                         .collect();
                     device.create_texture_with_data(
                         &queue,
@@ -860,7 +860,11 @@ mod tests {
         let read: Vec<f32> = bytemuck::cast_slice(&rx.recv().unwrap()).to_vec();
         let byte = |v: f32| (v * 255.0).round() as u8;
         for layer in 0..4u8 {
-            assert_eq!(byte(read[layer as usize]), value(layer, 0), "normal layer {layer}");
+            assert_eq!(
+                byte(read[layer as usize]),
+                value(layer, 0),
+                "normal layer {layer}"
+            );
             assert_eq!(
                 byte(read[5 + layer as usize]),
                 value(layer, 1),

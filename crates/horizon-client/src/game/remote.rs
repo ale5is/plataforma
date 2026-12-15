@@ -10946,8 +10946,7 @@ mod tests {
     #[ignore = "needs prepared resources in HORIZON_TEST_RESOURCES"]
     fn npc_skin_survives_player_info_remove_and_dimension_change_resets_weather() {
         use super::super::{
-            Audio, Game, Options, Progress, Settings, execution_role::ExecutionRole,
-            load_resources,
+            Audio, Game, Options, Progress, Settings, execution_role::ExecutionRole, load_resources,
         };
         use horizon_client::skins::Textures;
         use horizon_protocol::{
@@ -10955,8 +10954,7 @@ mod tests {
             packets::play::{self, Clientbound as C},
         };
 
-        let root =
-            std::path::PathBuf::from(std::env::var_os("HORIZON_TEST_RESOURCES").unwrap());
+        let root = std::path::PathBuf::from(std::env::var_os("HORIZON_TEST_RESOURCES").unwrap());
         let settings = Settings::default();
         let loaded = load_resources(
             root.clone(),
