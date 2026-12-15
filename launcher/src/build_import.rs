@@ -1,12 +1,13 @@
-//! Game builds the player imports: a `horizon-client` they already have (one built on their
-//! fork's Actions, to try a merged change before the next Nightly), installed as its own
-//! version beside the releases. The program alone can't start: it needs a version folder's
-//! game files. So an import is a copy of an installed release or Nightly's folder (its
-//! research-lock.json, preparer sources and prepared resources) with the picked program in
-//! place of that version's own, as a native build is (`native_mods::install`).
+//! Local client builds the player imports: a `horizon-client` they already have (one built on
+//! their fork's Actions, to try a merged change before the next Nightly), installed as its own
+//! version beside the releases. The program alone can't start: it needs a version folder's game
+//! files. So a local import copies an installed release or Nightly's folder (its research-lock.json,
+//! preparer sources and prepared resources) with the picked program in place of that version's own,
+//! as a native build is (`native_mods::install`).
 //!
-//! Nothing signed it: the Versions page says so. Its tag (`imported-<date>-<sha>`) is no
-//! release's, so no update replaces it, prunes it or moves the selection off it.
+//! Player-supplied imports are not signed and are labelled as such. The official upstream Nightly
+//! has a separate path: its build-specific signature and signed SDK metadata are checked before
+//! the complete archive is installed as an optional external version.
 
 use crate::backend::{self, CLIENT};
 use crate::i18n::{tr, trf};
@@ -25,11 +26,15 @@ const MAX_PROGRAM: u64 = 1 << 30;
 
 const REMOTE_REPO: &str = "ale5is/plataforma";
 const REMOTE_ASSET: &str = "PavoHorizon-client-windows-x64.zip";
+const UPSTREAM_REPO: &str = "horizon-rust/horizon";
+const UPSTREAM_NIGHTLY_ASSET: &str = "horizon-windows-x64.zip";
+const UPSTREAM_SDK_ASSET: &str = "sdk.json";
+const OFFICIAL_NIGHTLY_RECORD: &str = "pavohorizon-official-nightly.json";
 const MAX_PACKAGE_BYTES: u64 = 4 << 30;
 const MAX_PACKAGE_ENTRIES: usize = 100_000;
+const MAX_UPSTREAM_SDK_BYTES: u64 = 1 << 20;
 
-/// An immutable, versioned PavoHorizon client release. The legacy `client` tag is
-/// still read for compatibility, but new packages use `client@MAJOR.MINOR.PATCH`.
+/// An immutable, versioned PavoHorizon client release (`client@SEMVER`).
 #[derive(Clone, Debug)]
 pub struct RemoteRelease {
     /// Version encoded in the release name (for example `client@1.0.3`).
@@ -43,8 +48,7 @@ pub struct RemoteRelease {
     pub sha256: String,
 }
 
-/// Reads the published stable client releases and returns them newest first.
-/// Versioned tags are immutable; the original `client` release remains a fallback.
+/// Reads the published versioned client releases and returns them newest first.
 pub fn remote_releases() -> Result<Vec<RemoteRelease>, String> {
     if !cfg!(all(target_os = "windows", target_arch = "x86_64")) {
         return Err("The published PavoHorizon client is currently for Windows x64.".into());
@@ -58,14 +62,12 @@ pub fn remote_releases() -> Result<Vec<RemoteRelease>, String> {
     parse_remote_releases(&releases)
 }
 
-/// Keeps valid stable client releases, preferring immutable versioned releases over the
-/// legacy mutable `client` channel when both describe the same version.
+/// Keeps only valid `client@SEMVER` releases and sorts them by SemVer descending.
 fn parse_remote_releases(releases: &serde_json::Value) -> Result<Vec<RemoteRelease>, String> {
     let list = releases
         .as_array()
         .ok_or_else(|| "GitHub returned an invalid PavoHorizon client release list.".to_string())?;
     let mut versioned = Vec::new();
-    let mut legacy = Vec::new();
     for release in list {
         match release["tag_name"].as_str() {
             Some(tag) if tag.starts_with("client@") => {
@@ -73,23 +75,7 @@ fn parse_remote_releases(releases: &serde_json::Value) -> Result<Vec<RemoteRelea
                     versioned.push(parsed);
                 }
             }
-            Some("client") => {
-                if let Ok(parsed) = parse_remote_release(release) {
-                    legacy.push(parsed);
-                }
-            }
             _ => {}
-        }
-    }
-    // The old channel's title is the only source of its version. Keep it as a fallback for
-    // versions that have not yet been migrated, but never let its mutable URL shadow an
-    // immutable client@X.Y.Z release.
-    for release in legacy {
-        if !versioned
-            .iter()
-            .any(|existing: &RemoteRelease| existing.tag == release.tag)
-        {
-            versioned.push(release);
         }
     }
     versioned.sort_by(|a, b| {
@@ -100,39 +86,33 @@ fn parse_remote_releases(releases: &serde_json::Value) -> Result<Vec<RemoteRelea
         version(b).cmp(&version(a))
     });
     if versioned.is_empty() {
-        return Err("No published stable PavoHorizon client release is available.".into());
+        return Err("No published PavoHorizon client@SEMVER release is available.".into());
     }
     Ok(versioned)
 }
 
-/// Validates a stable versioned release (or the original `client` tag) and its only installable asset.
+/// Validates one SemVer versioned release and its only installable asset.
 fn parse_remote_release(release: &serde_json::Value) -> Result<RemoteRelease, String> {
     let release_tag = release["tag_name"]
         .as_str()
         .ok_or_else(|| "The PavoHorizon client release has no Git tag.".to_string())?;
-    if (release_tag != "client" && !release_tag.starts_with("client@"))
-        || release["draft"].as_bool() != Some(false)
-        || release["prerelease"].as_bool() != Some(false)
-    {
-        return Err("The PavoHorizon stable client release tag is unavailable.".into());
+    // The client catalog is keyed only by immutable `client@...` tags. Do not
+    // classify or filter versions by GitHub's stable/prerelease channel flag.
+    if !release_tag.starts_with("client@") || release["draft"].as_bool() != Some(false) {
+        return Err("The PavoHorizon versioned client release tag is unavailable.".into());
     }
     let name = release["name"]
         .as_str()
         .ok_or_else(|| "The client release has no semantic-version title.".to_string())?;
     let version = name
         .strip_prefix("PavoHorizon client@")
-        .filter(|version| {
-            semver::Version::parse(version).is_ok_and(|parsed| {
-                parsed.major < 1000 && parsed.pre.is_empty() && parsed.build.is_empty()
-            })
-        })
+        .filter(|version| semver::Version::parse(version).is_ok_and(|parsed| parsed.major < 1000))
         .ok_or_else(|| {
-            "The client release name must contain a stable client@MAJOR.MINOR.PATCH version."
-                .to_string()
+            "The client release name must contain a valid client@SemVer version.".to_string()
         })?;
     let tag = format!("client@{version}");
-    if release_tag != "client" && release_tag != tag {
-        return Err("The client release tag does not match its stable version.".into());
+    if release_tag != tag {
+        return Err("The client release tag does not match its numeric version.".into());
     }
     let assets = release["assets"]
         .as_array()
@@ -216,6 +196,381 @@ pub fn download_remote_release(
     Ok(path)
 }
 
+#[derive(Clone, Debug, PartialEq)]
+struct OfficialNightly {
+    version: String,
+    commit: String,
+    name: String,
+    date: String,
+    time: String,
+    url: String,
+    size: u64,
+    sha256: String,
+    sdk_url: String,
+    sdk_size: u64,
+    sdk_sha256: String,
+}
+
+/// Imports the current official Nightly only after its build-specific signature, archive digest,
+/// and separately published SDK metadata all agree. This is an explicit import; it is never an
+/// automatic update and does not change the selected PavoHorizon version.
+pub fn import_latest_official_nightly(progress: impl Fn(f32)) -> Result<String, String> {
+    if !cfg!(all(target_os = "windows", target_arch = "x86_64")) {
+        return Err(
+            tr("Official Horizon Nightly import is currently supported by the Windows x64 launcher only.")
+                .to_owned(),
+        );
+    }
+    let response = backend::get(&format!(
+        "https://api.github.com/repos/{UPSTREAM_REPO}/releases/tags/nightly"
+    ))
+    .map_err(|error| {
+        trf(
+            "Could not check the official Horizon Nightly: {error}",
+            &[("error", &error)],
+        )
+    })?;
+    let body = response.into_string().map_err(|e| {
+        trf(
+            "Official Horizon Nightly metadata: {error}",
+            &[("error", &e.to_string())],
+        )
+    })?;
+    let release: serde_json::Value = serde_json::from_str(&body).map_err(|e| {
+        trf(
+            "Official Horizon Nightly metadata: {error}",
+            &[("error", &e.to_string())],
+        )
+    })?;
+    let nightly = parse_official_nightly(&release)?;
+    let keys = crate::signed::upstream_release_keys().map_err(|error| {
+        trf(
+            "Could not load official Horizon release keys: {error}",
+            &[("error", &error)],
+        )
+    })?;
+
+    // Nightly's v2 signature binds the checksum list to the exact date+commit in its title.
+    // The channel signature alone is intentionally not accepted: it could replay an older build.
+    let signed_digest = |asset| {
+        crate::signed::nightly_digest_from_repo(
+            UPSTREAM_REPO,
+            "nightly",
+            &nightly.version,
+            asset,
+            &keys,
+            backend::fetch_small,
+        )
+    };
+    let archive_digest = signed_digest(UPSTREAM_NIGHTLY_ASSET).map_err(|error| {
+        trf(
+            "Could not verify the official Nightly's {asset} checksum: {error}",
+            &[("asset", UPSTREAM_NIGHTLY_ASSET), ("error", &error)],
+        )
+    })?;
+    let sdk_digest = signed_digest(UPSTREAM_SDK_ASSET).map_err(|error| {
+        trf(
+            "Could not verify the official Nightly's {asset} checksum: {error}",
+            &[("asset", UPSTREAM_SDK_ASSET), ("error", &error)],
+        )
+    })?;
+    if archive_digest != nightly.sha256 {
+        return Err(tr(
+            "GitHub's archive digest does not match the official Nightly's signed checksums.",
+        )
+        .to_owned());
+    }
+    if sdk_digest != nightly.sdk_sha256 {
+        return Err(tr(
+            "GitHub's SDK digest does not match the official Nightly's signed checksums.",
+        )
+        .to_owned());
+    }
+    let sdk_bytes = backend::fetch_small(&nightly.sdk_url)
+        .map_err(|error| {
+            trf(
+                "Could not download the official Nightly SDK: {error}",
+                &[("error", &error)],
+            )
+        })?
+        .ok_or_else(|| tr("The official Nightly is missing its signed sdk.json.").to_owned())?;
+    if sdk_bytes.len() as u64 != nightly.sdk_size
+        || horizon_release_sign::sha256_hex(&sdk_bytes) != sdk_digest
+    {
+        return Err(
+            tr("The official Nightly sdk.json failed its signed SHA-256 check.").to_owned(),
+        );
+    }
+    validate_official_sdk(&sdk_bytes, &nightly.version, &nightly.commit)?;
+
+    if backend::installed()
+        .iter()
+        .any(|tag| tag == &nightly.version)
+    {
+        let record = fs::read(backend::version_dir(&nightly.version).join(OFFICIAL_NIGHTLY_RECORD))
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok());
+        if record.as_ref().is_some_and(|record| {
+            official_nightly_record_matches(
+                record,
+                &nightly.version,
+                &nightly.commit,
+                &archive_digest,
+                &sdk_digest,
+            )
+        }) {
+            return Ok(nightly.version);
+        }
+        return Err(tr(
+            "A Nightly with this version is already installed but is not recorded as a verified official import. Remove it before importing again.",
+        )
+        .to_owned());
+    }
+    let install = backend::Release {
+        tag: "nightly".into(),
+        name: nightly.name,
+        date: nightly.date,
+        time: nightly.time,
+        asset: Some((nightly.url, nightly.size)),
+        asset_sha256: None,
+        prerelease: true,
+        nightly: Some(nightly.version.clone()),
+    };
+    backend::install_as(&install, &nightly.version, &archive_digest, None, progress).map_err(
+        |error| {
+            trf(
+                "Could not install the official Horizon Nightly: {error}",
+                &[("error", &error)],
+            )
+        },
+    )?;
+    save_official_nightly_record(
+        &nightly.version,
+        &nightly.commit,
+        &archive_digest,
+        &sdk_digest,
+    )
+    .map_err(|error| {
+        trf(
+            "The Nightly was installed, but its verification record could not be saved: {error}. Remove it manually before retrying.",
+            &[("error", &error)],
+        )
+    })?;
+    Ok(nightly.version)
+}
+
+fn official_nightly_record_matches(
+    record: &serde_json::Value,
+    version: &str,
+    commit: &str,
+    archive_sha256: &str,
+    sdk_sha256: &str,
+) -> bool {
+    record["schema"].as_u64() == Some(1)
+        && record["repository"].as_str() == Some(UPSTREAM_REPO)
+        && record["version"].as_str() == Some(version)
+        && record["commit"].as_str() == Some(commit)
+        && record["archive_sha256"].as_str() == Some(archive_sha256)
+        && record["sdk_sha256"].as_str() == Some(sdk_sha256)
+        && record["signature"].as_str() == Some("SHA256SUMS.v2.sig")
+}
+
+fn save_official_nightly_record(
+    version: &str,
+    commit: &str,
+    archive_sha256: &str,
+    sdk_sha256: &str,
+) -> Result<(), String> {
+    let dir = backend::version_dir(version);
+    let path = dir.join(OFFICIAL_NIGHTLY_RECORD);
+    let tmp = dir.join(format!(
+        ".{OFFICIAL_NIGHTLY_RECORD}.{}.tmp",
+        std::process::id()
+    ));
+    let record = serde_json::json!({
+        "schema": 1,
+        "repository": UPSTREAM_REPO,
+        "version": version,
+        "commit": commit,
+        "archive_sha256": archive_sha256,
+        "sdk_sha256": sdk_sha256,
+        "signature": "SHA256SUMS.v2.sig"
+    });
+    if let Ok(bytes) = fs::read(&path) {
+        if serde_json::from_slice::<serde_json::Value>(&bytes)
+            .ok()
+            .is_some_and(|existing| {
+                official_nightly_record_matches(
+                    &existing,
+                    version,
+                    commit,
+                    archive_sha256,
+                    sdk_sha256,
+                )
+            })
+        {
+            return Ok(());
+        }
+        return Err(
+            tr("The installed Nightly already has a different verification record.").to_owned(),
+        );
+    }
+    let bytes = serde_json::to_vec_pretty(&record).map_err(|e| e.to_string())?;
+    if let Err(error) = fs::write(&tmp, bytes).and_then(|()| fs::rename(&tmp, &path)) {
+        if fs::read(&path)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
+            .is_some_and(|existing| {
+                official_nightly_record_matches(
+                    &existing,
+                    version,
+                    commit,
+                    archive_sha256,
+                    sdk_sha256,
+                )
+            })
+        {
+            let _ = fs::remove_file(&tmp);
+            return Ok(());
+        }
+        let _ = fs::remove_file(&tmp);
+        return Err(trf(
+            "Could not save the official Nightly verification record: {error}",
+            &[("error", &error.to_string())],
+        ));
+    }
+    Ok(())
+}
+
+fn validate_official_sdk(bytes: &[u8], version: &str, expected_commit: &str) -> Result<(), String> {
+    let sdk: serde_json::Value = serde_json::from_slice(bytes).map_err(|e| {
+        trf(
+            "The official Nightly sdk.json is invalid: {error}",
+            &[("error", &e.to_string())],
+        )
+    })?;
+    let sdk_commit = sdk["build"]["commit"].as_str().unwrap_or_default();
+    let short_commit = version.rsplit('-').next().unwrap_or_default();
+    let sdk_date = sdk["build"]["date"].as_str().unwrap_or_default();
+    let version_date = version
+        .strip_prefix("nightly-")
+        .and_then(|rest| rest.get(..10))
+        .unwrap_or_default();
+    if sdk["schema"].as_u64() != Some(1)
+        || sdk["build"]["game"].as_str() != Some(horizon_core::VANILLA_VERSION)
+        || sdk["package_format"]
+            .as_u64()
+            .is_none_or(|format| format == 0)
+        || sdk_commit.len() != 40
+        || !sdk_commit.bytes().all(|byte| byte.is_ascii_hexdigit())
+        || !sdk_commit.starts_with(short_commit)
+        || !sdk_commit.eq_ignore_ascii_case(expected_commit)
+        || sdk_date != version_date
+    {
+        return Err(trf(
+            "The official Nightly SDK does not match the signed {version} build named by the release.",
+            &[("version", horizon_core::VANILLA_VERSION)],
+        ));
+    }
+    Ok(())
+}
+
+fn parse_official_nightly(release: &serde_json::Value) -> Result<OfficialNightly, String> {
+    if release["tag_name"].as_str() != Some("nightly")
+        || release["draft"].as_bool() != Some(false)
+        || release["prerelease"].as_bool() != Some(true)
+    {
+        return Err(
+            tr("The official Horizon Nightly channel is not a published pre-release.").to_owned(),
+        );
+    }
+    let name = release["name"]
+        .as_str()
+        .ok_or_else(|| tr("The official Horizon Nightly has no release title.").to_owned())?;
+    let version = horizon_release_sign::nightly_title_version(name).ok_or_else(|| {
+        tr("This Nightly's title does not name its signed date and commit.").to_owned()
+    })?;
+    let short_commit = version.rsplit('-').next().unwrap_or_default();
+    let target_commit = release["target_commitish"]
+        .as_str()
+        .filter(|commit| commit.len() == 40 && commit.bytes().all(|byte| byte.is_ascii_hexdigit()))
+        .ok_or_else(|| tr("The official Horizon Nightly has no full release commit.").to_owned())?;
+    if !target_commit.starts_with(short_commit) {
+        return Err(
+            tr("The official Nightly's release commit does not match its signed title.").to_owned(),
+        );
+    }
+    let date = version
+        .strip_prefix("nightly-")
+        .and_then(|rest| rest.get(..10))
+        .ok_or_else(|| tr("The official Nightly title has an invalid date.").to_owned())?
+        .to_owned();
+    let published_at = release["published_at"].as_str().unwrap_or_default();
+    let asset = |name: &str, max_size: u64| -> Result<(String, u64, String), String> {
+        let assets = release["assets"]
+            .as_array()
+            .ok_or_else(|| tr("The official Horizon Nightly has no asset list.").to_owned())?;
+        let matches: Vec<_> = assets
+            .iter()
+            .filter(|asset| asset["name"].as_str() == Some(name))
+            .collect();
+        let [asset] = matches.as_slice() else {
+            return Err(trf(
+                "The official Horizon Nightly must contain exactly one {asset}.",
+                &[("asset", name)],
+            ));
+        };
+        let expected_url =
+            format!("https://github.com/{UPSTREAM_REPO}/releases/download/nightly/{name}");
+        let url = asset["browser_download_url"]
+            .as_str()
+            .filter(|url| *url == expected_url.as_str())
+            .ok_or_else(|| {
+                trf(
+                    "The official Nightly has an unexpected {asset} URL.",
+                    &[("asset", name)],
+                )
+            })?;
+        let size = asset["size"]
+            .as_u64()
+            .filter(|size| *size > 0 && *size <= max_size)
+            .ok_or_else(|| {
+                trf(
+                    "The official Nightly has an invalid {asset} size.",
+                    &[("asset", name)],
+                )
+            })?;
+        let sha256 = asset["digest"]
+            .as_str()
+            .and_then(|digest| digest.strip_prefix("sha256:"))
+            .filter(|digest| {
+                digest.len() == 64 && digest.bytes().all(|byte| byte.is_ascii_hexdigit())
+            })
+            .ok_or_else(|| {
+                trf(
+                    "GitHub did not provide a valid SHA-256 digest for {asset}.",
+                    &[("asset", name)],
+                )
+            })?;
+        Ok((url.to_owned(), size, sha256.to_ascii_lowercase()))
+    };
+    let (url, size, sha256) = asset(UPSTREAM_NIGHTLY_ASSET, MAX_PACKAGE_BYTES)?;
+    let (sdk_url, sdk_size, sdk_sha256) = asset(UPSTREAM_SDK_ASSET, MAX_UPSTREAM_SDK_BYTES)?;
+    Ok(OfficialNightly {
+        version,
+        commit: target_commit.to_ascii_lowercase(),
+        name: name.to_owned(),
+        date,
+        time: published_at.get(11..16).unwrap_or_default().to_owned(),
+        url,
+        size,
+        sha256,
+        sdk_url,
+        sdk_size,
+        sdk_sha256,
+    })
+}
+
 /// Whether an installed version is an imported build.
 pub fn is_imported(version: &str) -> bool {
     version.starts_with(PREFIX)
@@ -276,7 +631,7 @@ pub fn pavo_release_tag(version: &str) -> Option<String> {
         .map(str::to_owned)
 }
 
-/// During an automatic update, keep an explicitly selected older stable build active if it is
+/// During an automatic update, keep an explicitly selected older versioned build active if it is
 /// still installed. A manual version choice, or a missing selection, selects the newly installed
 /// release instead.
 pub fn preserve_selected_pavo_version(
@@ -556,7 +911,8 @@ fn validate_pavo_package(
         || !commit.bytes().all(|byte| byte.is_ascii_hexdigit())
     {
         return Err(
-            "PavoHorizon package metadata does not match this stable Windows x64 release.".into(),
+            "PavoHorizon package metadata does not match this versioned Windows x64 release."
+                .into(),
         );
     }
     for required in [
@@ -756,7 +1112,7 @@ fn install_pavo_package(
 }
 
 fn pavo_record(base: Option<&str>, sha256: &str, release_tag: &str) -> serde_json::Value {
-    let display_version = release_tag.strip_prefix("client@").unwrap_or("1.0");
+    let display_version = release_tag.strip_prefix("client@").unwrap_or_default();
     serde_json::json!({
         "base": base,
         "file": REMOTE_ASSET,
@@ -766,13 +1122,11 @@ fn pavo_record(base: Option<&str>, sha256: &str, release_tag: &str) -> serde_jso
     })
 }
 
-/// Stable official client tags use exactly `client@MAJOR.MINOR.PATCH`.
-fn is_stable_client_tag(tag: &str) -> bool {
+/// Official client tags use `client@` followed by a valid SemVer version.
+fn is_versioned_client_tag(tag: &str) -> bool {
     tag.strip_prefix("client@")
         .and_then(|version| semver::Version::parse(version).ok())
-        .is_some_and(|version| {
-            version.major < 1000 && version.pre.is_empty() && version.build.is_empty()
-        })
+        .is_some_and(|version| version.major < 1000)
 }
 
 /// Replaces the marker through a same-directory staging file, preserving the old complete
@@ -825,7 +1179,7 @@ fn remote_tag_from_path(path: &Path) -> Option<String> {
         || process.is_empty()
         || !sequence.bytes().all(|b| b.is_ascii_digit())
         || !process.bytes().all(|b| b.is_ascii_digit())
-        || !is_stable_client_tag(tag)
+        || !is_versioned_client_tag(tag)
     {
         return None;
     }
@@ -1281,18 +1635,180 @@ mod tests {
 
     fn client_release_fixture() -> serde_json::Value {
         serde_json::json!({
-            "tag_name": "client",
+            "tag_name": "client@1.0.0",
             "name": "PavoHorizon client@1.0.0",
             "draft": false,
             "prerelease": false,
             "published_at": "2026-12-04T00:20:16Z",
             "assets": [{
                 "name": "PavoHorizon-client-windows-x64.zip",
-                "browser_download_url": "https://github.com/ale5is/plataforma/releases/download/client/PavoHorizon-client-windows-x64.zip",
+                "browser_download_url": "https://github.com/ale5is/plataforma/releases/download/client@1.0.0/PavoHorizon-client-windows-x64.zip",
                 "size": 33_972_057_u64,
                 "digest": "sha256:41e3600bb2c4c5695693a0666ad238a2b48325a401a164c5dd3e97e496dd23f6"
             }]
         })
+    }
+
+    fn official_nightly_fixture() -> serde_json::Value {
+        serde_json::json!({
+            "tag_name": "nightly",
+            "name": "Nightly 2026-12-13 · 7ec3f5b",
+            "draft": false,
+            "prerelease": true,
+            "published_at": "2026-12-14T01:08:56Z",
+            "target_commitish": "7ec3f5b46c2cd06bff377e8080bffef3e7edff19",
+            "assets": [
+                {
+                    "name": UPSTREAM_NIGHTLY_ASSET,
+                    "browser_download_url": "https://github.com/horizon-rust/horizon/releases/download/nightly/horizon-windows-x64.zip",
+                    "size": 90_000_000_u64,
+                    "digest": format!("sha256:{}", "a".repeat(64))
+                },
+                {
+                    "name": UPSTREAM_SDK_ASSET,
+                    "browser_download_url": "https://github.com/horizon-rust/horizon/releases/download/nightly/sdk.json",
+                    "size": 65_000_u64,
+                    "digest": format!("sha256:{}", "b".repeat(64))
+                }
+            ]
+        })
+    }
+
+    #[test]
+    fn official_nightly_requires_the_expected_signed_windows_archive_and_sdk() {
+        let nightly = parse_official_nightly(&official_nightly_fixture()).unwrap();
+        assert_eq!(nightly.version, "nightly-2026-12-13-7ec3f5b");
+        assert_eq!(nightly.commit, "7ec3f5b46c2cd06bff377e8080bffef3e7edff19");
+        assert_eq!(nightly.date, "2026-12-13");
+        assert_eq!(nightly.time, "01:08");
+        assert_eq!(nightly.size, 90_000_000);
+        assert_eq!(nightly.sdk_size, 65_000);
+        assert!(nightly.url.ends_with("/horizon-windows-x64.zip"));
+        assert!(nightly.sdk_url.ends_with("/sdk.json"));
+    }
+
+    #[test]
+    fn official_nightly_sdk_must_match_the_signed_commit_date_and_minecraft_version() {
+        let sdk = serde_json::json!({
+            "schema": 1,
+            "build": {
+                "commit": "7ec3f5b46c2cd06bff377e8080bffef3e7edff19",
+                "game": "26.3",
+                "date": "2026-12-13"
+            },
+            "package_format": 6
+        });
+        let bytes = serde_json::to_vec(&sdk).unwrap();
+        assert!(validate_official_sdk(
+            &bytes,
+            "nightly-2026-12-13-7ec3f5b",
+            "7ec3f5b46c2cd06bff377e8080bffef3e7edff19"
+        )
+        .is_ok());
+
+        let mut wrong_game = sdk.clone();
+        wrong_game["build"]["game"] = serde_json::json!("26.4");
+        assert!(validate_official_sdk(
+            &serde_json::to_vec(&wrong_game).unwrap(),
+            "nightly-2026-12-13-7ec3f5b",
+            "7ec3f5b46c2cd06bff377e8080bffef3e7edff19"
+        )
+        .is_err());
+
+        let mut wrong_commit = sdk.clone();
+        wrong_commit["build"]["commit"] =
+            serde_json::json!("0000000000000000000000000000000000000000");
+        assert!(validate_official_sdk(
+            &serde_json::to_vec(&wrong_commit).unwrap(),
+            "nightly-2026-12-13-7ec3f5b",
+            "7ec3f5b46c2cd06bff377e8080bffef3e7edff19"
+        )
+        .is_err());
+
+        let mut wrong_date = sdk;
+        wrong_date["build"]["date"] = serde_json::json!("2026-12-14");
+        assert!(validate_official_sdk(
+            &serde_json::to_vec(&wrong_date).unwrap(),
+            "nightly-2026-12-13-7ec3f5b",
+            "7ec3f5b46c2cd06bff377e8080bffef3e7edff19"
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn official_nightly_install_record_binds_both_signed_assets_to_the_version() {
+        let record = serde_json::json!({
+            "schema": 1,
+            "repository": UPSTREAM_REPO,
+            "version": "nightly-2026-12-13-7ec3f5b",
+            "commit": "7ec3f5b46c2cd06bff377e8080bffef3e7edff19",
+            "archive_sha256": "a".repeat(64),
+            "sdk_sha256": "b".repeat(64),
+            "signature": "SHA256SUMS.v2.sig"
+        });
+        assert!(official_nightly_record_matches(
+            &record,
+            "nightly-2026-12-13-7ec3f5b",
+            "7ec3f5b46c2cd06bff377e8080bffef3e7edff19",
+            &"a".repeat(64),
+            &"b".repeat(64)
+        ));
+        assert!(!official_nightly_record_matches(
+            &record,
+            "nightly-2026-12-13-7ec3f5b",
+            "7ec3f5b46c2cd06bff377e8080bffef3e7edff19",
+            &"c".repeat(64),
+            &"b".repeat(64)
+        ));
+        let mut wrong_signature = record;
+        wrong_signature["signature"] = serde_json::json!("SHA256SUMS.sig");
+        assert!(!official_nightly_record_matches(
+            &wrong_signature,
+            "nightly-2026-12-13-7ec3f5b",
+            "7ec3f5b46c2cd06bff377e8080bffef3e7edff19",
+            &"a".repeat(64),
+            &"b".repeat(64)
+        ));
+    }
+
+    #[test]
+    fn official_nightly_rejects_untrusted_or_incomplete_release_metadata() {
+        let mut release = official_nightly_fixture();
+        release["tag_name"] = serde_json::json!("v0.2.99");
+        assert!(parse_official_nightly(&release).is_err());
+
+        let mut release = official_nightly_fixture();
+        release["draft"] = serde_json::json!(true);
+        assert!(parse_official_nightly(&release).is_err());
+
+        let mut release = official_nightly_fixture();
+        release["prerelease"] = serde_json::json!(false);
+        assert!(parse_official_nightly(&release).is_err());
+
+        let mut release = official_nightly_fixture();
+        release["name"] = serde_json::json!("Nightly latest");
+        assert!(parse_official_nightly(&release).is_err());
+
+        let mut release = official_nightly_fixture();
+        release["target_commitish"] = serde_json::json!("0000000000000000000000000000000000000000");
+        assert!(parse_official_nightly(&release).is_err());
+
+        let mut release = official_nightly_fixture();
+        release["assets"][0]["browser_download_url"] =
+            serde_json::json!("https://example.test/horizon-windows-x64.zip");
+        assert!(parse_official_nightly(&release).is_err());
+
+        let mut release = official_nightly_fixture();
+        release["assets"][1]["digest"] = serde_json::json!("sha256:bad");
+        assert!(parse_official_nightly(&release).is_err());
+
+        let mut release = official_nightly_fixture();
+        release["assets"][1]["size"] = serde_json::json!(MAX_UPSTREAM_SDK_BYTES + 1);
+        assert!(parse_official_nightly(&release).is_err());
+
+        let mut release = official_nightly_fixture();
+        let _ = release["assets"].as_array_mut().unwrap().pop();
+        assert!(parse_official_nightly(&release).is_err());
     }
 
     #[test]
@@ -1317,7 +1833,7 @@ mod tests {
     }
 
     #[test]
-    fn client_channel_parses_stable_release_metadata() {
+    fn versioned_client_release_parses_numeric_metadata() {
         let release = parse_remote_release(&client_release_fixture()).unwrap();
         assert_eq!(release.tag, "client@1.0.0");
         assert_eq!(release.name, "PavoHorizon client@1.0.0");
@@ -1329,7 +1845,7 @@ mod tests {
     }
 
     #[test]
-    fn immutable_client_releases_are_sorted_and_preferred_over_legacy_duplicates() {
+    fn versioned_client_releases_are_sorted_newest_first_and_ignore_the_legacy_alias() {
         let mut newest = client_release_fixture();
         newest["tag_name"] = serde_json::json!("client@1.0.3");
         newest["name"] = serde_json::json!("PavoHorizon client@1.0.3");
@@ -1340,15 +1856,18 @@ mod tests {
         prerelease["tag_name"] = serde_json::json!("client@1.0.4-rc.1");
         prerelease["name"] = serde_json::json!("PavoHorizon client@1.0.4-rc.1");
         prerelease["prerelease"] = serde_json::json!(true);
-        let mut immutable_legacy_version = client_release_fixture();
-        immutable_legacy_version["tag_name"] = serde_json::json!("client@1.0.0");
-        immutable_legacy_version["assets"][0]["browser_download_url"] = serde_json::json!(
-            "https://github.com/ale5is/plataforma/releases/download/client@1.0.0/PavoHorizon-client-windows-x64.zip"
+        prerelease["assets"][0]["browser_download_url"] = serde_json::json!(
+            "https://github.com/ale5is/plataforma/releases/download/client@1.0.4-rc.1/PavoHorizon-client-windows-x64.zip"
+        );
+        let mut legacy_alias = client_release_fixture();
+        legacy_alias["tag_name"] = serde_json::json!("client");
+        legacy_alias["assets"][0]["browser_download_url"] = serde_json::json!(
+            "https://github.com/ale5is/plataforma/releases/download/client/PavoHorizon-client-windows-x64.zip"
         );
         let releases = parse_remote_releases(&serde_json::json!([
-            client_release_fixture(),
+            legacy_alias.clone(),
             prerelease,
-            immutable_legacy_version,
+            client_release_fixture(),
             newest
         ]))
         .unwrap();
@@ -1357,24 +1876,17 @@ mod tests {
                 .iter()
                 .map(|release| release.tag.as_str())
                 .collect::<Vec<_>>(),
-            ["client@1.0.3", "client@1.0.0"]
+            ["client@1.0.4-rc.1", "client@1.0.3", "client@1.0.0"]
         );
-        assert!(releases[0].url.contains("/download/client@1.0.3/"));
-        assert!(
-            releases[1].url.contains("/download/client@1.0.0/"),
-            "the immutable release must win over the mutable client channel"
-        );
-        let legacy_only =
-            parse_remote_releases(&serde_json::json!([client_release_fixture()])).unwrap();
-        assert_eq!(legacy_only[0].tag, "client@1.0.0");
-        assert!(
-            legacy_only[0].url.contains("/download/client/"),
-            "the legacy channel remains a fallback until its versioned release exists"
-        );
+        assert!(releases[0].url.contains("/download/client@1.0.4-rc.1/"));
+        assert!(releases[1].url.contains("/download/client@1.0.3/"));
+        assert!(releases[2].url.contains("/download/client@1.0.0/"));
+        assert!(parse_remote_release(&legacy_alias).is_err());
+        assert!(parse_remote_releases(&serde_json::json!([legacy_alias])).is_err());
     }
 
     #[test]
-    fn client_channel_rejects_wrong_tag_draft_and_prerelease() {
+    fn versioned_client_release_rejects_wrong_tag_and_draft_but_ignores_channel_flag() {
         let mut release = client_release_fixture();
         release["tag_name"] = serde_json::json!("client@1.0.1");
         assert!(parse_remote_release(&release).is_err());
@@ -1385,11 +1897,11 @@ mod tests {
 
         let mut release = client_release_fixture();
         release["prerelease"] = serde_json::json!(true);
-        assert!(parse_remote_release(&release).is_err());
+        assert_eq!(parse_remote_release(&release).unwrap().tag, "client@1.0.0");
     }
 
     #[test]
-    fn client_channel_rejects_invalid_title_asset_digest_and_size() {
+    fn versioned_client_release_rejects_invalid_title_asset_digest_and_size() {
         let mut release = client_release_fixture();
         release["name"] = serde_json::json!("PavoHorizon client@nightly");
         assert!(parse_remote_release(&release).is_err());
@@ -1802,33 +2314,44 @@ mod tests {
     }
 
     #[test]
-    fn only_stable_semver_client_tags_are_official() {
-        for tag in ["client@1.0.0", "client@2.3.14"] {
-            assert!(is_stable_client_tag(tag), "{tag}");
+    fn only_semver_client_tags_are_official() {
+        for tag in [
+            "client@1.0.0",
+            "client@2.3.14",
+            "client@1.0.0-rc.1",
+            "client@2.3.14+build.5",
+        ] {
+            assert!(is_versioned_client_tag(tag), "{tag}");
         }
         for tag in [
+            "client",
             "client-build-12345",
             "build-2026-12-01",
             "client@1.0",
-            "client@1.0.0-rc.1",
             "client@01.0.0",
             "client@1.0.0.1",
             "client@999999999999999999999999999999999999.0.0",
-            "client@1.0.0+metadata",
+            "client@1.0.0-",
         ] {
-            assert!(!is_stable_client_tag(tag), "{tag}");
+            assert!(!is_versioned_client_tag(tag), "{tag}");
         }
     }
 
     #[test]
-    fn official_client_channel_is_a_single_mutable_release_not_a_tag_catalog() {
+    fn official_client_release_requires_its_exact_versioned_tag() {
         let release = client_release_fixture();
         let parsed = parse_remote_release(&release).unwrap();
         assert_eq!(parsed.tag, "client@1.0.0");
 
-        let mut versioned_tag = release;
+        let mut versioned_tag = release.clone();
         versioned_tag["tag_name"] = serde_json::json!("client@1.0.1");
         assert!(parse_remote_release(&versioned_tag).is_err());
+        let mut legacy_alias = release;
+        legacy_alias["tag_name"] = serde_json::json!("client");
+        legacy_alias["assets"][0]["browser_download_url"] = serde_json::json!(
+            "https://github.com/ale5is/plataforma/releases/download/client/PavoHorizon-client-windows-x64.zip"
+        );
+        assert!(parse_remote_release(&legacy_alias).is_err());
     }
 
     #[test]

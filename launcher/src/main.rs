@@ -264,6 +264,8 @@ struct Launcher {
     /// and why the last one failed.
     importing_build: bool,
     pavo_download_progress: Option<f32>,
+    /// Progress for the explicit import of the signed upstream Horizon Nightly.
+    nightly_import_progress: Option<f32>,
     pavo_installing_tag: Option<String>,
     /// Whether the current PavoHorizon install was explicitly chosen by the player.
     pavo_select_after_install: bool,
@@ -592,6 +594,7 @@ impl Launcher {
             install_error: None,
             importing_build: false,
             pavo_download_progress: None,
+            nightly_import_progress: None,
             pavo_installing_tag: None,
             pavo_select_after_install: false,
             import_error: None,
@@ -1439,6 +1442,20 @@ impl Launcher {
                     self.pavo_download_progress = Some(progress.clamp(0.0, 1.0));
                 }
                 Msg::PavoDownloaded(result) => self.pavo_downloaded(result, cx),
+                Msg::NightlyProgress(progress) => {
+                    self.nightly_import_progress = Some(progress.clamp(0.0, 1.0));
+                }
+                Msg::NightlyImported(result) => {
+                    self.nightly_import_progress = None;
+                    self.importing_build = false;
+                    self.installed = backend::installed();
+                    if let Err(error) = result {
+                        self.import_error = Some(error);
+                    } else {
+                        // An upstream Nightly is an optional imported version, never the default.
+                        self.import_error = None;
+                    }
+                }
                 Msg::ElySkinDownloaded(target, source, result) => {
                     self.ely_skin_downloaded(&target, &source, result);
                 }
@@ -1804,6 +1821,26 @@ impl Launcher {
         let tx = self.tx.clone();
         std::thread::spawn(move || {
             let _ = tx.send(Msg::Imported(build_import::import(&path, None)));
+        });
+        cx.notify();
+    }
+
+    /// Manually imports the latest official Horizon Nightly after verifying its build-specific
+    /// signature and SDK metadata. The selected PavoHorizon version is left untouched.
+    fn import_official_nightly(&mut self, cx: &mut Context<Self>) {
+        if !self.can_import_build() {
+            return;
+        }
+        self.importing_build = true;
+        self.nightly_import_progress = Some(0.0);
+        self.import_error = None;
+        let tx = self.tx.clone();
+        std::thread::spawn(move || {
+            let progress_tx = tx.clone();
+            let result = build_import::import_latest_official_nightly(move |progress| {
+                let _ = progress_tx.send(Msg::NightlyProgress(progress.clamp(0.0, 1.0)));
+            });
+            let _ = tx.send(Msg::NightlyImported(result));
         });
         cx.notify();
     }

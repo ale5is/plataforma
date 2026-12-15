@@ -7,6 +7,7 @@ on:
     paths:
       - ".github/workflows/publish-launcher.yml"
       - "launcher/**"
+      - "crates/horizon-release-sign/**"
       - "packaging/windows/**"
 
 permissions:
@@ -20,6 +21,8 @@ jobs:
   build:
     runs-on: windows-latest
     timeout-minutes: 90
+    outputs:
+      version: ${{ steps.build-installer.outputs.version }}
     defaults:
       run:
         working-directory: launcher
@@ -48,6 +51,7 @@ jobs:
         run: cargo build --release --locked
 
       - name: Build Windows installer
+        id: build-installer
         run: |
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
           if (-not (Test-Path $iscc)) {
@@ -58,6 +62,8 @@ jobs:
           $versionMatch = Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"' | Select-Object -First 1
           $version = $versionMatch.Matches[0].Groups[1].Value
           if (-not $version) { throw "Could not read launcher version from Cargo.toml" }
+          "HORIZON_LAUNCHER_VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
           New-Item -ItemType Directory -Force ..\dist | Out-Null
           & $iscc /Q "/DAppVersion=$version" "/DSource=$PWD\target\release\horizon-launcher.exe" "/O$PWD\..\dist" ..\packaging\windows\setup.iss
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
@@ -69,19 +75,13 @@ jobs:
           Copy-Item target\release\horizon-launcher.exe ..\dist\PavoHorizon.exe
           if (-not (Test-Path ..\dist\PavoHorizon.exe)) { throw "PavoHorizon.exe was not produced" }
 
-      - name: Generate unsigned SHA-256 checksums
+      - name: Package unsigned self-update archive
         run: |
-          Set-Location ..\dist
-          $files = @("PavoHorizon-Setup.exe", "PavoHorizon.exe")
-          foreach ($file in $files) {
-            if (-not (Test-Path $file)) { throw "Missing release asset: $file" }
-          }
-          $lines = foreach ($file in $files) {
-            $hash = (Get-FileHash -Algorithm SHA256 $file).Hash.ToLowerInvariant()
-            "$hash  $file"
-          }
-          Set-Content -Path SHA256SUMS -Value $lines -Encoding ascii
-          if ((Get-Content SHA256SUMS).Count -ne 2) { throw "Checksum manifest must list exactly two assets" }
+          $stage = Join-Path $PWD "..\dist\launcher-update"
+          New-Item -ItemType Directory -Force $stage | Out-Null
+          Copy-Item target\release\horizon-launcher.exe (Join-Path $stage "horizon-launcher.exe")
+          Compress-Archive -LiteralPath (Join-Path $stage "horizon-launcher.exe") -DestinationPath ..\dist\PavoHorizon-windows-x64.zip -CompressionLevel Optimal -Force
+          if ((Get-Item ..\dist\PavoHorizon-windows-x64.zip).Length -le 0) { throw "Launcher update ZIP is empty" }
 
       - name: Validate Windows executable headers
         run: |
@@ -111,16 +111,18 @@ jobs:
           path: |
             dist/PavoHorizon-Setup.exe
             dist/PavoHorizon.exe
-            dist/SHA256SUMS
+            dist/PavoHorizon-windows-x64.zip
           if-no-files-found: error
           retention-days: 7
 
   publish:
     needs: build
-    if: needs.build.result == 'success'
+    if: needs.build.result == 'success' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    env:
+      LAUNCHER_CANDIDATE_TAG: launcher-candidate-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@v4
 
@@ -130,44 +132,180 @@ jobs:
           name: PavoHorizon-launcher-unsigned
           path: dist
 
-      - name: Verify unsigned assets and checksums
+      - name: Verify unsigned launcher assets
         shell: bash
         run: |
           set -euo pipefail
-          for file in dist/PavoHorizon-Setup.exe dist/PavoHorizon.exe dist/SHA256SUMS; do
+          for file in dist/PavoHorizon-Setup.exe dist/PavoHorizon.exe dist/PavoHorizon-windows-x64.zip; do
             test -s "$file" || { echo "::error::Missing release file: $file"; exit 1; }
           done
-          [[ "$(wc -l < dist/SHA256SUMS | tr -d ' ')" == "2" ]]
-          (cd dist && sha256sum --check --strict SHA256SUMS)
-          signature_file="$(find dist -maxdepth 1 -type f -name '*.sig' -print -quit)"
-          [[ -z "$signature_file" ]]
 
-      - name: Move the mutable launcher tag to this build
+      - name: Create unsigned launcher candidate draft
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.LAUNCHER_CANDIDATE_TAG }}
+          target_commitish: ${{ github.sha }}
+          name: PavoHorizon Launcher v${{ needs.build.outputs.version }}
+          body: |
+            Official PavoHorizon Windows x64 launcher — automatic self-update and manual downloads.
+
+            This release is intentionally unsigned, as requested. The launcher checks GitHub's SHA-256 asset digest to detect accidental corruption; it is not a digital signature or authentication against a compromised GitHub release.
+
+            The update archive, standalone executable and installer are provided as unsigned assets.
+          files: |
+            dist/PavoHorizon-Setup.exe
+            dist/PavoHorizon.exe
+            dist/PavoHorizon-windows-x64.zip
+          fail_on_unmatched_files: true
+          draft: true
+          prerelease: false
+          make_latest: false
+
+      - name: Verify GitHub recorded the exact update asset SHA-256 digest
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          digest="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$LAUNCHER_CANDIDATE_TAG" --jq '.assets[] | select(.name == "PavoHorizon-windows-x64.zip") | .digest')"
+          local_digest="sha256:$(sha256sum dist/PavoHorizon-windows-x64.zip | cut -d ' ' -f1)"
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ && "$digest" == "$local_digest" ]] || {
+            echo "::error::GitHub's candidate launcher ZIP digest is missing or differs from the built archive. The current launcher tag and release are untouched; the candidate remains a draft."
+            exit 1
+          }
+
+      - name: Promote the verified candidate to the launcher channel
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          candidate_id="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$LAUNCHER_CANDIDATE_TAG" --jq '.id')"
+          old_release_json="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/launcher" 2>/dev/null || printf '{}')"
+          old_release_id="$(jq -r '.id // empty' <<< "$old_release_json")"
+          old_tag_sha="$(git ls-remote origin 'refs/tags/launcher^{}' | awk 'NR == 1 {print $1}')"
+          if [[ -z "$old_tag_sha" ]]; then
+            old_tag_sha="$(git ls-remote origin refs/tags/launcher | awk 'NR == 1 {print $1}')"
+          fi
+          backup_tag="launcher-previous-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          old_assets_dir="dist/launcher-previous-assets"
+          old_name="$(jq -r '.name // "PavoHorizon Launcher"' <<< "$old_release_json")"
+          old_body="$(jq -r '.body // ""' <<< "$old_release_json")"
+          old_prerelease="$(jq -r '.prerelease // false' <<< "$old_release_json")"
+          old_draft="$(jq -r '.draft // false' <<< "$old_release_json")"
+          backup_release_created=0
+          backup_tag_created=0
+          old_release_deleted=0
+          launcher_tag_moved=0
+
+          rollback_promotion() {
+            gh api --method DELETE "repos/$GITHUB_REPOSITORY/releases/$candidate_id" >/dev/null 2>&1 || true
+            if [[ "$launcher_tag_moved" == 1 ]]; then
+              if [[ -n "$old_tag_sha" ]]; then
+                git tag -f launcher "$old_tag_sha" || true
+                git push origin refs/tags/launcher --force || true
+              else
+                git push origin --delete launcher || true
+              fi
+            fi
+            if [[ "$old_release_deleted" == 1 ]]; then
+              if ! gh api "repos/$GITHUB_REPOSITORY/releases/$old_release_id" >/dev/null 2>&1; then
+                restore_flags=()
+                [[ "$old_draft" == true ]] && restore_flags+=(--draft)
+                [[ "$old_prerelease" == true ]] && restore_flags+=(--prerelease)
+                if gh release create launcher "$old_assets_dir"/* --title "$old_name" \
+                  --notes "$old_body" --target "$old_tag_sha" "${restore_flags[@]}"; then
+                  restored_id="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/launcher" --jq '.id' 2>/dev/null || true)"
+                  if [[ -n "$restored_id" ]]; then
+                    gh api --method PATCH "repos/$GITHUB_REPOSITORY/releases/$restored_id" \
+                      -F make_latest=false >/dev/null || true
+                    if [[ "$backup_release_created" == 1 ]]; then
+                      gh release delete "$backup_tag" --yes || true
+                      git push origin --delete "$backup_tag" || true
+                    fi
+                  fi
+                fi
+              elif [[ "$backup_release_created" == 1 ]]; then
+                gh release delete "$backup_tag" --yes || true
+                git push origin --delete "$backup_tag" || true
+              fi
+            fi
+            if [[ "$backup_tag_created" == 1 ]]; then
+              git push origin --delete "$backup_tag" || true
+            fi
+          }
+          trap rollback_promotion EXIT
+
+          if [[ -n "$old_release_id" ]]; then
+            [[ -n "$old_tag_sha" ]] || { echo "::error::The existing launcher release has no tag ref to preserve."; exit 1; }
+            mkdir -p "$old_assets_dir"
+            gh release download launcher --dir "$old_assets_dir"
+            while IFS= read -r asset_name; do
+              [[ -n "$asset_name" ]] || continue
+              test -s "$old_assets_dir/$asset_name" || { echo "::error::Could not preserve existing launcher asset $asset_name."; exit 1; }
+            done < <(jq -r '.assets[].name' <<< "$old_release_json")
+            [[ -n "$(find "$old_assets_dir" -maxdepth 1 -type f -print -quit)" ]] || {
+              echo "::error::The existing launcher release has no downloadable assets to preserve."
+              exit 1
+            }
+            backup_flags=(--draft)
+            [[ "$old_prerelease" == true ]] && backup_flags+=(--prerelease)
+            gh release create "$backup_tag" "$old_assets_dir"/* --title "$old_name" \
+              --notes "$old_body" --target "$old_tag_sha" "${backup_flags[@]}"
+            backup_release_created=1
+            backup_json="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$backup_tag")"
+            while IFS= read -r asset_name; do
+              [[ -n "$asset_name" ]] || continue
+              local_digest="sha256:$(sha256sum "$old_assets_dir/$asset_name" | cut -d ' ' -f1)"
+              backup_digest="$(jq -r --arg name "$asset_name" '.assets[] | select(.name == $name) | .digest' <<< "$backup_json")"
+              [[ "$backup_digest" == "$local_digest" ]] || {
+                echo "::error::Backup release asset $asset_name failed its GitHub SHA-256 check. The original launcher release remains untouched."
+                exit 1
+              }
+            done < <(jq -r '.assets[].name' <<< "$old_release_json")
+            old_release_deleted=1
+            gh release delete launcher --yes
+          elif [[ -n "$old_tag_sha" ]]; then
+            git tag "$backup_tag" "$old_tag_sha"
+            backup_tag_created=1
+            git push origin "refs/tags/$backup_tag"
+          fi
+
           git tag -f launcher "$GITHUB_SHA"
+          launcher_tag_moved=1
           git push origin refs/tags/launcher --force
 
-      - name: Publish or replace the launcher channel release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: launcher
-          target_commitish: ${{ github.sha }}
-          name: PavoHorizon Launcher
-          body: |
-            Official PavoHorizon Windows x64 launcher — manual download.
+          gh api --method PATCH "repos/$GITHUB_REPOSITORY/releases/$candidate_id" \
+            -f tag_name=launcher -f target_commitish="$GITHUB_SHA" -F draft=true -F make_latest=false >/dev/null
 
-            This release is intentionally unsigned, as requested. SHA256SUMS provides corruption checks only; it is not a digital signature.
+          final_digest="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/launcher" --jq '.assets[] | select(.name == "PavoHorizon-windows-x64.zip") | .digest')"
+          local_digest="sha256:$(sha256sum dist/PavoHorizon-windows-x64.zip | cut -d ' ' -f1)"
+          [[ "$final_digest" =~ ^sha256:[0-9a-f]{64}$ && "$final_digest" == "$local_digest" ]] || {
+            echo "::error::The promoted draft's GitHub digest changed; the previous launcher release and tag will be restored."
+            exit 1
+          }
 
-            The standalone executable and installer are provided for manual installation. This release does not publish a self-update archive and is not an authenticated automatic-update channel.
-          files: |
-            dist/PavoHorizon-Setup.exe
-            dist/PavoHorizon.exe
-            dist/SHA256SUMS
-          fail_on_unmatched_files: true
-          draft: false
-          prerelease: false
-          make_latest: false
+          gh api --method PATCH "repos/$GITHUB_REPOSITORY/releases/$candidate_id" -F draft=false -F make_latest=false >/dev/null
+          if [[ -n "$old_release_id" ]]; then
+            gh release delete "$backup_tag" --yes || true
+            git push origin --delete "$backup_tag" || true
+          elif [[ "$backup_tag_created" == 1 ]]; then
+            git push origin --delete "$backup_tag" || true
+          fi
+          trap - EXIT
+          git push origin --delete "$LAUNCHER_CANDIDATE_TAG" || true
+      - name: Remove a failed launcher candidate draft
+        if: failure()
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          release_id="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$LAUNCHER_CANDIDATE_TAG" --jq '.id' 2>/dev/null || true)"
+          if [[ -n "$release_id" ]]; then
+            gh api --method DELETE "repos/$GITHUB_REPOSITORY/releases/$release_id" >/dev/null || true
+          fi
+          git push origin --delete "$LAUNCHER_CANDIDATE_TAG" || true

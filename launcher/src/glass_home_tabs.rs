@@ -39,7 +39,8 @@ impl Launcher {
                     HomeTab::Mods => (tr("Mods"), Some("puzzle")),
                     HomeTab::Worlds => (tr("Worlds"), Some("earth")),
                     HomeTab::Multiplayer => (tr("Multiplayer"), Some("user-multiple-02")),
-                    HomeTab::Packs => (tr("Packs"), None),
+                    HomeTab::Packs => (tr("Textures"), None),
+                    HomeTab::Shaders => (tr("Shaders"), None),
                     HomeTab::Screenshots => (tr("Screenshots"), None),
                     HomeTab::Console => (tr("Console"), Some("computer-terminal-01")),
                 };
@@ -63,7 +64,12 @@ impl Launcher {
             HomeTab::Multiplayer => self
                 .glass_multiplayer(cx)
                 .map(IntoElement::into_any_element),
-            HomeTab::Packs => self.glass_packs(cx).map(IntoElement::into_any_element),
+            HomeTab::Packs => self
+                .glass_packs(horizon_launcher::packs::Kind::Resource, cx)
+                .map(IntoElement::into_any_element),
+            HomeTab::Shaders => self
+                .glass_packs(horizon_launcher::packs::Kind::Shader, cx)
+                .map(IntoElement::into_any_element),
             HomeTab::Screenshots => self
                 .glass_screenshots(cx)
                 .map(IntoElement::into_any_element),

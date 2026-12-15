@@ -16,10 +16,12 @@ The opening, then Play ([clip](docs/opening.webm)):
 
 ## What it does
 
-- **Versions**: the default catalog reads only the mutable GitHub Release tag `client`; its title
-  supplies the stable PavoHorizon SemVer. The client ZIP is unsigned, and GitHub's SHA-256 asset digest
-  is checked after download and again before extraction. This detects accidental corruption, not a
-  malicious replacement of both the asset and its GitHub digest. **Imported** is separate: it can
+- **Versions**: the default catalog reads versioned GitHub Release tags `client@<SemVer>`, parses and
+  sorts their SemVer values newest first, and selects the newest published version by default. It does
+  not use a mutable `client` alias or filter on GitHub's stable/prerelease channel flag. The client ZIP
+  is unsigned, and GitHub's SHA-256 asset digest is checked after download and again before extraction.
+  This detects accidental corruption, not a malicious replacement of both the asset and its GitHub
+  digest. **Imported** is separate: it can
   contain compatible external game builds, including Nightly versions, and lets you select or remove
   them without mixing them into the PavoHorizon catalog.
   Imported builds are never silently replaced by PavoHorizon updates.
@@ -291,8 +293,10 @@ The launcher checks the exact PavoHorizon `client` release when it starts and pe
 is open. A newer SemVer version is installed automatically; the Home panel also shows the current
 client version and its update state.
 
-The launcher replaces itself with newer `launcher@` releases of this repository
-(`backend::REPO`), never with upstream's, whose account requirement would come back.
+The launcher replaces itself from the mutable `launcher` GitHub Release in this repository
+(`backend::REPO`), never from upstream's, whose account requirement would come back. The release
+title carries its version (`PavoHorizon Launcher vX.Y.Z`); internally the launcher turns that into
+a version identifier for comparison, but the GitHub tag itself stays `launcher`.
 Release lists and commits come from GitHub's API, which allows 60 anonymous calls an hour per
 address: players behind a shared one (a school, a dorm, a carrier's NAT) spend them together.
 So each answer is kept in `cache/github/` in the data folder and used again for 5 minutes without
@@ -302,16 +306,17 @@ Horizon's own releases are read through Kira's read-only mirror
 off); when both fail the last saved answer is used, else the error names both. The release files
 themselves come from their download links, which that limit doesn't cover.
 
-It updates itself only from signed GitHub releases tagged `launcher@X.Y.Z`; game releases are never
-used as launcher updates. Before 0.2 they were `launcher-vX.Y.Z` and `vYYYY.MM.DD`:
-every 0.2 tag counts as newer than all of those (docs/versioning.md). It downloads the new build, checks it
-against the release's signed `SHA256SUMS` and the dedicated PavoHorizon key, and says "A new version is available" in the sidebar with
+It updates itself only from the `launcher` release's `PavoHorizon-windows-x64.zip`; game releases are
+never used as launcher updates. The update archive is intentionally unsigned. The launcher reads
+the SHA-256 asset digest supplied by GitHub's release API, checks it while downloading, and checks it
+again immediately before replacement. This detects accidental corruption; it does not authenticate
+against a compromised repository or release. It then says "A new version is available" in the sidebar with
 **Update**: the window closes, the launcher's own file runs again as the installer (`apply-update`,
 `src/update_handoff.rs`), which waits for the window's process to exit, puts the new launcher in place (the
 binary, the `.app` bundle or the AppImage) and starts it. Closing the window with an update downloaded installs
 it the same way, so the next start is the new launcher. When the installer can't put it in place, the old
-launcher starts again and says why. Each process stages in its own folder, and the installer checks the signed
-SHA-256 again before anything goes in; when the launcher in place is already that version or newer, it changes
+launcher starts again and says why. Each process stages in its own folder, and the installer checks GitHub's
+SHA-256 digest again before anything goes in; when the launcher in place is already that version or newer, it changes
 nothing. Servers keep running through **Update**. A copy that can't replace itself says so at once and offers
 **Download again** (the website's install page): one in a read-only folder (the disk image, or the read-only copy
 macOS runs a downloaded app from until it is moved to Applications), or on Windows one running from the temporary
@@ -337,14 +342,16 @@ Linux packagers can set `HORIZON_LAUNCHER_DESKTOP_EXEC` to a wrapper's absolute 
 Menu entries the launcher writes then start that wrapper, which can
 set `HORIZON_LAUNCHER_NO_SELF_UPDATE=1` to keep launcher updates with the package manager.
 
-PavoHorizon launcher releases use tags `launcher@X.Y.Z` and run
+PavoHorizon launcher releases use the mutable tag `launcher` and run
 `.github/workflows/publish-launcher.yml`. The workflow builds the Windows x64 launcher, standalone
-`PavoHorizon.exe`, the Inno Setup installer `PavoHorizon-Setup.exe`, and the self-update archive
-`PavoHorizon-windows-x64.zip`. The three downloadable binaries are listed in `SHA256SUMS` and
-authenticated with the separate PavoHorizon launcher Ed25519 key; this signing is independent of the
-intentionally unsigned game-client package at tag `client`. The release title is
-`PavoHorizon Launcher launcher@X.Y.Z` and is not marked as GitHub's general latest release.
-The tag version must match `launcher/Cargo.toml`.
+`PavoHorizon.exe`, the Inno Setup installer `PavoHorizon-Setup.exe`, and the unsigned self-update archive
+`PavoHorizon-windows-x64.zip`. The release title is `PavoHorizon Launcher vX.Y.Z`, with the version
+read from `launcher/Cargo.toml`; the launcher uses that title for version comparison and GitHub's
+asset `digest` for corruption detection. No PavoHorizon launcher signing key or `SHA256SUMS.sig` is
+used. The release is not marked as GitHub's general latest release.
+Existing launcher builds that predate this mutable channel understand only the old signed
+`launcher@` tags, so they need one manual update from the installer/standalone EXE. Once a build
+with this channel support is installed, subsequent launcher versions update automatically.
 
 `PavoHorizon-Setup.exe` installs for the current Windows user, without administrator rights, into
 `%LOCALAPPDATA%\Programs\PavoHorizon`. It installs `PavoHorizon.exe`, creates a Start menu shortcut

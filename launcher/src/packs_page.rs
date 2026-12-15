@@ -13,6 +13,9 @@ pub(super) struct Packs {
     pub(super) resource: Vec<(Pack, Option<Arc<Image>>)>,
     pub(super) shader: Vec<Pack>,
     fresh: bool,
+    pub(super) arrived: bool,
+    reading: bool,
+    read_generation: u64,
     /// The pack waiting for its removal to be confirmed: its kind and file.
     pub(super) confirm_remove: Option<(PackKind, String)>,
     /// What the last action did, or why it failed.
@@ -22,33 +25,58 @@ pub(super) struct Packs {
 impl Packs {
     pub(super) fn stale(&mut self) {
         self.fresh = false;
+        self.arrived = false;
+        self.read_generation = self.read_generation.wrapping_add(1);
+        self.reading = false;
     }
 }
 
 impl Launcher {
-    pub(super) fn load_packs_list(&mut self, home: PathBuf) {
+    pub(super) fn load_packs_list(&mut self, home: PathBuf, cx: &mut Context<Self>) {
         if self.game_packs.home.as_ref() != Some(&home) {
+            let generation = self.game_packs.read_generation.wrapping_add(1);
             self.game_packs = Packs {
                 home: Some(home.clone()),
+                read_generation: generation,
                 ..Packs::default()
             };
         }
-        if self.game_packs.fresh {
+        if self.game_packs.fresh || self.game_packs.reading {
             return;
         }
-        // A few small reads per pack (pack.mcmeta, pack.png): fine while drawing.
-        self.game_packs.resource = packs::list(&home, PackKind::Resource)
-            .into_iter()
-            .map(|p| {
-                let icon = p
-                    .icon
-                    .clone()
-                    .map(|png| Arc::new(Image::from_bytes(ImageFormat::Png, png)));
-                (p, icon)
-            })
-            .collect();
-        self.game_packs.shader = packs::list(&home, PackKind::Shader);
-        self.game_packs.fresh = true;
+        let generation = self.game_packs.read_generation.wrapping_add(1);
+        self.game_packs.read_generation = generation;
+        self.game_packs.reading = true;
+        let home_check = home.clone();
+        let task = cx.background_executor().spawn(async move {
+            let resource: Vec<(Pack, Option<Arc<Image>>)> = packs::list(&home, PackKind::Resource)
+                .into_iter()
+                .map(|pack| {
+                    let icon = pack
+                        .icon
+                        .clone()
+                        .map(|png| Arc::new(Image::from_bytes(ImageFormat::Png, png)));
+                    (pack, icon)
+                })
+                .collect();
+            (resource, packs::list(&home, PackKind::Shader))
+        });
+        cx.spawn(async move |this, cx| {
+            let (resource, shader) = task.await;
+            let _ = this.update(cx, |this, cx| {
+                if this.game_packs.home.as_ref() == Some(&home_check)
+                    && this.game_packs.read_generation == generation
+                {
+                    this.game_packs.resource = resource;
+                    this.game_packs.shader = shader;
+                    this.game_packs.fresh = true;
+                    this.game_packs.arrived = true;
+                    this.game_packs.reading = false;
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
     }
 
     pub(super) fn pack_action(
@@ -96,19 +124,23 @@ impl Launcher {
     }
 
     /// How many resource and shader packs the selected instance has.
-    pub(super) fn packs_count(&mut self) -> usize {
-        let Some(home) = self.selected_instance().map(|i| i.home.clone()) else {
-            return 0;
-        };
-        self.load_packs_list(home);
-        self.game_packs.resource.len() + self.game_packs.shader.len()
+    pub(super) fn pack_counts(&mut self, cx: &mut Context<Self>) -> Option<(usize, usize)> {
+        let home = self.selected_instance()?.home.clone();
+        self.load_packs_list(home, cx);
+        self.game_packs
+            .arrived
+            .then_some((self.game_packs.resource.len(), self.game_packs.shader.len()))
     }
 
-    /// Home's Packs tab, for the selected instance: its buttons (beside the tabs) and its list.
-    pub(super) fn packs_section(&mut self, cx: &mut Context<Self>) -> Option<(Div, Stateful<Div>)> {
+    /// Home's Resource packs or Shaders tab for the selected instance.
+    pub(super) fn packs_section(
+        &mut self,
+        kind: PackKind,
+        cx: &mut Context<Self>,
+    ) -> Option<(Div, Stateful<Div>)> {
         let t = self.theme;
         let home = self.selected_instance()?.home.clone();
-        self.load_packs_list(home.clone());
+        self.load_packs_list(home.clone(), cx);
         let actions = div()
             .flex()
             .items_center()
@@ -123,7 +155,7 @@ impl Launcher {
             )
             .child(
                 tab_action("packs-folder", "Open folder", &t).on_click(move |_, _, cx| {
-                    let dir = home.join(PackKind::Resource.folder());
+                    let dir = home.join(kind.folder());
                     let _ = std::fs::create_dir_all(&dir);
                     crate::glass_toast::open(cx, &dir);
                 }),
@@ -156,7 +188,9 @@ impl Launcher {
                 &t,
             ));
         }
-        let resource = self.game_packs.resource.clone();
+        let resource = (kind == PackKind::Resource)
+            .then(|| self.game_packs.resource.clone())
+            .unwrap_or_default();
         // Each group's title and its empty line share a plate, like the rows below them.
         let mut head = plate(&t)
             .flex()
@@ -165,35 +199,38 @@ impl Launcher {
             .px(px(12.))
             .py(px(8.))
             .mt(px(4.))
-            .child(caps(tr("Resource packs")).text_color(t.muted));
-        if resource.is_empty() {
-            head = head.child(text(theme::CAPTION).text_color(t.muted).child(tr(
-                "None yet: drop a .zip here, or find some on the Mods page.",
-            )));
+            .child(
+                caps(match kind {
+                    PackKind::Resource => tr("Resource packs"),
+                    PackKind::Shader => tr("Shader packs"),
+                })
+                .text_color(t.muted),
+            );
+        let has_packs = match kind {
+            PackKind::Resource => !resource.is_empty(),
+            PackKind::Shader => !self.game_packs.shader.is_empty(),
+        };
+        if !has_packs {
+            let empty = if !self.game_packs.arrived {
+                tr("Loading packs…")
+            } else {
+                match kind {
+                    PackKind::Resource => {
+                        tr("None yet: drop a .zip here, or find some on the Mods page.")
+                    }
+                    PackKind::Shader => tr("None yet: drop a .hshader or a shader pack .zip here."),
+                }
+            };
+            head = head.child(text(theme::CAPTION).text_color(t.muted).child(empty));
         }
         section = section.child(head);
         for (i, (pack, icon)) in resource.into_iter().enumerate() {
             section = section.child(self.pack_row(i, pack, icon, cx));
         }
-        let shader = self.game_packs.shader.clone();
-        let mut head = plate(&t)
-            .flex()
-            .flex_col()
-            .gap(px(4.))
-            .px(px(12.))
-            .py(px(8.))
-            .mt(px(8.))
-            .child(caps(tr("Shader packs")).text_color(t.muted));
-        if shader.is_empty() {
-            head = head.child(
-                text(theme::CAPTION)
-                    .text_color(t.muted)
-                    .child(tr("None yet: drop a .hshader or a shader pack .zip here.")),
-            );
-        }
-        section = section.child(head);
-        for (i, pack) in shader.into_iter().enumerate() {
-            section = section.child(self.pack_row(i, pack, None, cx));
+        if kind == PackKind::Shader {
+            for (i, pack) in self.game_packs.shader.clone().into_iter().enumerate() {
+                section = section.child(self.pack_row(i, pack, None, cx));
+            }
         }
         Some((actions, section))
     }
