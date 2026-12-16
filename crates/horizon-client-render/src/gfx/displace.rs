@@ -9,6 +9,7 @@
 //! displaced pipeline draws one instance a quad.
 
 use crate::mesher::TerrainVertex;
+use wgpu::util::DeviceExt;
 
 /// The solid quads the grid can draw a frame, and the sections they come from.
 const MAX_QUADS: u64 = 1 << 16;
