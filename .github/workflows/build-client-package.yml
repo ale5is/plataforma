@@ -248,6 +248,12 @@ jobs:
       - name: Test HUD atlas font preservation
         run: cargo test --locked -p horizon-client-render --lib hud::tests
 
+      - name: Test Horizon content and native mod package validation
+        run: cargo test --locked -p horizon-mods --lib
+
+      - name: Test Java modpack carry and data-pack installation
+        run: cargo test --locked -p horizon-port-pack --lib --tests
+
       - name: Check release preparation script syntax
         run: python -m py_compile tools/ci/prepare-pavohorizon-exporters.py tools/ci/verify-pavohorizon-exporters.py
 
