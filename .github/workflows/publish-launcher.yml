@@ -1,6 +1,10 @@
 name: Publish unsigned PavoHorizon Windows x64 launcher
 
 on:
+  pull_request:
+    branches: [main]
+    paths:
+      - ".github/workflows/publish-launcher.yml"
   push:
     branches:
       - main
@@ -18,7 +22,15 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  validate-workflow:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: rhysd/actionlint@v1.7.7
+
   build:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: windows-latest
     timeout-minutes: 90
     outputs:
@@ -140,7 +152,21 @@ jobs:
             test -s "$file" || { echo "::error::Missing release file: $file"; exit 1; }
           done
 
+      - name: Remove orphaned launcher candidate drafts
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mapfile -t orphan_ids < <(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            --jq '.[] | select(.draft == true and (.tag_name | startswith("launcher-candidate-"))) | .id')
+          for release_id in "${orphan_ids[@]}"; do
+            echo "Removing abandoned launcher candidate draft $release_id."
+            gh api --method DELETE "repos/$GITHUB_REPOSITORY/releases/$release_id" >/dev/null
+          done
+
       - name: Create unsigned launcher candidate draft
+        id: candidate
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ env.LAUNCHER_CANDIDATE_TAG }}
@@ -165,9 +191,11 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
+          CANDIDATE_RELEASE_ID: ${{ steps.candidate.outputs.id }}
         run: |
           set -euo pipefail
-          digest="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$LAUNCHER_CANDIDATE_TAG" --jq '.assets[] | select(.name == "PavoHorizon-windows-x64.zip") | .digest')"
+          test -n "$CANDIDATE_RELEASE_ID" || { echo "::error::The launcher candidate release ID is missing."; exit 1; }
+          digest="$(gh api "repos/$GITHUB_REPOSITORY/releases/$CANDIDATE_RELEASE_ID" --jq '.assets[] | select(.name == "PavoHorizon-windows-x64.zip") | .digest')"
           local_digest="sha256:$(sha256sum dist/PavoHorizon-windows-x64.zip | cut -d ' ' -f1)"
           [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ && "$digest" == "$local_digest" ]] || {
             echo "::error::GitHub's candidate launcher ZIP digest is missing or differs from the built archive. The current launcher tag and release are untouched; the candidate remains a draft."
@@ -178,12 +206,14 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
+          CANDIDATE_RELEASE_ID: ${{ steps.candidate.outputs.id }}
         run: |
           set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-          candidate_id="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$LAUNCHER_CANDIDATE_TAG" --jq '.id')"
+          candidate_id="$CANDIDATE_RELEASE_ID"
+          [[ "$candidate_id" =~ ^[0-9]+$ ]] || { echo "::error::The launcher candidate release ID is invalid."; exit 1; }
           old_release_json="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/launcher" 2>/dev/null || printf '{}')"
           old_release_id="$(jq -r '.id // empty' <<< "$old_release_json")"
           old_tag_sha="$(git ls-remote origin 'refs/tags/launcher^{}' | awk 'NR == 1 {print $1}')"
@@ -281,7 +311,7 @@ jobs:
           gh api --method PATCH "repos/$GITHUB_REPOSITORY/releases/$candidate_id" \
             -f tag_name=launcher -f target_commitish="$GITHUB_SHA" -F draft=true -F make_latest=false >/dev/null
 
-          final_digest="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/launcher" --jq '.assets[] | select(.name == "PavoHorizon-windows-x64.zip") | .digest')"
+          final_digest="$(gh api "repos/$GITHUB_REPOSITORY/releases/$candidate_id" --jq '.assets[] | select(.name == "PavoHorizon-windows-x64.zip") | .digest')"
           local_digest="sha256:$(sha256sum dist/PavoHorizon-windows-x64.zip | cut -d ' ' -f1)"
           [[ "$final_digest" =~ ^sha256:[0-9a-f]{64}$ && "$final_digest" == "$local_digest" ]] || {
             echo "::error::The promoted draft's GitHub digest changed; the previous launcher release and tag will be restored."
@@ -302,9 +332,14 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
+          CANDIDATE_RELEASE_ID: ${{ steps.candidate.outputs.id }}
         run: |
           set -euo pipefail
-          release_id="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$LAUNCHER_CANDIDATE_TAG" --jq '.id' 2>/dev/null || true)"
+          release_id="$CANDIDATE_RELEASE_ID"
+          if [[ -z "$release_id" ]]; then
+            release_id="$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+              --jq --arg tag "$LAUNCHER_CANDIDATE_TAG" '.[] | select(.tag_name == $tag and .draft == true) | .id' | head -n1 || true)"
+          fi
           if [[ -n "$release_id" ]]; then
             gh api --method DELETE "repos/$GITHUB_REPOSITORY/releases/$release_id" >/dev/null || true
           fi
