@@ -358,10 +358,8 @@ sha256 = "0000000000000000000000000000000000000000000000000000000000000000"
         let home = dir.join("home");
         std::fs::create_dir_all(&home).unwrap();
         std::fs::write(home.join("options.txt"), b"player options").unwrap();
-        let error = Modpack::read(&path)
-            .unwrap()
-            .extract_overrides(&path, &home)
-            .unwrap_err();
+        let _pack = Modpack::read(&path).unwrap();
+        let error = Modpack::extract_overrides(&path, &home).unwrap_err();
         assert!(error.contains("options.txt"), "{error}");
         assert_eq!(
             std::fs::read(home.join("options.txt")).unwrap(),
