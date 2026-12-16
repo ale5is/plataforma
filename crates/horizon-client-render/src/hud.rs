@@ -291,27 +291,147 @@ pub fn decode_bytes(data: &[u8]) -> Result<(u32, u32, Vec<u8>)> {
 /// The most texels of OptiFine random entity variants the entity atlas packs: 2048 rows of
 /// its 4096, which keeps the default atlas (4096x5120) under the 8192 rows many GPUs take.
 const RANDOM_TEXELS: u64 = 4096 * 2048;
+/// The entity atlas refuses random entity textures wider or taller than these dimensions.
+const MAX_PACKED_WIDTH: u32 = 1024;
+const MAX_PACKED_HEIGHT: u32 = 512;
+
+/// The dimensions a random entity texture occupies in the atlas. Animated strips
+/// consume only their first frame; a still image consumes its full dimensions.
+fn packed_size(path: &Path) -> Option<(u32, u32)> {
+    packed_size_and_animation(path).map(|(size, _)| size)
+}
+
+fn packed_size_and_animation(path: &Path) -> Option<((u32, u32), bool)> {
+    let (width, height) = png_size(path)?;
+    let metadata = path.with_extension("png.mcmeta");
+    let text = fs::read_to_string(metadata).ok();
+    let Some(animation) = animation_of(text.as_deref()) else {
+        return Some(((width, height), false));
+    };
+    let [frame_width, frame_height] = animation.frame_size(width as i32, height as i32);
+    match (u32::try_from(frame_width), u32::try_from(frame_height)) {
+        (Ok(w), Ok(h))
+            if w > 0 && h > 0 && width % w == 0 && height % h == 0 && (w, h) != (width, height) =>
+        {
+            let side = w.max(h);
+            Some(((side, side), true))
+        }
+        _ => Some(((width, height), false)),
+    }
+}
+
+/// The dimensions of a named texture in the default resource layer. Entity variants
+/// can be larger than the texture they replace; the atlas size gate follows the default
+/// dimensions, while the budget below still charges the pixels actually packed.
+fn named_default_size(defaults: Option<&Path>, name: &str, animated: bool) -> Option<(u32, u32)> {
+    let defaults = defaults?;
+    let (namespace, path) = name.split_once(':').unwrap_or(("minecraft", name));
+    if namespace != "minecraft"
+        || path.is_empty()
+        || path.starts_with('/')
+        || path
+            .split('/')
+            .any(|part| part.is_empty() || part == "." || part == "..")
+    {
+        return None;
+    }
+    let exact = defaults.join(format!("{path}.png"));
+    let path = if exact.is_file() {
+        exact
+    } else {
+        // Random entity variants mirror the default entity path, with their variant
+        // number appended; emissive and blink frames append their own suffix first.
+        let mut base = path;
+        for suffix in ["_e", "_blink2", "_blink"] {
+            if let Some(stem) = base.strip_suffix(suffix) {
+                base = stem;
+                break;
+            }
+        }
+        let (directory, file) = base.rsplit_once('/').unwrap_or(("", base));
+        let file = if let Some((stem, index)) = file.rsplit_once('.')
+            && !index.is_empty()
+            && index.bytes().all(|b| b.is_ascii_digit())
+        {
+            stem
+        } else {
+            file.trim_end_matches(|c: char| c.is_ascii_digit())
+        };
+        if file.is_empty() || file == base {
+            return None;
+        }
+        defaults.join(if directory.is_empty() {
+            format!("{file}.png")
+        } else {
+            format!("{directory}/{file}.png")
+        })
+    };
+    let (width, height) = png_size(&path)?;
+    Some(if animated {
+        let side = width.min(height);
+        (side, side)
+    } else {
+        (width, height)
+    })
+}
+
+fn is_particle_texture(name: &str) -> bool {
+    name.starts_with("particle/") || name.contains(":particle/")
+}
+
+/// UI and hotbar art keeps its authored dimensions. The shared-atlas memory
+/// fallback may reduce large world/resource-pack sprites, never the controls.
+fn is_ui_texture(name: &str) -> bool {
+    let (namespace, path) = name.split_once(':').unwrap_or(("minecraft", name));
+    namespace == "minecraft"
+        && (path.starts_with("gui/") || path.starts_with("hud/") || path.contains("hotbar"))
+}
+
 /// The variant images (and `overlays`) the atlas packs: every variant before any overlay, by
 /// name, while their sizes add up to at most `budget` texels. A full budget drops glows before
-/// looks.
+/// looks. Textures the atlas refuses for their dimensions cost nothing, so they cannot crowd
+/// valid smaller textures out of the budget.
 fn budgeted<'a>(
     files: impl Iterator<Item = &'a PathBuf>,
     overlays: &HashSet<PathBuf>,
+    defaults: Option<&Path>,
+    named: &HashMap<PathBuf, String>,
     budget: u64,
 ) -> HashSet<PathBuf> {
     let mut files: Vec<&PathBuf> = files.collect();
     files.sort_by_key(|p| (overlays.contains(*p), *p));
-    within_budget(&files, budget)
+    within_budget(&files, defaults, named, budget)
 }
 /// The `files` (in order) whose sizes add up to at most `budget` texels.
-fn within_budget(files: &[&PathBuf], budget: u64) -> HashSet<PathBuf> {
+fn within_budget(
+    files: &[&PathBuf],
+    defaults: Option<&Path>,
+    named: &HashMap<PathBuf, String>,
+    budget: u64,
+) -> HashSet<PathBuf> {
     let mut texels = 0u64;
     files
         .iter()
         .filter(|p| {
-            let (w, h) = png_size(p).unwrap_or((0, 0));
-            texels += u64::from(w) * u64::from(h);
-            texels <= budget
+            let Some(((w, h), animated)) = packed_size_and_animation(p) else {
+                return false;
+            };
+            let name = named.get(**p).map(String::as_str).unwrap_or_default();
+            let particle = is_particle_texture(name);
+            let (gate_width, gate_height) =
+                named_default_size(defaults, name, animated).unwrap_or((w, h));
+            if !particle && (gate_width > MAX_PACKED_WIDTH || gate_height > MAX_PACKED_HEIGHT) {
+                return false;
+            }
+            let Some(total) = u64::from(w)
+                .checked_mul(u64::from(h))
+                .and_then(|size| texels.checked_add(size))
+                .filter(|total| *total <= budget)
+            else {
+                return false;
+            };
+            texels = total;
+            true
         })
         .map(|p| (*p).clone())
         .collect()
@@ -355,6 +475,70 @@ fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
 }
 /// A packed atlas image: sprite name, size and RGBA pixels.
 type PackedImage = (String, u32, u32, Vec<u8>);
+/// Maximum GPU allocation for the shared HUD atlas. The block sprite arrays
+/// are separate GPU resources, so keeping this atlas bounded leaves room for
+/// them and the renderer's targets on integrated GPUs.
+const MAX_HUD_ATLAS_BYTES: u64 = 128 * 1024 * 1024;
+
+/// Downscale one oversized packed sprite without removing its name or entry.
+/// The atlas is re-laid out afterwards, so every sprite keeps its own gutter
+/// and UVs are rebuilt from the resized dimensions. Runtime-owned slots and
+/// GUI/hotbar textures stay at their requested size.
+fn shrink_packed_image(image: &mut PackedImage, min_side: u32, bordered: bool) -> bool {
+    let (name, width, height, pixels) = image;
+    if name.starts_with("horizon/") || is_ui_texture(name) {
+        return false;
+    }
+    let (old_width, old_height) = (*width, *height);
+    let border = if bordered { 1 } else { 0 };
+    let content_width = old_width.saturating_sub(2 * border).max(1);
+    let content_height = old_height.saturating_sub(2 * border).max(1);
+    if content_width.max(content_height) <= min_side.saturating_sub(2 * border) {
+        return false;
+    }
+    let new_content_width = ((content_width as f32 * 0.8).floor() as u32)
+        .max(min_side.saturating_sub(2 * border).min(content_width))
+        .max(1);
+    let new_content_height = ((content_height as f32 * 0.8).floor() as u32)
+        .max(min_side.saturating_sub(2 * border).min(content_height))
+        .max(1);
+    let new_width = new_content_width + 2 * border;
+    let new_height = new_content_height + 2 * border;
+    if (new_width, new_height) == (old_width, old_height) {
+        return false;
+    }
+    let mut resized = vec![0; (new_width as usize) * (new_height as usize) * 4];
+    for y in 0..new_height {
+        let source_y = if border != 0 && y == 0 {
+            0
+        } else if border != 0 && y == new_height - 1 {
+            old_height - 1
+        } else {
+            border
+                + (u64::from(y - border) * u64::from(content_height)
+                    / u64::from(new_content_height)) as u32
+        };
+        for x in 0..new_width {
+            let source_x = if border != 0 && x == 0 {
+                0
+            } else if border != 0 && x == new_width - 1 {
+                old_width - 1
+            } else {
+                border
+                    + (u64::from(x - border) * u64::from(content_width)
+                        / u64::from(new_content_width)) as u32
+            };
+            let source = ((source_y * old_width + source_x) * 4) as usize;
+            let target = ((y * new_width + x) * 4) as usize;
+            resized[target..target + 4].copy_from_slice(&pixels[source..source + 4]);
+        }
+    }
+    *width = new_width;
+    *height = new_height;
+    *pixels = resized;
+    true
+}
+
 /// Compute the RGBA8 atlas allocation size without imposing an arbitrary
 /// byte budget. The packer still enforces the GPU's maximum 2D texture side.
 fn atlas_pixel_bytes(width: u32, height: u32) -> Result<usize> {
@@ -1179,10 +1363,16 @@ impl HudAtlas {
                 .chain(blinks.files())
                 .map(|(f, _)| root.join(f))
                 .collect();
-            let kept = budgeted(named.keys(), &overlays, RANDOM_TEXELS);
+            let kept = budgeted(
+                named.keys(),
+                &overlays,
+                default_textures.as_deref(),
+                &named,
+                RANDOM_TEXELS,
+            );
             if kept.len() < named.len() {
                 log::warn!(
-                    "{} random entity textures left out of the atlas: past its budget",
+                    "{} random entity textures left out of the atlas: too big, or past its budget",
                     named.len() - kept.len()
                 );
             }
@@ -1364,10 +1554,14 @@ impl HudAtlas {
             }
         }
         images.sort_by(|a, b| b.2.cmp(&a.2).then(b.1.cmp(&a.1)));
-        // Keep every resource-pack sprite at its decoded dimensions; never
-        // downscale or reject a pack because of an arbitrary byte budget.
-        let (width, placements, glyph_region) =
-            Self::layout_leaving_out(&mut images, &mut animated, &cit_names, MAX_ATLAS_SIZE)?;
+        // A dimensions-only limit is not a memory budget: a legal 8192x11264
+        // atlas still needs 352 MiB for one RGBA8 allocation. On integrated GPUs
+        // that can fail alongside the block sprite arrays. First preserve detail
+        // down to 64px, then use 32px only if the combined atlas still exceeds
+        // the budget. Re-layout after every pass so sprites retain separate
+        // gutters and all resource names remain available.
+        let mut layout =
+            Self::layout_leaving_out(&mut images, &mut animated, &cit_names, MAX_ATLAS_SIZE);
         let mut translucent: HashSet<String> = images
             .iter()
             .filter(|(_, _, _, data)| {
@@ -1378,10 +1572,53 @@ impl HudAtlas {
             })
             .map(|(name, _, _, _)| name.clone())
             .collect();
+        let exceeds_budget = |layout: &Result<(u32, Vec<(u32, u32)>, u32)>| match layout {
+            Ok((width, _, glyph_region)) => {
+                let height = (*glyph_region + GLYPH_ROWS).next_multiple_of(1024);
+                u64::from(*width) * u64::from(height) * 4 > MAX_HUD_ATLAS_BYTES
+            }
+            Err(_) => true,
+        };
+        let mut reduced_names = HashSet::new();
+        for min_side in [64, 32] {
+            while exceeds_budget(&layout) {
+                let reduced: HashSet<String> = images
+                    .iter_mut()
+                    .filter_map(|image| {
+                        let has_border = bordered.contains(&image.0);
+                        shrink_packed_image(image, min_side, has_border).then(|| image.0.clone())
+                    })
+                    .collect();
+                if reduced.is_empty() {
+                    break;
+                }
+                reduced_names.extend(reduced);
+                images.sort_by(|a, b| b.2.cmp(&a.2).then(b.1.cmp(&a.1)));
+                layout = Self::layout_leaving_out(
+                    &mut images,
+                    &mut animated,
+                    &cit_names,
+                    MAX_ATLAS_SIZE,
+                );
+            }
+        }
+        let (width, placements, glyph_region) = layout?;
         let height = (glyph_region + GLYPH_ROWS).next_multiple_of(1024);
-        // No fixed byte ceiling: preserve every decoded resource-pack texel.
-        // Fallible reservation reports host-memory exhaustion cleanly instead
-        // of panicking while constructing the CPU-side upload buffer.
+        let atlas_bytes = u64::from(width) * u64::from(height) * 4;
+        if atlas_bytes > MAX_HUD_ATLAS_BYTES {
+            return Err(format!(
+                "the shared atlas needs {atlas_bytes} bytes, over its {} MiB GPU memory budget",
+                MAX_HUD_ATLAS_BYTES / (1024 * 1024)
+            )
+            .into());
+        }
+        if !reduced_names.is_empty() {
+            log::warn!(
+                "downscaled {} high-resolution resource-pack sprites to keep the shared atlas within {} MiB; no sprite entries were removed",
+                reduced_names.len(),
+                MAX_HUD_ATLAS_BYTES / (1024 * 1024)
+            );
+        }
         let atlas_len = atlas_pixel_bytes(width, height)?;
         let mut pixels = Vec::new();
         pixels.try_reserve_exact(atlas_len)?;
@@ -2924,9 +3161,80 @@ mod tests {
     use super::*;
 
     #[test]
-    fn shared_atlas_size_has_no_arbitrary_mib_ceiling() {
-        // The reported Faithful 32x atlas (192 MiB) and a larger 224 MiB
-        // atlas are both representable; only overflow/address-space limits apply.
+    fn oversized_pack_sprites_are_scaled_without_dropping_their_identity() {
+        let mut image = (
+            "server:entity/dragon/skin".to_owned(),
+            128,
+            64,
+            (0..128 * 64).flat_map(|i| [i as u8, 2, 3, 255]).collect(),
+        );
+        assert!(shrink_packed_image(&mut image, 64, false));
+        assert_eq!(
+            (&image.0, image.1, image.2),
+            (&"server:entity/dragon/skin".to_owned(), 102, 64)
+        );
+        assert_eq!(image.3.len(), 102 * 64 * 4);
+        assert_eq!(&image.3[..4], &[0, 2, 3, 255]);
+        while shrink_packed_image(&mut image, 64, false) {}
+        assert_eq!((image.1, image.2), (64, 64));
+    }
+
+    #[test]
+    fn blur_gutters_survive_atlas_downscaling() {
+        let (width, height) = (130_u32, 66_u32);
+        let mut pixels = vec![0; (width * height * 4) as usize];
+        for y in 0..height {
+            for x in 0..width {
+                let value = if y == 0 {
+                    1
+                } else if y == height - 1 {
+                    2
+                } else if x == 0 {
+                    3
+                } else if x == width - 1 {
+                    4
+                } else {
+                    5
+                };
+                let at = ((y * width + x) * 4) as usize;
+                pixels[at..at + 4].copy_from_slice(&[value, 0, 0, 255]);
+            }
+        }
+        let mut image = ("server:gui/blurred".to_owned(), width, height, pixels);
+        assert!(shrink_packed_image(&mut image, 64, true));
+        assert_eq!((image.1, image.2), (104, 64));
+        assert_eq!(&image.3[..4], &[1, 0, 0, 255]);
+        let left = ((32 * image.1) * 4) as usize;
+        let right = ((32 * image.1 + image.1 - 1) * 4) as usize;
+        assert_eq!(&image.3[left..left + 4], &[3, 0, 0, 255]);
+        assert_eq!(&image.3[right..right + 4], &[4, 0, 0, 255]);
+    }
+
+    #[test]
+    fn runtime_atlas_slots_are_not_downscaled() {
+        let mut image = ("horizon/map0".to_owned(), 128, 128, vec![7; 128 * 128 * 4]);
+        assert!(!shrink_packed_image(&mut image, 64, false));
+        assert_eq!((image.1, image.2), (128, 128));
+    }
+
+    #[test]
+    fn gui_and_hotbar_textures_are_not_downscaled() {
+        for name in [
+            "minecraft:gui/widgets",
+            "minecraft:gui/sprites/hud/hotbar",
+            "minecraft:hud/hotbar",
+            "minecraft:items/hotbar_slot",
+        ] {
+            let mut image = (name.to_owned(), 128, 128, vec![7; 128 * 128 * 4]);
+            assert!(!shrink_packed_image(&mut image, 64, false), "{name}");
+            assert_eq!((image.1, image.2), (128, 128), "{name}");
+        }
+    }
+
+    #[test]
+    fn atlas_pixel_bytes_checks_overflow_independently_of_the_gpu_budget() {
+        // The checked byte-count helper remains usable for reporting the
+        // pre-fallback layout; HudAtlas::build applies the separate GPU budget.
         assert_eq!(atlas_pixel_bytes(4096, 12288).unwrap(), 192 * 1024 * 1024);
         assert_eq!(atlas_pixel_bytes(4096, 14336).unwrap(), 224 * 1024 * 1024);
         assert!(atlas_pixel_bytes(u32::MAX, u32::MAX).is_err());
@@ -3402,16 +3710,125 @@ mod tests {
         }
         let refs: Vec<&PathBuf> = files.iter().collect();
         // 256 texels each: 600 holds two.
-        let kept = within_budget(&refs, 600);
+        let kept = within_budget(&refs, None, &HashMap::new(), 600);
         assert_eq!(kept, files[..2].iter().cloned().collect());
-        assert_eq!(within_budget(&refs, 768).len(), 3);
+        assert_eq!(within_budget(&refs, None, &HashMap::new(), 768).len(), 3);
+        // An oversized image is refused by the atlas and must not consume the
+        // budget before smaller, valid variants are considered.
+        let oversized = dir.join("a1_oversized.png");
+        write_strip(&oversized, 2048, 16, &[[4, 5, 6, 255]], None);
+        let with_oversized = [&oversized, &files[0], &files[1]];
+        assert_eq!(
+            within_budget(&with_oversized, None, &HashMap::new(), 512),
+            [files[0].clone(), files[1].clone()].into()
+        );
+        // An animated strip is charged for the frame actually packed, not
+        // the full strip dimensions.
+        let strip = dir.join("animated.png");
+        write_strip(
+            &strip,
+            16,
+            64,
+            &[
+                [1, 2, 3, 255],
+                [4, 5, 6, 255],
+                [7, 8, 9, 255],
+                [10, 11, 12, 255],
+            ],
+            Some(r#"{"animation":{"frametime":2}}"#),
+        );
+        assert_eq!(packed_size(&strip), Some((16, 16)));
+        assert_eq!(
+            within_budget(&[&strip], None, &HashMap::new(), 256),
+            [strip.clone()].into()
+        );
         // a2's overlay sorts before a3 by name, but every variant comes first.
         let overlay = dir.join("a2_e.png");
         write_strip(&overlay, 16, 16, &[[1, 2, 3, 255]], None);
         let overlays: HashSet<PathBuf> = [overlay.clone()].into();
         let all = [&files[0], &overlay, &files[1]];
-        let kept = budgeted(all.into_iter(), &overlays, 600);
+        let kept = budgeted(all.into_iter(), &overlays, None, &HashMap::new(), 600);
         assert_eq!(kept, [files[0].clone(), files[1].clone()].into());
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn entity_budget_uses_shadowed_defaults_for_size_and_keeps_particles() {
+        let root = std::env::temp_dir().join(format!(
+            "horizon-atlas-shadow-budget-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&root);
+        let custom = root.join("pack");
+        let defaults = root.join("defaults/assets/minecraft/textures");
+        fs::create_dir_all(&custom).unwrap();
+        fs::create_dir_all(&defaults.join("entity/test")).unwrap();
+        write_strip(
+            &custom.join("variant.png"),
+            2048,
+            16,
+            &[[1, 2, 3, 255]],
+            None,
+        );
+        write_strip(
+            &defaults.join("entity/test/zombie.png"),
+            64,
+            64,
+            &[[1, 2, 3, 255]],
+            None,
+        );
+        write_strip(
+            &custom.join("particle.png"),
+            2048,
+            16,
+            &[[1, 2, 3, 255]],
+            None,
+        );
+        let variant = custom.join("variant.png");
+        let particle = custom.join("particle.png");
+        let named: HashMap<PathBuf, String> = [
+            (variant.clone(), "entity/test/zombie3".into()),
+            (particle.clone(), "minecraft:particle/smoke".into()),
+        ]
+        .into();
+        let files = [&variant, &particle];
+        // The default size admits the large entity variant; the particle exception
+        // bypasses the dimension gate. Both are charged at their actual packed size.
+        assert_eq!(
+            within_budget(&files, Some(&defaults), &named, 65_536),
+            [variant.clone(), particle.clone()].into()
+        );
+        // The gate uses the default's dimensions, but the budget still charges
+        // the actual 2048x16 pixels that the pack will put in the atlas.
+        assert!(within_budget(&[&variant], Some(&defaults), &named, 10_000).is_empty());
+        // Without a default, the oversized entity texture is refused while the
+        // particle remains eligible.
+        assert_eq!(
+            within_budget(&files, None, &named, 32_768),
+            [particle].into()
+        );
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn an_over_budget_entity_texture_does_not_exclude_later_smaller_variants() {
+        let dir = std::env::temp_dir().join(format!(
+            "horizon-atlas-budget-skipped-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let big = dir.join("a_big.png");
+        let small = [dir.join("b_small.png"), dir.join("c_small.png")];
+        write_strip(&big, 32, 32, &[[1, 2, 3, 255]], None);
+        for path in &small {
+            write_strip(path, 16, 16, &[[1, 2, 3, 255]], None);
+        }
+        let files = [&big, &small[0], &small[1]];
+        assert_eq!(
+            within_budget(&files, None, &HashMap::new(), 512),
+            small.into_iter().collect()
+        );
         fs::remove_dir_all(&dir).unwrap();
     }
     #[test]

@@ -636,6 +636,8 @@ pub struct PackPost {
     images: Vec<pack_images::PackImage>,
     /// Set 5 of programs with a geometry stage.
     indices: Option<wgpu::BindGroupLayout>,
+    /// Cached set-5 index bindings for geometry-stage terrain draws.
+    geometry_indices: GeometryIndicesCache,
     shadow_culling: horizon_shaders::ShadowCulling,
     gpu: Gpu,
     /// Zeros to clear images by copying, where the device has no `clear_texture`.
@@ -1080,6 +1082,46 @@ impl TerrainList {
     }
 }
 
+/// The cached group 5 binding for a geometry-stage terrain pass.
+#[derive(Default)]
+pub(super) struct GeometryIndicesCache {
+    group: Option<((wgpu::Buffer, wgpu::BindGroupLayout), wgpu::BindGroup)>,
+    #[cfg(test)]
+    creations: usize,
+}
+
+impl GeometryIndicesCache {
+    pub(super) fn get_or_create<'a>(
+        &'a mut self,
+        device: &wgpu::Device,
+        buffer: &wgpu::Buffer,
+        layout: &wgpu::BindGroupLayout,
+    ) -> &'a wgpu::BindGroup {
+        let matches = self
+            .group
+            .as_ref()
+            .is_some_and(|((old_buffer, old_layout), _)| {
+                old_buffer == buffer && old_layout == layout
+            });
+        if !matches {
+            let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("Shader pack geometry indices"),
+                layout,
+                entries: &[wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: buffer.as_entire_binding(),
+                }],
+            });
+            self.group = Some(((buffer.clone(), layout.clone()), group));
+            #[cfg(test)]
+            {
+                self.creations += 1;
+            }
+        }
+        &self.group.as_ref().unwrap().1
+    }
+}
+
 /// Draws the game's terrain of one list into a pass; calls its third argument with each arena
 /// page before drawing from it.
 /// Draws a list's terrain: indexed, or for a program with a geometry stage, without indices and
@@ -1089,6 +1131,7 @@ pub(super) type TerrainDraw<'a> = dyn FnMut(
         TerrainList,
         &dyn Fn(&mut wgpu::RenderPass<'_>, u32),
         Option<(u32, &wgpu::BindGroupLayout)>,
+        &mut GeometryIndicesCache,
     ) + 'a;
 
 /// What the shadow camera sees of the terrain, for the game's draw lists: its view and
@@ -2872,6 +2915,7 @@ impl PackPost {
             },
             buffers,
             indices,
+            geometry_indices: GeometryIndicesCache::default(),
             shadow_culling: post.shadow_culling,
             gpu,
             zeros: None,
@@ -3374,7 +3418,7 @@ impl PackPost {
                 .as_ref()
                 .filter(|_| pass.geometry > 0)
                 .map(|indices| (pass.geometry, indices));
-            draw(&mut rp, list, &page, geometry);
+            draw(&mut rp, list, &page, geometry, &mut self.geometry_indices);
         }
         if !pass.group.shadow() {
             self.mips_valid &= !pass.written;
@@ -4925,6 +4969,63 @@ mod terrain_parts_tests;
 mod tests {
     use super::*;
     use wgpu::TextureFormat as T;
+
+    #[test]
+    fn geometry_indices_bind_group_is_reused_until_its_buffer_or_layout_changes() {
+        let instance = crate::gfx::test_gpu::instance();
+        let Ok(adapter) = pollster::block_on(instance.request_adapter(&Default::default())) else {
+            return;
+        };
+        let Ok((device, _)) = pollster::block_on(adapter.request_device(&Default::default()))
+        else {
+            return;
+        };
+        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("geometry indices cache test"),
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::VERTEX,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Storage { read_only: true },
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            }],
+        });
+        let buffer = || {
+            device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("geometry indices cache test"),
+                size: 16,
+                usage: wgpu::BufferUsages::STORAGE,
+                mapped_at_creation: false,
+            })
+        };
+        let first = buffer();
+        let second = buffer();
+        let mut cache = GeometryIndicesCache::default();
+        let _ = cache.get_or_create(&device, &first, &layout);
+        assert_eq!(cache.creations, 1);
+        let _ = cache.get_or_create(&device, &first, &layout);
+        assert_eq!(cache.creations, 1);
+        let _ = cache.get_or_create(&device, &second, &layout);
+        assert_eq!(cache.creations, 2);
+        let new_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("geometry indices cache replacement layout"),
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::VERTEX,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Storage { read_only: true },
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            }],
+        });
+        let _ = cache.get_or_create(&device, &second, &new_layout);
+        assert_eq!(cache.creations, 3);
+    }
 
     #[test]
     fn shadow_cache_key_tracks_world_and_time_changes() {

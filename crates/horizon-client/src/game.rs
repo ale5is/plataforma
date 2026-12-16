@@ -8124,33 +8124,26 @@ impl Game<'_> {
     }
     /// Apply a physical key to every mapping bound to it.
     fn mapped_key_event(&mut self, key: KeyCode, pressed: bool, repeat: bool) -> Result<()> {
-        for mapped in self.settings.keys.translate_all(key) {
-            match mapped {
-                Ok(k) => {
-                    self.mapped_key(k, pressed, repeat, key, Source::Keyboard)?;
+        let mappings = self.settings.keys.translate_all(key);
+        dispatch_mapped_key_sequence(mappings, |mapped| match mapped {
+            Ok(k) => self.mapped_key(k, pressed, repeat, key, Source::Keyboard),
+            Err(button) => {
+                let action = match (pressed, repeat) {
+                    (false, _) => KeyAction::Release,
+                    (_, false) => KeyAction::Press,
+                    (_, true) => KeyAction::Repeat,
+                };
+                if let Some(pressed) = keyboard_button(
+                    gameplay_has_keyboard(self.screen, self.title.is_some(), self.dialog_open()),
+                    action,
+                ) {
+                    self.play_mouse(button, pressed)?;
+                } else if container_key_clones(button, action) {
+                    self.inventory_pick_key();
                 }
-                Err(button) => {
-                    let action = match (pressed, repeat) {
-                        (false, _) => KeyAction::Release,
-                        (_, false) => KeyAction::Press,
-                        (_, true) => KeyAction::Repeat,
-                    };
-                    if let Some(pressed) = keyboard_button(
-                        gameplay_has_keyboard(
-                            self.screen,
-                            self.title.is_some(),
-                            self.dialog_open(),
-                        ),
-                        action,
-                    ) {
-                        self.play_mouse(button, pressed)?;
-                    } else if container_key_clones(button, action) {
-                        self.inventory_pick_key();
-                    }
-                }
+                Ok(false)
             }
-        }
-        Ok(())
+        })
     }
     /// A key event after rebinding, as the default key of its mapping (the
     /// keyboard and controllers both end here). `raw` is the physical key
@@ -8166,7 +8159,7 @@ impl Game<'_> {
         repeat: bool,
         raw: KeyCode,
         source: Source,
-    ) -> Result<()> {
+    ) -> Result<bool> {
         // Sneak and sprint are ToggleKeyMappings: a press (or a key
         // repeat) flips them when toggling; only releases reach them
         // behind a screen (KeyboardHandler.keyPress).
@@ -8186,14 +8179,14 @@ impl Game<'_> {
             self.toggles.key(slot, action, screen_open, option);
             self.sync_toggle(slot);
             if !pressed {
-                return Ok(());
+                return Ok(false);
             }
             if self.keys.contains(&key) {
                 self.keys.press(key, source);
             }
         } else if !pressed {
             self.keys.release(&key, source);
-            return Ok(());
+            return Ok(false);
         } else {
             self.keys.press(key, source);
         }
@@ -8201,9 +8194,9 @@ impl Game<'_> {
         // Screen.keyPressed and KeyMapping.click like a press, so holding
         // key.drop keeps throwing, in game and over a menu slot.
         if repeat && key != KeyCode::KeyQ {
-            return Ok(());
+            return Ok(false);
         }
-        self.key_pressed(key, raw)
+        self.dispatch_key_press(key, raw)
     }
     /// `KeyMapping.releaseAll` when a screen opens and
     /// `restoreToggleStatesOnScreenClosed` when it closes.
@@ -10469,11 +10462,16 @@ impl Game<'_> {
     /// slot or the off hand, THROW one or the whole stack.
     fn inventory_hotkey(&mut self, key: KeyCode) -> bool {
         use horizon_client::menu::Input;
-        let Some(size) = self
+        let size = self
             .renderer
             .as_ref()
-            .map(|r| [r.config.width, r.config.height])
-        else {
+            .map(|r| [r.config.width, r.config.height]);
+        // The inventory's slot geometry is CPU-only. Give headless regression
+        // tests a fixed viewport so they exercise the real shortcut dispatch
+        // without creating a window or a wgpu device.
+        #[cfg(test)]
+        let size = size.or(Some([320, 240]));
+        let Some(size) = size else {
             return false;
         };
         let batch = HudBatch::new(size);
@@ -16755,6 +16753,13 @@ impl Game<'_> {
     /// `Screen.keyPressed` hears the raw one, and only a raw key settles what
     /// the container's hotbar keys are now (`checkHotbarKeyPressed`).
     fn key_pressed(&mut self, key: KeyCode, raw: KeyCode) -> Result<()> {
+        self.dispatch_key_press(key, raw).map(|_| ())
+    }
+
+    /// Whether an open container consumed the physical press. A consumed
+    /// inventory shortcut must not dispatch the same physical key to another
+    /// mapping (for example, swap-offhand and a gameplay action bound together).
+    fn dispatch_key_press(&mut self, key: KeyCode, raw: KeyCode) -> Result<bool> {
         if self.sleeping.is_some()
             && self.screen == Screen::Playing
             && !matches!(
@@ -16765,13 +16770,13 @@ impl Game<'_> {
             if matches!(key, KeyCode::Escape | KeyCode::ShiftLeft) {
                 self.wake_up();
             }
-            return Ok(());
+            return Ok(false);
         }
         if self.sort_key_press(key) || self.hdr_key_press(key) {
-            return Ok(());
+            return Ok(false);
         }
         if self.remote.is_some() && self.remote_key(key)? {
-            return Ok(());
+            return Ok(false);
         }
         match key {
             KeyCode::Escape => match self.screen {
@@ -16830,7 +16835,10 @@ impl Game<'_> {
                     .settings
                     .keys
                     .container_hotbar_key(raw)
-                    .is_some_and(|key| self.inventory_hotkey(key)) => {}
+                    .is_some_and(|key| self.inventory_hotkey(key)) =>
+            {
+                return Ok(true);
+            }
             KeyCode::Digit1
             | KeyCode::Digit2
             | KeyCode::Digit3
@@ -16844,7 +16852,10 @@ impl Game<'_> {
             | KeyCode::KeyQ
                 if (self.screen == Screen::Inventory
                     || (self.screen == Screen::Creative && !self.creative_screen.tab().search))
-                    && self.inventory_hotkey(key) => {}
+                    && self.inventory_hotkey(key) =>
+            {
+                return Ok(true);
+            }
             // The search tab's number keys (scripted presses; the window's
             // keys reach search_tab_hotbar_key before the search box).
             _ if self.screen == Screen::Creative
@@ -16987,7 +16998,7 @@ impl Game<'_> {
             }
             _ => {}
         }
-        Ok(())
+        Ok(false)
     }
     /// A mouse button while playing (window or control socket).
     fn play_mouse(&mut self, button: MouseButton, pressed: bool) -> Result<()> {
@@ -22523,6 +22534,22 @@ fn is_game_master_block(name: &str) -> bool {
         )
 }
 
+/// Dispatch every mapping of one physical key until a screen consumes it.
+/// A container's inventory shortcut consumes the press only when it actually
+/// acted, so an empty slot still lets another mapping receive the key.
+fn dispatch_mapped_key_sequence<I, F, E>(mappings: I, mut dispatch: F) -> std::result::Result<(), E>
+where
+    I: IntoIterator,
+    F: FnMut(I::Item) -> std::result::Result<bool, E>,
+{
+    for mapping in mappings {
+        if dispatch(mapping)? {
+            break;
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
@@ -22536,6 +22563,28 @@ mod tests {
 
     use super::*;
     use horizon_client::container_screen::{Button, Clicks, Release, Target};
+
+    #[test]
+    fn a_consumed_inventory_shortcut_stops_the_remaining_physical_mappings() {
+        let mut dispatched = Vec::new();
+        dispatch_mapped_key_sequence(["swap-offhand", "quick-action", "other"], |mapping| {
+            dispatched.push(mapping);
+            Ok::<_, ()>(mapping == "swap-offhand")
+        })
+        .unwrap();
+        assert_eq!(dispatched, ["swap-offhand"]);
+    }
+
+    #[test]
+    fn an_unconsumed_inventory_shortcut_keeps_dispatching_other_mappings() {
+        let mut dispatched = Vec::new();
+        dispatch_mapped_key_sequence(["swap-offhand", "quick-action"], |mapping| {
+            dispatched.push(mapping);
+            Ok::<_, ()>(false)
+        })
+        .unwrap();
+        assert_eq!(dispatched, ["swap-offhand", "quick-action"]);
+    }
 
     /// `ClipContext.Block.OUTLINE` for the SOURCE_ONLY ray (#8180): a ray
     /// through the empty part of a torch's cell is not stopped by it.

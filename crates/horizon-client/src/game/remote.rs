@@ -2273,11 +2273,7 @@ impl Game<'_> {
             streaming.remote = true;
             streaming.radius = self.streaming.radius;
             self.streaming = streaming;
-            let (time, day, weather) = (
-                self.world.game_time,
-                self.world.day_time,
-                self.world.weather,
-            );
+            let (time, day) = (self.world.game_time, self.world.day_time);
             let old = std::mem::take(&mut self.world.chunks);
             let count = old.len();
             horizon_client::chunk::free_columns(old, count);
@@ -2285,7 +2281,6 @@ impl Game<'_> {
             self.world.shape = shape;
             self.world.game_time = time;
             self.world.day_time = day;
-            self.world.weather = weather;
             self.mobs.clear();
             self.clear_remote_objects();
             self.clear_remote_projectiles();
@@ -3453,9 +3448,18 @@ impl Game<'_> {
                 let rotation =
                     [p.yaw, p.pitch, p.head_yaw].map(horizon_protocol::buf::unpack_degrees);
                 if let Some(r) = self.remote.as_mut() {
-                    // A new entity looks its PlayerInfo up afresh.
-                    r.level_player_textures.remove(&p.id);
                     if kind == "minecraft:player" {
+                        // Snapshot the profile texture now: a same-frame
+                        // PlayerInfoRemove (for NPCs) must not erase the
+                        // texture of the already-created level entity.
+                        match r.skin_textures.get(&p.uuid) {
+                            Some(textures) => {
+                                r.level_player_textures.insert(p.id, textures.clone());
+                            }
+                            None => {
+                                r.level_player_textures.remove(&p.id);
+                            }
+                        }
                         r.level_players.insert(p.id, p.uuid);
                         // createEntityFromPacket: the player takes the profile of its list entry.
                         match r.players.get(&p.uuid) {
@@ -3465,6 +3469,7 @@ impl Game<'_> {
                     } else {
                         r.level_players.remove(&p.id);
                         r.level_player_names.remove(&p.id);
+                        r.level_player_textures.remove(&p.id);
                     }
                 }
                 // Entity.getTeam: a mob is on a team by its UUID, a player by
@@ -6095,14 +6100,17 @@ impl Game<'_> {
         let entity_collisions = self.player_entity_collisions();
         let pushed = self.remote_pushes();
         let sprint_window = self.settings.sprint_window;
-        let Some(player) = self.player.as_mut() else {
+        if self.player.is_none() {
+            self.pad_clear_stick_sample();
             return Ok(());
-        };
+        }
+        let player = self.player.as_ref().unwrap();
         let (cx, cz) = (
             (player.position.x.floor() as i32) >> 4,
             (player.position.z.floor() as i32) >> 4,
         );
         if !self.streaming.is_lit(cx, cz) {
+            self.pad_clear_stick_sample();
             // LocalPlayer.tick can wait for chunks, but Minecraft.tick still
             // calls sendChanges: rotations and the 20-tick position reminder
             // must continue, as well as moves into the unloaded area.
@@ -6114,8 +6122,9 @@ impl Game<'_> {
             }
             return Ok(());
         }
-        let stick = self.pad_move();
+        let stick = self.pad_move_sample();
         if self.player.is_none() {
+            self.pad_clear_stick_sample();
             return Ok(());
         }
         // The LevelLoadingScreen takes the input until the level is ready.
@@ -6124,6 +6133,9 @@ impl Game<'_> {
             .as_ref()
             .is_some_and(|r| r.level_load.is_active());
         let playing = self.screen == Screen::Playing && !loading && !self.dialog_open();
+        if !playing {
+            self.pad_clear_stick_sample();
+        }
         let held = |k| playing && self.keys.contains(&k);
         let mut keys = Keys {
             forward: held(KeyCode::KeyW),
@@ -6134,8 +6146,12 @@ impl Game<'_> {
             shift: held(KeyCode::ShiftLeft),
             sprint: held(KeyCode::ControlLeft),
             analog: None,
+            stick: None,
         }
-        .with_stick(stick.filter(|_| playing));
+        .with_stick(
+            stick.filter(|_| playing).map(|sample| sample.movement),
+            stick.filter(|_| playing).map(|sample| sample.keys),
+        );
         // On a server (not this game's own server thread), the stick moves as the keys it sets do
         // (`KeyboardInput.tick`: 8 directions, full speed). The server only hears those keys
         // (`ServerboundPlayerInputPacket`), and an anticheat that predicts from them pulls back
@@ -6146,24 +6162,8 @@ impl Game<'_> {
         let [mut strafe, mut forward] = keys.direction();
         let original = [strafe, forward];
         self.native_movement_input(&mut forward, &mut strafe, &mut keys.jump, &mut keys.shift);
-        if [strafe, forward] != original {
-            if forward != original[1] {
-                keys.forward = forward > 0.0;
-                keys.backward = forward < 0.0;
-            }
-            if strafe != original[0] {
-                keys.left = strafe > 0.0;
-                keys.right = strafe < 0.0;
-            }
-            keys.analog = Some([strafe, forward]);
-        }
-        let input = u8::from(keys.forward)
-            | u8::from(keys.backward) << 1
-            | u8::from(keys.left) << 2
-            | u8::from(keys.right) << 3
-            | u8::from(keys.jump) << 4
-            | u8::from(keys.shift) << 5
-            | u8::from(keys.sprint) << 6;
+        apply_native_movement_axes(&mut keys, original, [strafe, forward]);
+        let input = remote_input_flags(keys);
         // LocalPlayer.applyInput and aiStep: watching through another
         // entity, the player does not move itself; its keys still reach the
         // server, whose sneak check lets go of the camera.
@@ -7285,6 +7285,14 @@ impl Game<'_> {
                 item,
             }));
         }
+    }
+    /// Whether the server has most recently been told that this player is
+    /// sneaking (`ServerboundPlayerInputPacket` bit 5). Block-click prediction
+    /// and its controller guide must use the same input state.
+    pub(in crate::game) fn remote_shift_down(&self) -> bool {
+        self.remote
+            .as_ref()
+            .is_some_and(|remote| remote_input_sneaks(remote.last_input))
     }
     fn creative_stacks(&self) -> Vec<Option<ItemStack>> {
         creative_sync_stacks(&self.inventory, &self.offhand, &self.armor)
@@ -10903,17 +10911,354 @@ fn client_has_level(logged_in: bool, reconfiguring: Option<u64>) -> bool {
     logged_in && reconfiguring.is_none()
 }
 
+fn remote_input_sneaks(input: u8) -> bool {
+    input & (1 << 5) != 0
+}
+
+/// `ServerboundPlayerInputPacket`'s movement and action bits for this tick.
+fn remote_input_flags(keys: Keys) -> u8 {
+    u8::from(keys.forward)
+        | u8::from(keys.backward) << 1
+        | u8::from(keys.left) << 2
+        | u8::from(keys.right) << 3
+        | u8::from(keys.jump) << 4
+        | u8::from(keys.shift) << 5
+        | u8::from(keys.sprint) << 6
+}
+
+/// Apply a native movement hook's changed axes. Once it changes either axis,
+/// the stock stick's held-sector classification no longer describes movement.
+fn apply_native_movement_axes(keys: &mut Keys, original: [f32; 2], axes: [f32; 2]) {
+    let [strafe, forward] = axes;
+    if axes == original {
+        return;
+    }
+    keys.stick = None;
+    if forward != original[1] {
+        keys.forward = forward > 0.0;
+        keys.backward = forward < 0.0;
+    }
+    if strafe != original[0] {
+        keys.left = strafe > 0.0;
+        keys.right = strafe < 0.0;
+    }
+    keys.analog = Some([strafe, forward]);
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
-        boat_interact_passes, client_has_level, hold_server_fire, item_frame_interact_passes,
-        keep_client_state, remote_object_swings, remote_use_swings, synced_local_use,
+        Keys, apply_native_movement_axes, boat_interact_passes, client_has_level, hold_server_fire,
+        item_frame_interact_passes, keep_client_state, remote_input_flags, remote_input_sneaks,
+        remote_object_swings, remote_use_swings, synced_local_use,
     };
     use horizon_client::{
         containers::{Beacon, BlockEntity},
         items::ItemStack,
     };
     use horizon_world::nbt::Tag;
+
+    #[test]
+    fn remote_sneak_matches_the_last_sent_player_input_bit() {
+        assert!(!remote_input_sneaks(0));
+        assert!(!remote_input_sneaks(1 << 4)); // jump is not sneak
+        assert!(remote_input_sneaks(1 << 5));
+        assert!(remote_input_sneaks((1 << 5) | (1 << 6)));
+        assert!(!remote_input_sneaks(1 << 6)); // sprint is not sneak
+    }
+
+    #[test]
+    fn stock_stick_sectors_become_server_player_input_flags() {
+        let flags = |sectors| {
+            let mut keys = Keys::default().with_stick(Some([0.8, 0.6]), Some(sectors));
+            // Dedicated servers receive the held 8-way sectors, not analog axes.
+            keys.analog = None;
+            remote_input_flags(keys)
+        };
+        assert_eq!(flags([true, false, false, false]), 1);
+        assert_eq!(flags([true, false, true, false]), 1 | (1 << 2));
+        assert_eq!(flags([false, false, true, false]), 1 << 2);
+        assert_eq!(flags([false, true, false, true]), (1 << 1) | (1 << 3));
+
+        let mut keyboard_and_stick = Keys {
+            forward: true,
+            sprint: true,
+            ..Keys::default()
+        }
+        .with_stick(Some([1.0, 0.0]), Some([false, false, true, false]));
+        keyboard_and_stick.analog = None;
+        assert_eq!(
+            remote_input_flags(keyboard_and_stick),
+            1 | (1 << 2) | (1 << 6)
+        );
+    }
+
+    #[test]
+    fn a_native_axis_override_invalidates_stock_stick_sector_metadata() {
+        let mut keys =
+            Keys::default().with_stick(Some([0.98, 0.17]), Some([false, false, true, false]));
+        assert!(keys.stick.is_some());
+        apply_native_movement_axes(&mut keys, [0.98, 0.17], [0.0, 0.2]);
+        assert_eq!(keys.stick, None);
+        assert_eq!(keys.analog, Some([0.0, 0.2]));
+        assert!(keys.forward);
+        assert!(!keys.left && !keys.right);
+        assert_eq!(remote_input_flags(keys), 1);
+
+        let mut unchanged =
+            Keys::default().with_stick(Some([0.98, 0.17]), Some([false, false, true, false]));
+        apply_native_movement_axes(&mut unchanged, [0.98, 0.17], [0.98, 0.17]);
+        assert!(
+            unchanged.stick.is_some(),
+            "an unchanged hook preserves stock metadata"
+        );
+    }
+
+    /// Resource-backed regression for the real Pads tick sampler used by
+    /// `tick_remote_level`: sectors survive light turns, sprint follows only
+    /// the forward sector, and paused/loading contexts discard history.
+    #[test]
+    #[ignore = "needs prepared resources in HORIZON_TEST_RESOURCES; run in daily client suite"]
+    fn stock_stick_tick_sample_keeps_sectors_and_resets_context() {
+        use super::super::{
+            Audio, Game, Options, Progress, Settings, execution_role::ExecutionRole, load_resources,
+        };
+        use horizon_protocol::connection::Pipe;
+
+        let root = std::path::PathBuf::from(
+            std::env::var_os("HORIZON_TEST_RESOURCES")
+                .expect("set HORIZON_TEST_RESOURCES to prepared resources"),
+        );
+        let settings = Settings::default();
+        let loaded = load_resources(
+            root.clone(),
+            None,
+            &root,
+            &settings,
+            std::time::Instant::now(),
+            false,
+            true,
+            &Progress::new(),
+            &mut |_, _| unreachable!("no menu handoff"),
+        )
+        .unwrap();
+        let mut options = Options::parse(std::iter::empty()).unwrap().unwrap();
+        options.resources = root.clone();
+        options.execution_role = ExecutionRole::Client;
+        let mut game = Game::new(
+            &loaded.resources,
+            loaded.pack,
+            loaded.gui.unwrap(),
+            options,
+            settings,
+            Audio::silent(&root),
+            None,
+        )
+        .unwrap();
+        let (client, _server) = Pipe::pair();
+        game.connect_local(client, "StockStickRegression").unwrap();
+        game.focused = true;
+        game.settings.controller.enabled = true;
+        game.settings.controller.move_deadzone = 0.15;
+        game.title = None;
+        game.screen = super::super::Screen::Playing;
+
+        let raw = |degrees: f32, tilt: f32| {
+            let radius = 0.15 + tilt * 0.85;
+            let (s, c) = degrees.to_radians().sin_cos();
+            [-s * radius, c * radius]
+        };
+        let sample = |game: &mut Game<'_>, degrees: f32, tilt: f32| {
+            game.pad.state.left = raw(degrees, tilt);
+            game.pad_move_sample().expect("playing stick sample")
+        };
+        fn drive(
+            sprint: &mut crate::sprint::SprintState,
+            sprinting: &mut bool,
+            keys: crate::sprint::Keys,
+        ) {
+            let current = *sprinting;
+            let mut next = current;
+            sprint
+                .tick(
+                    keys,
+                    crate::sprint::Conditions {
+                        sprinting: current,
+                        enough_food: true,
+                        on_ground: true,
+                        ..Default::default()
+                    },
+                    7,
+                    |value| {
+                        next = value;
+                        Ok::<(), ()>(())
+                    },
+                )
+                .unwrap();
+            *sprinting = next;
+        }
+        let keys = |sample: super::super::pad::StickSample| {
+            crate::sprint::Keys::default().with_stick(Some(sample.movement), Some(sample.keys))
+        };
+        let mut sprint = crate::sprint::SprintState::default();
+        let mut sprinting = false;
+
+        let forward = sample(&mut game, 20.0, 0.31);
+        assert_eq!(forward.keys, [true, false, false, false]);
+        drive(&mut sprint, &mut sprinting, keys(forward));
+        let turned = sample(&mut game, 27.0, 0.29);
+        assert_eq!(turned.keys, [true, false, true, false]);
+        drive(&mut sprint, &mut sprinting, keys(turned));
+        assert!(!sprinting, "a light sector turn is not a double tap");
+
+        // A hard strafe swinging across the forward-sector margin does not
+        // manufacture another forward rising edge or start sprint.
+        for degrees in [60.0, 71.0, 67.0] {
+            let sample = sample(&mut game, degrees, 0.6);
+            drive(&mut sprint, &mut sprinting, keys(sample));
+        }
+        assert!(!sprinting);
+
+        game.screen = super::super::Screen::Paused;
+        game.pad.state.left = raw(0.0, 0.8);
+        assert!(game.pad_move_sample().is_none());
+        game.screen = super::super::Screen::Playing;
+        let after_pause = sample(&mut game, 0.0, 0.29);
+        assert_eq!(
+            after_pause.keys, [false; 4],
+            "context reset drops old held keys"
+        );
+
+        // A true forward -> neutral -> forward sequence remains a double tap.
+        let first = sample(&mut game, 0.0, 1.0);
+        drive(&mut sprint, &mut sprinting, keys(first));
+        game.pad.state.left = [0.0; 2];
+        assert!(game.pad_move_sample().is_none());
+        drive(
+            &mut sprint,
+            &mut sprinting,
+            crate::sprint::Keys::default().with_stick(None, None),
+        );
+        let second = sample(&mut game, 0.0, 1.0);
+        drive(&mut sprint, &mut sprinting, keys(second));
+        assert!(sprinting, "a real double tap still starts sprint");
+        game.pad.player_replaced();
+        let cleared = sample(&mut game, 0.0, 0.29);
+        assert_eq!(cleared.keys, [false; 4]);
+    }
+
+    #[test]
+    #[ignore = "needs prepared resources in HORIZON_TEST_RESOURCES"]
+    fn npc_skin_survives_player_info_remove_and_dimension_change_resets_weather() {
+        use super::super::{
+            Audio, Game, Options, Progress, Settings, execution_role::ExecutionRole, load_resources,
+        };
+        use horizon_client::skins::Textures;
+        use horizon_protocol::{
+            connection::Pipe,
+            packets::play::{self, Clientbound as C},
+        };
+
+        let root = std::path::PathBuf::from(std::env::var_os("HORIZON_TEST_RESOURCES").unwrap());
+        let settings = Settings::default();
+        let loaded = load_resources(
+            root.clone(),
+            None,
+            &root,
+            &settings,
+            std::time::Instant::now(),
+            false,
+            true,
+            &Progress::new(),
+            &mut |_, _| unreachable!("no menu handoff"),
+        )
+        .unwrap();
+        let mut options = Options::parse(std::iter::empty()).unwrap().unwrap();
+        options.resources = root.clone();
+        options.execution_role = ExecutionRole::Client;
+        let mut game = Game::new(
+            &loaded.resources,
+            loaded.pack,
+            loaded.gui.unwrap(),
+            options,
+            settings,
+            Audio::silent(&root),
+            None,
+        )
+        .unwrap();
+        let (client, _server) = Pipe::pair();
+        game.connect_local(client, "NightlyRegression").unwrap();
+
+        let uuid: u128 = 0x1234_5678_9abc_def0_1234_5678_9abc_def0;
+        let textures = Textures {
+            skin: Some("skins/npc".into()),
+            slim: true,
+            ..Textures::default()
+        };
+        game.remote
+            .as_mut()
+            .unwrap()
+            .skin_textures
+            .insert(uuid, textures.clone());
+        let kind = game
+            .remote
+            .as_ref()
+            .unwrap()
+            .builtin
+            .get("minecraft:entity_type")
+            .unwrap()
+            .id("minecraft:player")
+            .unwrap();
+        game.handle_packet(C::AddEntity(play::AddEntity {
+            id: 901,
+            uuid,
+            kind,
+            position: [1.0, 64.0, 1.0],
+            velocity: [0.0; 3],
+            pitch: 0,
+            yaw: 0,
+            head_yaw: 0,
+            data: 0,
+        }))
+        .unwrap();
+        game.handle_packet(C::PlayerInfoRemove(play::PlayerInfoRemove {
+            uuids: vec![uuid],
+        }))
+        .unwrap();
+        assert_eq!(
+            game.remote
+                .as_ref()
+                .unwrap()
+                .level_player_textures
+                .get(&901),
+            Some(&textures)
+        );
+
+        game.world.weather.raining = true;
+        game.world.weather.thundering = true;
+        game.world.weather.rain_level = (1.0, 1.0);
+        game.world.weather.thunder_level = (1.0, 1.0);
+        game.handle_packet(C::Respawn(play::Respawn {
+            spawn: play::SpawnInfo {
+                dimension_type: 1,
+                dimension: "minecraft:the_nether".into(),
+                seed: 123,
+                game_type: 0,
+                previous_game_type: None,
+                debug: false,
+                flat: false,
+                last_death: None,
+                portal_cooldown: 0,
+                sea_level: 63,
+            },
+            keep: 0,
+        }))
+        .unwrap();
+        assert!(!game.world.weather.raining);
+        assert!(!game.world.weather.thundering);
+        assert_eq!(game.world.weather.rain_level, (0.0, 0.0));
+        assert_eq!(game.world.weather.thunder_level, (0.0, 0.0));
+    }
 
     /// `ItemFrame.interact`, `AbstractBoat.interact`, and `Minecart.interact`:
     /// interactions that pass leave the click to the held item without swinging;

@@ -71,6 +71,15 @@ pub(super) struct Pads {
     last_rumble: Option<(&'static str, gamepad::Pulse)>,
     /// The player's health between polls (a drop is damage taken).
     health: HealthWatch,
+    /// The last tick's stock-stick sectors; sampled only by `pad_move_sample`.
+    stick_sample: Option<StickSample>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct StickSample {
+    pub(super) movement: [f32; 2],
+    /// `[forward, backward, left, right]` after sector hysteresis.
+    pub(super) keys: [bool; 4],
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -221,9 +230,10 @@ impl Pads {
     }
 
     /// A new player entity took over (spawn, respawn, a server joined, a
-    /// dimension change): its health is not compared with the old one's.
+    /// dimension change): reset both health tracking and held stick sectors.
     pub(super) fn player_replaced(&mut self) {
         self.health.forget();
+        self.stick_sample = None;
     }
 
     /// The active pad is a Nintendo one going by its letters.
@@ -374,6 +384,7 @@ impl Game<'_> {
 
     /// End held actions and captures before another context receives input.
     fn pad_cancel_inputs(&mut self, event_loop: &dyn EventLoopCtl) {
+        self.pad.stick_sample = None;
         // Before the releases below: a cancelled press must not click.
         self.pad.menu.armed = None;
         let held_sticks = [
@@ -492,13 +503,15 @@ impl Game<'_> {
                 }
                 self.key_pressed(KeyCode::ShiftLeft, KeyCode::ShiftLeft)
             }
-            Route::Sneak => self.mapped_key(
-                KeyCode::ShiftLeft,
-                down,
-                false,
-                KeyCode::ShiftLeft,
-                Source::Pad,
-            ),
+            Route::Sneak => self
+                .mapped_key(
+                    KeyCode::ShiftLeft,
+                    down,
+                    false,
+                    KeyCode::ShiftLeft,
+                    Source::Pad,
+                )
+                .map(|_| ()),
             Route::Screenshot => {
                 if down {
                     self.screenshot_action();
@@ -517,7 +530,9 @@ impl Game<'_> {
                 }
                 Ok(())
             }
-            Route::Key(key) => self.mapped_key(key, down, false, key, Source::Pad),
+            Route::Key(key) => self
+                .mapped_key(key, down, false, key, Source::Pad)
+                .map(|_| ()),
         }
     }
 
@@ -544,13 +559,46 @@ impl Game<'_> {
         self.key_pressed(KeyCode::Escape, KeyCode::Escape)
     }
 
-    /// The left stick as the move vector, while playing.
+    /// The left stick as the tick-sampled movement and held sectors. Called
+    /// once by the remote simulation tick, not by frame-side UI hints.
+    pub(super) fn pad_move_sample(&mut self) -> Option<StickSample> {
+        if self.screen != Screen::Playing
+            || self.pause
+            || self.title.is_some()
+            || self.dialog_open()
+        {
+            self.pad.stick_sample = None;
+            return None;
+        }
+        let Some(movement) = self.pad_move() else {
+            self.pad.stick_sample = None;
+            return None;
+        };
+        let previous = self
+            .pad
+            .stick_sample
+            .map_or([false; 4], |sample| sample.keys);
+        let sample = StickSample {
+            movement,
+            keys: gamepad::eight_direction_keys_held(movement, previous),
+        };
+        self.pad.stick_sample = Some(sample);
+        Some(sample)
+    }
+
+    /// The current analog vector without advancing per-tick sector state.
+    /// Frame-side hints may read it before the simulation tick.
     pub(super) fn pad_move(&self) -> Option<[f32; 2]> {
         let settings = &self.settings.controller;
         if !settings.enabled || self.pad_in_menu() || !self.pad_focused() {
             return None;
         }
         gamepad::move_vector(self.pad.state.left, settings.move_deadzone)
+    }
+
+    /// Clear tick history when the remote level cannot consume movement.
+    pub(super) fn pad_clear_stick_sample(&mut self) {
+        self.pad.stick_sample = None;
     }
 
     /// The right stick turns the view, once per frame (`Entity.turn`).

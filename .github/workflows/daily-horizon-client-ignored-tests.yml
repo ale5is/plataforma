@@ -1,0 +1,108 @@
+name: Daily ignored PavoHorizon client integration tests
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - ".github/workflows/daily-horizon-client-ignored-tests.yml"
+      - "tools/ci/ignored-tests/daily-horizon-client.txt"
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/daily-horizon-client-ignored-tests.yml"
+      - ".github/scripts/package-pavohorizon-windows.ps1"
+      - "tools/ci/download-reference-client.sh"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "LICENSE"
+      - "THIRD_PARTY_NOTICES.md"
+      - "crates/**"
+      - "!crates/horizon-release-sign/**"
+      - "mods/horizon/src/**"
+      - "native-hooks.json"
+      - "research-lock.json"
+      - "tools/ci/prepare-pavohorizon-exporters.py"
+      - "tools/ci/verify-pavohorizon-exporters.py"
+      - "tools/ci/reference-client-release-key.txt"
+      - "tools/ci/**"
+      - "!tools/ci/sign_release.sh"
+      - "!tools/ci/ignored-tests/**"
+      - "tools/ci/ignored-tests/daily-horizon-client.txt"
+      - "tools/prepare_native_client.py"
+      - "scripts/**"
+  schedule:
+    - cron: '23 7 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: daily-horizon-client-ignored-tests-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  validate-workflow:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate GitHub Actions workflow syntax
+        uses: rhysd/actionlint@v1.7.7
+
+  integration-tests:
+    runs-on: windows-latest
+    timeout-minutes: 180
+    env:
+      RUSTFLAGS: -C target-feature=+crt-static
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install stable Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install Java 25 JDK for the pinned resource preparer
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "25"
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: daily-horizon-client-ignored
+
+      - name: Build the PavoHorizon resource preparer
+        run: cargo build --release --locked -p horizon-prepare --bin horizon-prepare
+
+      - name: Download pinned Mojang inputs and compile verified exporters
+        run: python tools/ci/prepare-pavohorizon-exporters.py
+
+      - name: Prepare pinned resources for integration tests
+        shell: pwsh
+        run: |
+          $resourceRoot = Join-Path $env:RUNNER_TEMP "horizon-test-resources"
+          Remove-Item -LiteralPath $resourceRoot -Recurse -Force -ErrorAction SilentlyContinue
+          & target/release/horizon-prepare.exe --root $PWD --output $resourceRoot
+          if ($LASTEXITCODE -ne 0) { throw "horizon-prepare failed with exit code $LASTEXITCODE" }
+          foreach ($required in @("horizon-resources.json", "block-tags.json", "assets")) {
+            if (!(Test-Path -LiteralPath (Join-Path $resourceRoot $required))) {
+              throw "Prepared resource directory is missing: $required"
+            }
+          }
+          Write-Host "Using pinned PavoHorizon resources from: $resourceRoot"
+          "HORIZON_TEST_RESOURCES=$resourceRoot" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: Run every registered ignored client integration test
+        shell: pwsh
+        run: |
+          $list = "tools/ci/ignored-tests/daily-horizon-client.txt"
+          if (!(Test-Path -LiteralPath $list -PathType Leaf)) { throw "Missing daily ignored-test registry: $list" }
+          $tests = @(Get-Content -LiteralPath $list | ForEach-Object { $_.Trim() } | Where-Object { $_ -and !$_.StartsWith("#") })
+          if ($tests.Count -eq 0) { throw "The daily ignored-test registry contains no tests." }
+          if (($tests | Select-Object -Unique).Count -ne $tests.Count) { throw "The daily ignored-test registry contains duplicate test names." }
+          foreach ($test in $tests) {
+            Write-Host "Running ignored integration test: $test"
+            & cargo test --profile fast --locked -p horizon-client --lib $test -- --ignored --exact --nocapture
+            if ($LASTEXITCODE -ne 0) { throw "Ignored integration test failed: $test (exit $LASTEXITCODE)" }
+          }

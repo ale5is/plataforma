@@ -36,7 +36,7 @@ and some are waiting for Ludovic:
 | `verify` always runs | **Live** (#1010). |
 | Fork pull requests need approval | **Live**: every outside contributor's workflows wait for a maintainer's approval. |
 | Private vulnerability reporting | **Live** (see the end of this page). |
-| Signed checksums on mirrored Horizon game/server releases and Nightlies | **Live** for those upstream channels. The separate PavoHorizon Windows client channel (`client`) is intentionally unsigned and checks GitHub's asset SHA-256 only (see below). |
+| Signed checksums on mirrored Horizon game/server releases and Nightlies | **Live** for those upstream channels. The separate PavoHorizon Windows client channel (`client@<SemVer>`) is intentionally unsigned and checks GitHub's asset SHA-256 only (see below). |
 | PavoHorizon launcher self-updates | **Live**: intentionally unsigned; the launcher checks GitHub's SHA-256 asset digest for corruption only. No PavoHorizon launcher signing key is used. |
 | Smoke test and release-blocker before publishing | **Live**: since 2026-10-23 every release is the latest at once (one channel, Ludovic's decision), so it is published only after its smoke test passed and while no `release-blocker` is open. The 6-hour beta of the old Alpha, then stable flow (#1012) is gone. |
 | Reports marked suspicious | **Partly**: the scan of Discord for agents does it. Kira's issues do it once its pull request merges. |

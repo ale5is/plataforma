@@ -473,14 +473,22 @@ impl TextKeyboard {
 }
 
 /// Whether A on a text field asks Steam for its keyboard
-/// (`steam://open/keyboard`) instead of opening Horizon's: chosen, or `Auto`
-/// on a Steam Deck (Steam sets `SteamDeck=1` for the games it starts).
+/// (`steam://open/keyboard`) instead of opening Horizon's. Steam must have
+/// started the game; Auto additionally requires a Steam Deck.
 pub fn steam_keyboard(choice: TextKeyboard) -> bool {
-    match choice {
-        TextKeyboard::Steam => true,
-        TextKeyboard::Horizon => false,
-        TextKeyboard::Auto => std::env::var("SteamDeck").is_ok_and(|v| v == "1"),
-    }
+    steam_keyboard_in(choice, |name| std::env::var(name).ok())
+}
+
+fn steam_keyboard_in(choice: TextKeyboard, var: impl Fn(&str) -> Option<String>) -> bool {
+    let under_steam = ["SteamGameId", "SteamAppId"]
+        .iter()
+        .any(|name| var(name).is_some_and(|value| !value.is_empty()));
+    under_steam
+        && match choice {
+            TextKeyboard::Steam => true,
+            TextKeyboard::Horizon => false,
+            TextKeyboard::Auto => var("SteamDeck").is_some_and(|value| value == "1"),
+        }
 }
 
 /// The controller settings (`horizon-controller.txt`).
@@ -751,6 +759,65 @@ pub fn radial(v: [f32; 2], deadzone: f32) -> [f32; 2] {
 pub fn move_vector(stick: [f32; 2], deadzone: f32) -> Option<[f32; 2]> {
     let v = radial(stick, deadzone);
     (v != [0.0, 0.0]).then_some([-v[0], v[1]])
+}
+
+/// The tilt from which a stock stick holds a movement key. A key is full
+/// speed, so small tilts beyond the deadzone intentionally remain still.
+const KEY_TILT: f32 = 0.3;
+/// tan(22.5 degrees): the boundary between adjacent 8-way sectors.
+const SECTOR_EDGE: f32 = 0.414_213_57;
+/// A held direction releases only 0.05 below the key threshold.
+const KEY_TILT_MARGIN: f32 = 0.05;
+/// cos(25.5 degrees): retain the old sector slightly beyond its edge.
+const SECTOR_KEEP_COS: f32 = 0.902_585_3;
+
+/// Movement keys `[forward, backward, left, right]` nearest to this
+/// `[left, forward]` vector. Sector boundaries resolve to the straight axis.
+pub fn eight_direction_keys(v: [f32; 2]) -> [bool; 4] {
+    if length(v) < KEY_TILT {
+        [false; 4]
+    } else {
+        sector_keys(v)
+    }
+}
+
+fn sector_keys([left, forward]: [f32; 2]) -> [bool; 4] {
+    let along = forward.abs() > SECTOR_EDGE * left.abs();
+    let across = left.abs() > SECTOR_EDGE * forward.abs();
+    [
+        along && forward > 0.0,
+        along && forward < 0.0,
+        across && left > 0.0,
+        across && left < 0.0,
+    ]
+}
+
+/// Hysteretic 8-way sectors. A light turn across a boundary changes directly
+/// to the adjacent sector instead of dropping all keys for one tick.
+pub fn eight_direction_keys_held(v: [f32; 2], previous: [bool; 4]) -> [bool; 4] {
+    let tilt = length(v);
+    if previous == [false; 4] {
+        return eight_direction_keys(v);
+    }
+    if tilt < KEY_TILT - KEY_TILT_MARGIN {
+        return [false; 4];
+    }
+    let Some(heading) = heading(previous) else {
+        return eight_direction_keys(v);
+    };
+    let along = (v[0] * heading[0] + v[1] * heading[1]) / tilt;
+    if along >= SECTOR_KEEP_COS {
+        previous
+    } else {
+        sector_keys(v)
+    }
+}
+
+/// Unit movement vector `[left, forward]` represented by held direction keys.
+pub fn heading([forward, backward, left, right]: [bool; 4]) -> Option<[f32; 2]> {
+    let v = crate::input::keyboard_direction(forward, backward, left, right);
+    let len = length(v);
+    (len > 0.0).then(|| [v[0] / len, v[1] / len])
 }
 
 /// Degrees per second at full tilt and the default sensitivity.
@@ -1490,6 +1557,121 @@ pub fn bow_power(ticks: u32) -> f32 {
 mod tests {
     use super::*;
 
+    /// A stick `degrees` from forward, towards the left.
+    fn at(degrees: f32, tilt: f32) -> [f32; 2] {
+        let (s, c) = degrees.to_radians().sin_cos();
+        [tilt * s, tilt * c]
+    }
+
+    #[test]
+    fn a_stick_holds_the_keys_of_its_nearest_heading() {
+        let headings = [
+            [true, false, false, false],
+            [true, false, true, false],
+            [false, false, true, false],
+            [false, true, true, false],
+            [false, true, false, false],
+            [false, true, false, true],
+            [false, false, false, true],
+            [true, false, false, true],
+        ];
+        for tenth in 0..3600 {
+            let degrees = tenth as f32 / 10.0;
+            if degrees % 45.0 == 22.5 {
+                continue;
+            }
+            for tilt in [0.31, 0.5, 1.0] {
+                let keys = eight_direction_keys(at(degrees, tilt));
+                let sector = ((degrees / 45.0).round() as usize) % 8;
+                assert_eq!(keys, headings[sector], "{degrees} at {tilt}");
+                let [left, forward] =
+                    crate::input::keyboard_direction(keys[0], keys[1], keys[2], keys[3]);
+                let off = (left.atan2(forward).to_degrees() - degrees).rem_euclid(360.0);
+                assert!(off.min(360.0 - off) <= 22.5 + 1e-3, "{degrees}: {off}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_sector_edge_goes_to_the_straight_heading() {
+        assert_eq!(
+            eight_direction_keys([0.414_213_57, 1.0]),
+            [true, false, false, false]
+        );
+        assert_eq!(
+            eight_direction_keys([0.4143, 1.0]),
+            [true, false, true, false]
+        );
+        assert_eq!(
+            eight_direction_keys([1.0, 0.414_213_57]),
+            [false, false, true, false]
+        );
+    }
+
+    #[test]
+    fn a_stick_resting_on_a_sector_edge_or_key_tilt_keeps_its_keys() {
+        for edge in (0..8).map(|i| 22.5 + 45.0 * i as f32) {
+            for side in [-1.0, 1.0] {
+                let start = eight_direction_keys(at(edge + side * 10.0, 1.0));
+                assert_eq!(
+                    eight_direction_keys_held(at(edge - side * 2.0, 1.0), start),
+                    start
+                );
+                assert_ne!(
+                    eight_direction_keys_held(at(edge - side * 4.0, 1.0), start),
+                    start
+                );
+            }
+        }
+        let walking = eight_direction_keys_held(at(0.0, 0.31), [false; 4]);
+        assert_eq!(walking, [true, false, false, false]);
+        assert_eq!(eight_direction_keys_held(at(0.0, 0.29), walking), walking);
+        assert_eq!(
+            eight_direction_keys_held(at(0.0, 0.24), walking),
+            [false; 4]
+        );
+        assert_eq!(
+            eight_direction_keys_held(at(0.0, 0.29), [false; 4]),
+            [false; 4]
+        );
+    }
+
+    #[test]
+    fn a_diagonal_tilt_past_key_tilt_holds_both_keys() {
+        assert_eq!(eight_direction_keys([0.2, 0.2]), [false; 4]);
+        let keys = eight_direction_keys_held(at(45.0, 0.41), [false; 4]);
+        assert_eq!(keys, [true, false, true, false]);
+        let [left, forward] = heading(keys).unwrap();
+        assert!((left - forward).abs() < 1e-6);
+        assert!((left * left + forward * forward - 1.0).abs() < 1e-5);
+        assert_eq!(heading([true, true, false, false]), None);
+    }
+
+    #[test]
+    fn a_light_turn_changes_sector_without_a_neutral_tick() {
+        let mut keys = [false; 4];
+        let mut seen = Vec::new();
+        for (degrees, tilt) in [(20.0, 0.31), (27.0, 0.29), (27.0, 0.31)] {
+            keys = eight_direction_keys_held(at(degrees, tilt), keys);
+            seen.push(keys);
+        }
+        assert_eq!(
+            seen,
+            [
+                [true, false, false, false],
+                [true, false, true, false],
+                [true, false, true, false]
+            ]
+        );
+        let mut keys = [false; 4];
+        let mut forward = Vec::new();
+        for degrees in [60.0, 71.0, 67.0] {
+            keys = eight_direction_keys_held(at(degrees, 0.6), keys);
+            forward.push(keys[0]);
+        }
+        assert_eq!(forward, [true, false, false]);
+    }
+
     #[test]
     fn every_bindable_action_reaches_the_game() {
         for (action, _) in ACTIONS {
@@ -1811,6 +1993,32 @@ mod tests {
     }
 
     #[test]
+    fn steam_keyboard_requires_steam_and_auto_requires_a_deck() {
+        let env = |vars: &'static [(&'static str, &'static str)]| {
+            move |name: &str| {
+                vars.iter()
+                    .find(|(key, _)| *key == name)
+                    .map(|(_, value)| value.to_string())
+            }
+        };
+        let steam = env(&[("SteamGameId", "123")]);
+        let deck = env(&[("SteamAppId", "123"), ("SteamDeck", "1")]);
+        let outside = env(&[]);
+        assert!(super::steam_keyboard_in(TextKeyboard::Steam, steam));
+        assert!(super::steam_keyboard_in(TextKeyboard::Auto, deck));
+        assert!(!super::steam_keyboard_in(
+            TextKeyboard::Auto,
+            env(&[("SteamGameId", "123")])
+        ));
+        assert!(!super::steam_keyboard_in(TextKeyboard::Horizon, deck));
+        assert!(!super::steam_keyboard_in(TextKeyboard::Steam, outside));
+        assert!(!super::steam_keyboard_in(
+            TextKeyboard::Auto,
+            env(&[("SteamGameId", ""), ("SteamDeck", "1")])
+        ));
+    }
+
+    #[test]
     fn focus_follows_vanilla_arrow_navigation() {
         // An options screen: two columns of 150-wide buttons 20 high with
         // 4 pixels between rows, a full-width Done button under them.
@@ -1956,7 +2164,6 @@ mod tests {
             PadSettings::parse(&s.serialize()).keyboard,
             TextKeyboard::Horizon
         );
-        assert!(steam_keyboard(TextKeyboard::Steam) && !steam_keyboard(TextKeyboard::Horizon));
     }
 
     #[test]

@@ -15,6 +15,46 @@ use super::wgsl_prefix::{TERRAIN, prefixed, section};
 
 const PREFIX: &str = "horizon_terrain_";
 
+/// The prelude's `block_normal_map` and `block_specular_map`: LabPBR maps may be stacked
+/// vertically when the resource pack has more layers than one device texture array holds.
+const PBR_MAPS: &str = r#"
+@group(3) @binding(12) var horizon_pbr_normals: texture_2d_array<f32>;
+@group(3) @binding(13) var horizon_pbr_specular: texture_2d_array<f32>;
+fn horizon_block_pbr_present() -> bool {
+    return textureDimensions(horizon_pbr_normals).x > 1u;
+}
+fn horizon_block_pbr_size() -> vec2<f32> {
+    return vec2<f32>(f32(textureDimensions(horizon_pbr_normals).x));
+}
+fn horizon_block_pbr(uv: vec2<f32>, layer: u32, lod: f32, map: u32) -> vec4<f32> {
+    // Past the device's layers per array the arrays stand one under the other, a sprite's
+    // height each (`gfx.rs` `native_pbr_maps`): layer l is array l / layers' row.
+    let dims = textureDimensions(horizon_pbr_normals);
+    let per = textureNumLayers(horizon_pbr_normals);
+    let stack = max(dims.y / max(dims.x, 1u), 1u);
+    let array_index = layer / per;
+    if !horizon_block_pbr_present() || array_index >= stack {
+        return select(vec4<f32>(0.5, 0.5, 1.0, 1.0), vec4<f32>(0.0), map == 1u);
+    }
+    let s = horizon_terrain_sprite_sampler;
+    // The maps may be smaller than the colour: the same footprint is fewer of their texels.
+    let scale = f32(textureDimensions(horizon_terrain_sprites).x)
+        / f32(textureDimensions(horizon_pbr_normals).x);
+    let l = max(lod - log2(scale), 0.0);
+    var at = uv;
+    if stack > 1u {
+        // Keep the filter within this sprite's vertical band at every mip level.
+        let h = 0.5 / max(f32(dims.x) * exp2(-ceil(l)), 1.0);
+        at.y = (f32(array_index) + clamp(at.y, h, 1.0 - h)) / f32(stack);
+    }
+    let i = i32(layer % per);
+    if map == 0u {
+        return textureSampleLevel(horizon_pbr_normals, s, at, i, l);
+    }
+    return textureSampleLevel(horizon_pbr_specular, s, at, i, l);
+}
+"#;
+
 /// The entries around the pack's `material`: vanilla's vertex work without the lightmap
 /// product, then the material, the alpha test and fog as `fs_solid` and `fs_translucent` do.
 const ENTRIES: &str = "
@@ -105,30 +145,7 @@ fn horizon_material_out(pos: vec3<f32>, uv: vec2<f32>, layer: u32, color: vec4<f
     return horizon_material_vertex(position, horizon_terrain_terrain_uv(uv, origin.w), layer,
         color, light, origin.xyz);
 }
-// The prelude's `block_normal_map` and `block_specular_map`: the resource packs' LabPBR maps
-// in the pack's frame group (3), one array each, a blank 1x1 without them.
-@group(3) @binding(12) var horizon_pbr_normals: texture_2d_array<f32>;
-@group(3) @binding(13) var horizon_pbr_specular: texture_2d_array<f32>;
-fn horizon_block_pbr_present() -> bool {
-    return textureDimensions(horizon_pbr_normals).x > 1u;
-}
-fn horizon_block_pbr_size() -> vec2<f32> {
-    return vec2<f32>(textureDimensions(horizon_pbr_normals).xy);
-}
-fn horizon_block_pbr(uv: vec2<f32>, layer: u32, lod: f32, map: u32) -> vec4<f32> {
-    if !horizon_block_pbr_present() || layer >= textureNumLayers(horizon_pbr_normals) {
-        return select(vec4<f32>(0.5, 0.5, 1.0, 1.0), vec4<f32>(0.0), map == 1u);
-    }
-    let s = horizon_terrain_sprite_sampler;
-    // The maps may be smaller than the colour: the same footprint is fewer of their texels.
-    let scale = f32(textureDimensions(horizon_terrain_sprites).x)
-        / f32(textureDimensions(horizon_pbr_normals).x);
-    let l = max(lod - log2(scale), 0.0);
-    if map == 0u {
-        return textureSampleLevel(horizon_pbr_normals, s, uv, i32(layer), l);
-    }
-    return textureSampleLevel(horizon_pbr_specular, s, uv, i32(layer), l);
-}
+@pbr_maps@
 // The prelude's `block_texture`: a sprite of the terrain's arrays at a mip level.
 fn horizon_block_size() -> vec2<f32> {
     return vec2<f32>(textureDimensions(horizon_terrain_sprites).xy);
@@ -369,6 +386,7 @@ fn shader_source(
             String::new()
         }
     )
+    .replace("@pbr_maps@", PBR_MAPS)
 }
 
 /// The material's naga module, its errors in the stage's file.
@@ -680,5 +698,187 @@ mod tests {
                 "{entry}"
             );
         }
+    }
+
+    #[test]
+    fn pbr_maps_wgsl_parses_with_a_non_reserved_array_identifier() {
+        // Parse the PBR helper in the same minimum binding context it receives in
+        // the assembled terrain shader. Its texture and sampler globals are not
+        // declared inside PBR_MAPS itself.
+        let source = format!(
+            "@group(0) @binding(0) var horizon_terrain_sprite_sampler: sampler;\n\
+             @group(0) @binding(1) var horizon_terrain_sprites: texture_2d_array<f32>;\n\
+             {}",
+            PBR_MAPS.replace("@group(3)", "@group(0)")
+        );
+        let module = naga::front::wgsl::parse_str(&source)
+            .unwrap_or_else(|e| panic!("{}", e.emit_to_string(&source)));
+        assert!(
+            module
+                .functions
+                .iter()
+                .any(|(_, f)| f.name.as_deref() == Some("horizon_block_pbr"))
+        );
+        assert!(PBR_MAPS.contains("let array_index = layer / per;"));
+        assert!(PBR_MAPS.contains("f32(array_index)"));
+        assert!(!PBR_MAPS.contains("let array ="));
+    }
+
+    /// LabPBR layers in later sprite arrays are stacked into vertical bands. Each global layer
+    /// must sample its own band for both maps; a layer beyond the stack must keep the defaults.
+    #[test]
+    fn block_pbr_reader_finds_layers_past_the_first_array() {
+        use wgpu::util::DeviceExt;
+        let instance = crate::gfx::test_gpu::instance();
+        let Ok(adapter) = pollster::block_on(instance.request_adapter(&Default::default())) else {
+            eprintln!("no GPU: skipped");
+            return;
+        };
+        let (device, queue) =
+            pollster::block_on(adapter.request_device(&Default::default())).unwrap();
+        let value = |global: u8, map: u8| (global + 1) * 50 + map * 10;
+        // Build two ordinary 2x2 arrays per map, then exercise the same production copy helper
+        // that the renderer calls when a native shader pack first needs the stacked textures.
+        let arrays: Vec<[wgpu::Texture; 2]> = (0..2u8)
+            .map(|array| {
+                [0u8, 1].map(|map| {
+                    let data: Vec<u8> = (0..2u8)
+                        .flat_map(|layer| [value(array * 2 + layer, map), 0, 0, 255].repeat(4))
+                        .collect();
+                    device.create_texture_with_data(
+                        &queue,
+                        &wgpu::TextureDescriptor {
+                            label: None,
+                            size: wgpu::Extent3d {
+                                width: 2,
+                                height: 2,
+                                depth_or_array_layers: 2,
+                            },
+                            mip_level_count: 1,
+                            sample_count: 1,
+                            dimension: wgpu::TextureDimension::D2,
+                            format: wgpu::TextureFormat::Rgba8Unorm,
+                            usage: wgpu::TextureUsages::TEXTURE_BINDING
+                                | wgpu::TextureUsages::COPY_DST
+                                | wgpu::TextureUsages::COPY_SRC,
+                            view_formats: &[],
+                        },
+                        wgpu::util::TextureDataOrder::LayerMajor,
+                        &data,
+                    )
+                })
+            })
+            .collect();
+        let stacked = super::super::stack_pbr_arrays(&device, &queue, &arrays, 2);
+        let maps = stacked.each_ref().map(|texture| {
+            texture.create_view(&wgpu::TextureViewDescriptor {
+                dimension: Some(wgpu::TextureViewDimension::D2Array),
+                ..Default::default()
+            })
+        });
+        let sprite_texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: None,
+            size: wgpu::Extent3d {
+                width: 2,
+                height: 2,
+                depth_or_array_layers: 2,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        });
+        let sprites = sprite_texture.create_view(&wgpu::TextureViewDescriptor {
+            dimension: Some(wgpu::TextureViewDimension::D2Array),
+            ..Default::default()
+        });
+        let source = format!(
+            "@group(0) @binding(0) var horizon_terrain_sprite_sampler: sampler;\n\
+             @group(0) @binding(1) var horizon_terrain_sprites: texture_2d_array<f32>;\n\
+             @group(0) @binding(2) var<storage, read_write> out: array<f32, 10>;\n\
+             {}\n\
+             @compute @workgroup_size(1) fn main() {{\n\
+                 for (var l = 0u; l < 5u; l++) {{\n\
+                     out[l] = horizon_block_pbr(vec2<f32>(0.5), l, 0.0, 0u).r;\n\
+                     out[5u + l] = horizon_block_pbr(vec2<f32>(0.5), l, 0.0, 1u).r;\n\
+                 }}\n\
+             }}\n",
+            PBR_MAPS.replace("@group(3)", "@group(0)")
+        );
+        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("Stacked LabPBR map test"),
+            source: wgpu::ShaderSource::Wgsl(source.into()),
+        });
+        let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            label: Some("Stacked LabPBR map test"),
+            layout: None,
+            module: &module,
+            entry_point: Some("main"),
+            compilation_options: Default::default(),
+            cache: None,
+        });
+        let out = device.create_buffer(&wgpu::BufferDescriptor {
+            label: None,
+            size: 40,
+            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
+            mapped_at_creation: false,
+        });
+        let sampler = device.create_sampler(&Default::default());
+        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: None,
+            layout: &pipeline.get_bind_group_layout(0),
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::Sampler(&sampler),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(&sprites),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: out.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 12,
+                    resource: wgpu::BindingResource::TextureView(&maps[0]),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 13,
+                    resource: wgpu::BindingResource::TextureView(&maps[1]),
+                },
+            ],
+        });
+        let mut encoder = device.create_command_encoder(&Default::default());
+        {
+            let mut pass = encoder.begin_compute_pass(&Default::default());
+            pass.set_pipeline(&pipeline);
+            pass.set_bind_group(0, &group, &[]);
+            pass.dispatch_workgroups(1, 1, 1);
+        }
+        queue.submit([encoder.finish()]);
+        let (tx, rx) = std::sync::mpsc::channel();
+        wgpu::util::DownloadBuffer::read_buffer(&device, &queue, &out.slice(..), move |result| {
+            tx.send(result.unwrap().to_vec()).unwrap();
+        });
+        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+        let read: Vec<f32> = bytemuck::cast_slice(&rx.recv().unwrap()).to_vec();
+        let byte = |v: f32| (v * 255.0).round() as u8;
+        for layer in 0..4u8 {
+            assert_eq!(
+                byte(read[layer as usize]),
+                value(layer, 0),
+                "normal layer {layer}"
+            );
+            assert_eq!(
+                byte(read[5 + layer as usize]),
+                value(layer, 1),
+                "specular layer {layer}"
+            );
+        }
+        assert_eq!((byte(read[4]), byte(read[9])), (128, 0));
     }
 }

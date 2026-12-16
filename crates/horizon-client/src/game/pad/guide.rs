@@ -363,6 +363,13 @@ impl Game<'_> {
                         .hardness
                         >= 0.0)
         });
+        // Block clicks are predicted against the remote server's last input,
+        // while mob/object guide hints continue to use local key state.
+        let click_sneaking = if self.remote.is_some() {
+            self.remote_shift_down()
+        } else {
+            sneaking
+        };
         let block_takes = block.as_ref().and_then(|hit| {
             let name = self
                 .res
@@ -410,7 +417,7 @@ impl Game<'_> {
                         | "minecraft:campfire"
                         | "minecraft:cauldron"
                 );
-            let secondary = sneaking && (main || off);
+            let secondary = block_click_secondary(click_sneaking, main, off);
             if self.spectator() {
                 opens.then_some(Verb::Open)
             } else if secondary {
@@ -603,6 +610,24 @@ impl Game<'_> {
             main_hand_item: main,
             off_hand_item: off,
         }
+    }
+}
+
+fn block_click_secondary(sneaking: bool, main: bool, off: bool) -> bool {
+    sneaking && (main || off)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::block_click_secondary;
+
+    #[test]
+    fn block_click_uses_secondary_action_only_when_remote_sneak_and_a_hand_is_full() {
+        assert!(block_click_secondary(true, true, false));
+        assert!(block_click_secondary(true, false, true));
+        assert!(!block_click_secondary(true, false, false));
+        assert!(!block_click_secondary(false, true, false));
+        assert!(!block_click_secondary(false, false, true));
     }
 }
 

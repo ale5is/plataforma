@@ -179,8 +179,9 @@ mod tests {
 /// menu the server showed it.
 #[cfg(test)]
 mod client_tests {
-    use crate::game::{Audio, Game, Options, Progress, Settings, load_resources};
+    use crate::game::{Audio, Game, Options, Progress, Screen, Settings, load_resources};
     use horizon_client::mod_api::EquipmentSlot;
+    use horizon_client::{hud::HudBatch, items::ItemStack};
     use horizon_protocol::entity_data::Value;
     use horizon_protocol::item::{Component, Stack, component};
     use horizon_protocol::packets::play::{self, Clientbound as C};
@@ -391,6 +392,77 @@ mod client_tests {
         .unwrap();
         assert_eq!(game.native_entity_position(stand), None);
         assert_eq!(game.native_entity_kind(display), None);
+    }
+
+    /// A shared physical key reaches a container's offhand shortcut once,
+    /// rather than dispatching the same raw key to every rebound mapping.
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    #[test]
+    #[ignore = "needs prepared resources in HORIZON_TEST_RESOURCES"]
+    fn a_shared_offhand_key_is_dispatched_once_per_physical_press() {
+        let root = std::path::PathBuf::from(std::env::var_os("HORIZON_TEST_RESOURCES").unwrap());
+        let settings = Settings::default();
+        let loaded = load_resources(
+            root.clone(),
+            None,
+            &root,
+            &settings,
+            std::time::Instant::now(),
+            false,
+            true,
+            &Progress::new(),
+            &mut |_, _| unreachable!(),
+        )
+        .unwrap();
+        let mut options = Options::parse(std::iter::empty()).unwrap().unwrap();
+        options.resources = root.clone();
+        let mut game = Game::new(
+            &loaded.resources,
+            loaded.pack,
+            loaded.gui.unwrap(),
+            options,
+            settings,
+            Audio::silent(&root),
+            None,
+        )
+        .unwrap();
+        game.title = None;
+        game.screen = Screen::Inventory;
+        game.craft_size = 2;
+        game.level.recipe_book.open = [false; 4];
+        game.settings.keys.set("key.swapOffhand", "key.keyboard.g");
+        game.settings.keys.set("key.quickActions", "key.keyboard.g");
+
+        let slot = 9;
+        game.inventory[slot] = Some(ItemStack::new("minecraft:stick", 3));
+        game.offhand = None;
+        // Slot geometry is CPU-only; no window or GPU renderer is needed.
+        let batch = HudBatch::new([320, 240]);
+        let (x, y) = game.inventory_origin(&batch);
+        let (sx, sy) = game.slot_position(slot);
+        game.cursor = (x + sx + 8.0, y + sy + 8.0);
+        assert_eq!(
+            game.slot_at(&batch, game.cursor.0, game.cursor.1),
+            Some(slot)
+        );
+
+        game.mapped_key_event(winit::keyboard::KeyCode::KeyG, true, false)
+            .unwrap();
+        assert_eq!(
+            game.offhand.as_ref().map(|s| (&*s.item, s.count)),
+            Some(("minecraft:stick", 3))
+        );
+        assert!(game.inventory[slot].is_none());
+
+        game.mapped_key_event(winit::keyboard::KeyCode::KeyG, true, true)
+            .unwrap();
+        game.mapped_key_event(winit::keyboard::KeyCode::KeyG, false, false)
+            .unwrap();
+        assert_eq!(
+            game.offhand.as_ref().map(|s| (&*s.item, s.count)),
+            Some(("minecraft:stick", 3))
+        );
+        assert!(game.inventory[slot].is_none());
     }
 
     /// #8589: the server sends entity event 42 (the raid sweat) for a villager;
