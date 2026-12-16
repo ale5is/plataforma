@@ -416,7 +416,6 @@ mod client_tests {
         .unwrap();
         let mut options = Options::parse(std::iter::empty()).unwrap().unwrap();
         options.resources = root.clone();
-        options.offscreen = true;
         let mut game = Game::new(
             &loaded.resources,
             loaded.pack,
@@ -427,30 +426,6 @@ mod client_tests {
             None,
         )
         .unwrap();
-
-        let mut builder = winit::event_loop::EventLoop::builder();
-        #[cfg(target_os = "linux")]
-        {
-            use winit::platform::x11::EventLoopBuilderExtX11;
-            builder.with_x11().with_any_thread(true);
-        }
-        #[cfg(target_os = "windows")]
-        {
-            use winit::platform::windows::EventLoopBuilderExtWindows;
-            builder.with_any_thread(true);
-        }
-        let event_loop = builder.build().unwrap();
-        #[allow(deprecated)]
-        let window = std::sync::Arc::new(
-            event_loop
-                .create_window(
-                    winit::window::Window::default_attributes()
-                        .with_visible(false)
-                        .with_inner_size(winit::dpi::PhysicalSize::new(320, 240)),
-                )
-                .unwrap(),
-        );
-        game.renderer = Some(game.new_renderer(window).unwrap());
         game.title = None;
         game.screen = Screen::Inventory;
         game.craft_size = 2;
@@ -461,9 +436,8 @@ mod client_tests {
         let slot = 9;
         game.inventory[slot] = Some(ItemStack::new("minecraft:stick", 3));
         game.offhand = None;
-        let renderer = game.renderer.as_ref().unwrap();
-        let size = [renderer.config.width, renderer.config.height];
-        let batch = HudBatch::new(size);
+        // Slot geometry is CPU-only; no window or GPU renderer is needed.
+        let batch = HudBatch::new([320, 240]);
         let (x, y) = game.inventory_origin(&batch);
         let (sx, sy) = game.slot_position(slot);
         game.cursor = (x + sx + 8.0, y + sy + 8.0);
