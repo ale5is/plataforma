@@ -1626,7 +1626,10 @@ mod tests {
         let walking = eight_direction_keys_held(at(0.0, 0.31), [false; 4]);
         assert_eq!(walking, [true, false, false, false]);
         assert_eq!(eight_direction_keys_held(at(0.0, 0.29), walking), walking);
-        assert_eq!(eight_direction_keys_held(at(0.0, 0.24), walking), [false; 4]);
+        assert_eq!(
+            eight_direction_keys_held(at(0.0, 0.24), walking),
+            [false; 4]
+        );
         assert_eq!(
             eight_direction_keys_held(at(0.0, 0.29), [false; 4]),
             [false; 4]

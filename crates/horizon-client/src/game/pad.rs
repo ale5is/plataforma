@@ -530,7 +530,9 @@ impl Game<'_> {
                 }
                 Ok(())
             }
-            Route::Key(key) => self.mapped_key(key, down, false, key, Source::Pad),
+            Route::Key(key) => self
+                .mapped_key(key, down, false, key, Source::Pad)
+                .map(|_| ()),
         }
     }
 
@@ -572,7 +574,10 @@ impl Game<'_> {
             self.pad.stick_sample = None;
             return None;
         };
-        let previous = self.pad.stick_sample.map_or([false; 4], |sample| sample.keys);
+        let previous = self
+            .pad
+            .stick_sample
+            .map_or([false; 4], |sample| sample.keys);
         let sample = StickSample {
             movement,
             keys: gamepad::eight_direction_keys_held(movement, previous),

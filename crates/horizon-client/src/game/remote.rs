@@ -10943,9 +10943,9 @@ fn apply_native_movement_axes(keys: &mut Keys, original: [f32; 2], axes: [f32; 2
 #[cfg(test)]
 mod tests {
     use super::{
-        apply_native_movement_axes, boat_interact_passes, client_has_level, hold_server_fire,
+        apply_native_movement_axes, boat_interact_passes, client_has_level, hold_server_fire, Keys,
         item_frame_interact_passes, keep_client_state, remote_input_sneaks, remote_object_swings,
-        remote_use_swings, synced_local_use, Keys,
+        remote_use_swings, synced_local_use,
     };
     use horizon_client::{
         containers::{Beacon, BlockEntity},
@@ -10964,10 +10964,8 @@ mod tests {
 
     #[test]
     fn a_native_axis_override_invalidates_stock_stick_sector_metadata() {
-        let mut keys = Keys::default().with_stick(
-            Some([0.98, 0.17]),
-            Some([false, false, true, false]),
-        );
+        let mut keys =
+            Keys::default().with_stick(Some([0.98, 0.17]), Some([false, false, true, false]));
         assert!(keys.stick.is_some());
         apply_native_movement_axes(&mut keys, [0.98, 0.17], [0.0, 0.2]);
         assert_eq!(keys.stick, None);
@@ -10975,10 +10973,8 @@ mod tests {
         assert!(keys.forward);
         assert!(!keys.left && !keys.right);
 
-        let mut unchanged = Keys::default().with_stick(
-            Some([0.98, 0.17]),
-            Some([false, false, true, false]),
-        );
+        let mut unchanged =
+            Keys::default().with_stick(Some([0.98, 0.17]), Some([false, false, true, false]));
         apply_native_movement_axes(&mut unchanged, [0.98, 0.17], [0.98, 0.17]);
         assert!(
             unchanged.stick.is_some(),
@@ -11049,10 +11045,8 @@ mod tests {
             sprinting: &mut bool,
             sample: super::super::pad::StickSample,
         ) {
-            let keys = crate::sprint::Keys::default().with_stick(
-                Some(sample.movement),
-                Some(sample.keys),
-            );
+            let keys =
+                crate::sprint::Keys::default().with_stick(Some(sample.movement), Some(sample.keys));
             let current = *sprinting;
             let mut next = current;
             sprint
@@ -11097,7 +11091,10 @@ mod tests {
         assert!(game.pad_move_sample().is_none());
         game.screen = super::super::Screen::Playing;
         let after_pause = sample(&mut game, 0.0, 0.29);
-        assert_eq!(after_pause.keys, [false; 4], "context reset drops old held keys");
+        assert_eq!(
+            after_pause.keys, [false; 4],
+            "context reset drops old held keys"
+        );
 
         // A true forward -> neutral -> forward sequence remains a double tap.
         let first = sample(&mut game, 0.0, 1.0);

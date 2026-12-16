@@ -28,6 +28,10 @@ impl Keys {
     /// Add a stick's movement and direction keys. Stock sticks pass their
     /// hysteretic sectors; other movement providers retain per-axis behavior.
     pub fn with_stick(mut self, stick: Option<[f32; 2]>, held: Option<[bool; 4]>) -> Self {
+        // `None` means this tick has no controller sample. Clear only the
+        // controller metadata; keyboard flags already present on `self` stay.
+        self.stick = None;
+        self.analog = None;
         if let Some(v) = stick {
             let [forward, backward, left, right] = held.unwrap_or_else(|| axis_keys(v));
             self.stick = held;
@@ -123,10 +127,11 @@ impl SprintState {
         let old_forward = self.previous_forward;
         let old_shift = self.previous_shift;
         // A stock stick sprints only in its held forward sectors, not merely
-        // because a hard strafe has a tiny positive forward component. A
-        // native axis override and keyboard retain vanilla impulse semantics.
+        // because a hard strafe has a tiny positive forward component. Keyboard
+        // forward remains additive when a stock stick is also being used. A
+        // native axis override retains vanilla impulse semantics.
         let forward = match (keys.analog, keys.stick) {
-            (Some(_), Some([ahead, ..])) => ahead,
+            (Some(_), Some([ahead, ..])) => ahead || keys.forward,
             _ => keys.direction()[1] > 1.0e-5,
         };
         self.previous_forward = forward;
@@ -206,14 +211,28 @@ mod tests {
     }
 
     #[test]
+    fn keyboard_forward_still_sprints_while_stock_stick_strafes_left() {
+        let mut state = SprintState::default();
+        let mut sprinting = false;
+        let mut left = stick([0.98, 0.17], [false; 4]);
+        left.sprint = true;
+        step(&mut state, left, &mut sprinting);
+        assert!(!sprinting, "left stick alone is not forward");
+
+        let mut keyboard_forward = left;
+        keyboard_forward.forward = true;
+        step(&mut state, keyboard_forward, &mut sprinting);
+        assert!(sprinting, "keyboard forward remains active alongside stock strafe");
+    }
+
+    #[test]
     fn only_a_real_double_tap_of_stock_stick_forward_sprints() {
         let at = |degrees: f32, tilt: f32| {
             let (s, c) = degrees.to_radians().sin_cos();
             [tilt * s, tilt * c]
         };
         let run = |samples: &[[f32; 2]]| {
-            let (mut state, mut sprinting, mut held) =
-                (SprintState::default(), false, [false; 4]);
+            let (mut state, mut sprinting, mut held) = (SprintState::default(), false, [false; 4]);
             for &v in samples {
                 let keys = stick(v, held);
                 held = keys.stick.unwrap_or_default();
@@ -267,7 +286,10 @@ mod tests {
         let mut state = SprintState::default();
         let mut sprinting = false;
         step(&mut state, keys, &mut sprinting);
-        assert!(sprinting, "mod-provided forward keeps vanilla axis semantics");
+        assert!(
+            sprinting,
+            "mod-provided forward keeps vanilla axis semantics"
+        );
     }
 
     #[test]
@@ -280,6 +302,18 @@ mod tests {
         assert_eq!(flags([0.29, 0.29]), [false; 4]);
         assert_eq!(flags([0.31, 0.90]), [true, false, true, false]);
         assert_eq!(flags([-0.5, 0.0]), [false, false, false, true]);
+    }
+
+    #[test]
+    fn no_stick_sample_clears_stale_metadata_without_clearing_keyboard() {
+        let keys = Keys {
+            forward: true,
+            ..stick([0.0, 1.0], [true, false, false, false])
+        }
+        .with_stick(None, None);
+        assert!(keys.forward);
+        assert_eq!(keys.analog, None);
+        assert_eq!(keys.stick, None);
     }
 
     /// Vanilla sprint is a state. Releasing the sprint key, including on the
