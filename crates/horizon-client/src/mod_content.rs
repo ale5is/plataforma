@@ -2721,11 +2721,11 @@ pub fn resource_root(base: &Path, mods: &[ContentMod], cache: &Path) -> Result<P
     }
     let roots = cache.join("mod-content");
     fs::create_dir_all(&roots)?;
-    let stamp = stamp(base, mods)?;
+    let content_stamp = stamp(base, mods)?;
     // Use the full digest as the directory name; the stamp file is still
     // checked so a damaged cache entry is never mistaken for this generation.
-    let prefix = stamp.as_str();
-    if let Some(out) = existing_root(&roots, prefix, &stamp)? {
+    let prefix = content_stamp.as_str();
+    if let Some(out) = existing_root(&roots, prefix, &content_stamp)? {
         // A reused root warns as the build did.
         let warnings = fs::read_to_string(out.join(WARNINGS)).unwrap_or_default();
         warnings.lines().for_each(|w| log::warn!("Horizon: {w}"));
@@ -2733,14 +2733,14 @@ pub fn resource_root(base: &Path, mods: &[ContentMod], cache: &Path) -> Result<P
     }
     let staging = StagingRoot::new(&roots, prefix);
     let warnings = build(base, mods, staging.path())?;
-    if stamp(base, mods)? != stamp {
+    if stamp(base, mods)? != content_stamp {
         return Err("mod content changed while its resource root was being built; retry".into());
     }
     for warning in warnings {
         log::warn!("Horizon: {warning}");
     }
-    fs::write(staging.path().join(STAMP), stamp.as_bytes())?;
-    staging.publish(&roots, prefix, &stamp)
+    fs::write(staging.path().join(STAMP), content_stamp.as_bytes())?;
+    staging.publish(&roots, prefix, &content_stamp)
 }
 
 static MOD_CONTENT_ROOT_SEQUENCE: std::sync::atomic::AtomicU64 =
