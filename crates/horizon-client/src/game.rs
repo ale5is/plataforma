@@ -8134,11 +8134,7 @@ impl Game<'_> {
                     (_, true) => KeyAction::Repeat,
                 };
                 if let Some(pressed) = keyboard_button(
-                    gameplay_has_keyboard(
-                        self.screen,
-                        self.title.is_some(),
-                        self.dialog_open(),
-                    ),
+                    gameplay_has_keyboard(self.screen, self.title.is_some(), self.dialog_open()),
                     action,
                 ) {
                     self.play_mouse(button, pressed)?;
@@ -16834,7 +16830,10 @@ impl Game<'_> {
                     .settings
                     .keys
                     .container_hotbar_key(raw)
-                    .is_some_and(|key| self.inventory_hotkey(key)) => return Ok(true),
+                    .is_some_and(|key| self.inventory_hotkey(key)) =>
+            {
+                return Ok(true);
+            }
             KeyCode::Digit1
             | KeyCode::Digit2
             | KeyCode::Digit3
@@ -16848,7 +16847,10 @@ impl Game<'_> {
             | KeyCode::KeyQ
                 if (self.screen == Screen::Inventory
                     || (self.screen == Screen::Creative && !self.creative_screen.tab().search))
-                    && self.inventory_hotkey(key) => return Ok(true),
+                    && self.inventory_hotkey(key) =>
+            {
+                return Ok(true);
+            }
             // The search tab's number keys (scripted presses; the window's
             // keys reach search_tab_hotbar_key before the search box).
             _ if self.screen == Screen::Creative

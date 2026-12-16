@@ -180,8 +180,8 @@ mod tests {
 #[cfg(test)]
 mod client_tests {
     use crate::game::{Audio, Game, Options, Progress, Screen, Settings, load_resources};
-    use horizon_client::{hud::HudBatch, items::ItemStack};
     use horizon_client::mod_api::EquipmentSlot;
+    use horizon_client::{hud::HudBatch, items::ItemStack};
     use horizon_protocol::entity_data::Value;
     use horizon_protocol::item::{Component, Stack, component};
     use horizon_protocol::packets::play::{self, Clientbound as C};
@@ -467,7 +467,10 @@ mod client_tests {
         let (x, y) = game.inventory_origin(&batch);
         let (sx, sy) = game.slot_position(slot);
         game.cursor = (x + sx + 8.0, y + sy + 8.0);
-        assert_eq!(game.slot_at(&batch, game.cursor.0, game.cursor.1), Some(slot));
+        assert_eq!(
+            game.slot_at(&batch, game.cursor.0, game.cursor.1),
+            Some(slot)
+        );
 
         game.mapped_key_event(winit::keyboard::KeyCode::KeyG, true, false)
             .unwrap();
