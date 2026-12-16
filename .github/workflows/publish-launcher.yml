@@ -296,9 +296,9 @@ jobs:
             }
             backup_flags=(--draft)
             [[ "$old_prerelease" == true ]] && backup_flags+=(--prerelease)
+            backup_release_created=1
             gh release create "$backup_tag" "$old_assets_dir"/* --title "$old_name" \
               --notes "$old_body" --target "$old_tag_sha" "${backup_flags[@]}"
-            backup_release_created=1
             backup_release_id="$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
               | jq -r --arg tag "$backup_tag" '.[] | select(.tag_name == $tag and .draft == true) | .id' \
               | head -n1)"
