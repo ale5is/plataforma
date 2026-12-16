@@ -255,7 +255,7 @@ jobs:
       - name: Test Steam keyboard fallback
         run: cargo test --locked -p horizon-client --lib game::pad_menu::tests::failed_steam_keyboard_handoff_falls_back_only_on_the_original_screen
       - name: Test stock-stick sprint semantics
-        run: cargo test --locked -p horizon-client --lib sprint::tests::
+        run: cargo test --locked -p horizon-client --lib sprint::tests
 
       - name: Test HUD atlas font preservation
         run: cargo test --locked -p horizon-client-render --lib hud::tests
