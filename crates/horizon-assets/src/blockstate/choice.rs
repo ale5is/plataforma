@@ -108,6 +108,16 @@ impl<T> CompiledChoices<T> {
             multipart: self.multipart.iter().map(|c| c.map(&mut f)).collect(),
         }
     }
+    /// A variant that needs no random selection and produces exactly one model.
+    pub fn single_variant(&self, selected: &SelectedModels) -> Option<&T> {
+        let SelectedModels::Variant(index) = selected else {
+            return None;
+        };
+        match self.variants.get(*index)? {
+            Choice::Single(value) => Some(value),
+            Choice::Weighted { .. } => None,
+        }
+    }
     /// The variant `particleMaterial` comes from: the first entry of a weighted
     /// list (`WeightedVariants`) and, for a multipart root, of its first
     /// selector whether or not that selector applies (`MultiPartModel`).
@@ -159,5 +169,35 @@ impl<T> CompiledChoices<T> {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn single_variant_only_returns_a_deterministic_single_choice() {
+        let choices = CompiledChoices {
+            variants: vec![
+                Choice::Single(7u32),
+                Choice::Weighted {
+                    variants: vec![8, 9],
+                    ends: vec![1, 2],
+                    total: 2,
+                },
+            ],
+            multipart: vec![Choice::Single(10)],
+        };
+        assert_eq!(
+            choices.single_variant(&SelectedModels::Variant(0)),
+            Some(&7)
+        );
+        assert_eq!(choices.single_variant(&SelectedModels::Variant(1)), None);
+        assert_eq!(
+            choices.single_variant(&SelectedModels::Multipart(vec![0])),
+            None
+        );
+        assert_eq!(choices.single_variant(&SelectedModels::Variant(2)), None);
     }
 }

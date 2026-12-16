@@ -316,31 +316,27 @@ fn within_budget(
     let mut texels = 0u64;
     files
         .iter()
-        .filter(|p| {
-            let Some((w, h)) = png_size(p) else {
-                return false;
-            };
-            let Some(name) = named.get(*p) else {
-                return false;
-            };
+        .filter_map(|p| {
+            let path = *p;
+            let (w, h) = png_size(path)?;
+            let name = named.get(path.as_path())?;
             // `decode_one` uses the default texture's GUI size when a pack
             // shadows a vanilla texture; keep this admission gate identical.
             let (gui_w, gui_h) = default_textures
                 .and_then(|root| png_size(&root.join(format!("{name}.png"))))
                 .unwrap_or((w, h));
             if gui_w > 1024 || (gui_h > 512 && !name.starts_with("font/")) {
-                return false;
+                return None;
             }
             let Some(total) = texels
                 .checked_add(u64::from(w) * u64::from(h))
                 .filter(|total| *total <= budget)
             else {
-                return false;
+                return None;
             };
             texels = total;
-            true
+            Some(path.to_path_buf())
         })
-        .map(|p| (*p).clone())
         .collect()
 }
 /// A PNG's width and height from its first 24 bytes (`IHDR`), before any
