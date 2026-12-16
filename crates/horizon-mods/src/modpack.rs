@@ -336,6 +336,7 @@ sha256 = "0000000000000000000000000000000000000000000000000000000000000000"
         assert!(pack.manifest.mods[0].on);
         assert_eq!(pack.overrides.len(), 3);
         let home = dir.join("home");
+        std::fs::create_dir_all(&home).unwrap();
         Modpack::extract_overrides(&path, &home).unwrap();
         let options = std::fs::read_to_string(home.join("options.txt")).unwrap();
         assert_eq!(options, "renderDistance:8\n");
@@ -351,21 +352,26 @@ sha256 = "0000000000000000000000000000000000000000000000000000000000000000"
             &dir,
             PACK,
             &[
-                ("overrides/first.txt", b"pack file"),
                 ("overrides/options.txt", b"pack options"),
+                (
+                    "overrides/resourcepacks/Cozy Look.zip",
+                    b"pack resource pack",
+                ),
             ],
         );
         let home = dir.join("home");
-        std::fs::create_dir_all(&home).unwrap();
-        std::fs::write(home.join("options.txt"), b"player options").unwrap();
+        let resourcepacks = home.join("resourcepacks");
+        std::fs::create_dir_all(&resourcepacks).unwrap();
+        let existing_pack = resourcepacks.join("Cozy Look.zip");
+        std::fs::write(&existing_pack, b"player resource pack").unwrap();
         let _pack = Modpack::read(&path).unwrap();
         let error = Modpack::extract_overrides(&path, &home).unwrap_err();
-        assert!(error.contains("options.txt"), "{error}");
+        assert!(error.contains("Cozy Look.zip"), "{error}");
         assert_eq!(
-            std::fs::read(home.join("options.txt")).unwrap(),
-            b"player options"
+            std::fs::read(existing_pack).unwrap(),
+            b"player resource pack"
         );
-        assert!(!home.join("first.txt").exists());
+        assert!(!home.join("options.txt").exists());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
