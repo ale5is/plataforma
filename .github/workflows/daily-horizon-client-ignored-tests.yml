@@ -38,8 +38,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: daily-horizon-client-ignored-tests
-  cancel-in-progress: false
+  group: daily-horizon-client-ignored-tests-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   validate-workflow:

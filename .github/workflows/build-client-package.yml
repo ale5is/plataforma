@@ -53,9 +53,10 @@ permissions:
 
 concurrency:
   # Serialize main-branch pushes and the retry schedule so version allocation
-  # cannot race another build for the same client commit.
+  # cannot race another build for the same client commit. A newer PR commit
+  # supersedes its stale Windows package build instead of waiting in the queue.
   group: pavohorizon-client-package-v2-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   preflight:
