@@ -307,10 +307,10 @@ pub fn load(work: &Path) -> Result<Imported, String> {
         .iter()
         .filter(|f| f.kind() == "resourcepacks" && f.client != "unsupported")
         .count();
-    let old_layout: BTreeSet<&str> = rows
+    let old_layout: BTreeSet<String> = rows
         .iter()
         .filter(|row| row.old_layout)
-        .map(|row| row.key.as_str())
+        .map(|row| row.key.clone())
         .collect();
     Ok(Imported {
         resourcepacks,
@@ -328,7 +328,7 @@ pub fn load(work: &Path) -> Result<Imported, String> {
         left_off,
         portable: records
             .iter()
-            .filter(|r| pipeline::portable(r) && !old_layout.contains(r.key.as_str()))
+            .filter(|r| pipeline::portable(r) && !old_layout.contains(&r.key))
             .count(),
     })
 }
