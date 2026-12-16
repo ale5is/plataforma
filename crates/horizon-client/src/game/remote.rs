@@ -6163,13 +6163,7 @@ impl Game<'_> {
         let original = [strafe, forward];
         self.native_movement_input(&mut forward, &mut strafe, &mut keys.jump, &mut keys.shift);
         apply_native_movement_axes(&mut keys, original, [strafe, forward]);
-        let input = u8::from(keys.forward)
-            | u8::from(keys.backward) << 1
-            | u8::from(keys.left) << 2
-            | u8::from(keys.right) << 3
-            | u8::from(keys.jump) << 4
-            | u8::from(keys.shift) << 5
-            | u8::from(keys.sprint) << 6;
+        let input = remote_input_flags(keys);
         // LocalPlayer.applyInput and aiStep: watching through another
         // entity, the player does not move itself; its keys still reach the
         // server, whose sneak check lets go of the camera.
@@ -10921,6 +10915,17 @@ fn remote_input_sneaks(input: u8) -> bool {
     input & (1 << 5) != 0
 }
 
+/// `ServerboundPlayerInputPacket`'s movement and action bits for this tick.
+fn remote_input_flags(keys: Keys) -> u8 {
+    u8::from(keys.forward)
+        | u8::from(keys.backward) << 1
+        | u8::from(keys.left) << 2
+        | u8::from(keys.right) << 3
+        | u8::from(keys.jump) << 4
+        | u8::from(keys.shift) << 5
+        | u8::from(keys.sprint) << 6
+}
+
 /// Apply a native movement hook's changed axes. Once it changes either axis,
 /// the stock stick's held-sector classification no longer describes movement.
 fn apply_native_movement_axes(keys: &mut Keys, original: [f32; 2], axes: [f32; 2]) {
@@ -10944,8 +10949,8 @@ fn apply_native_movement_axes(keys: &mut Keys, original: [f32; 2], axes: [f32; 2
 mod tests {
     use super::{
         apply_native_movement_axes, boat_interact_passes, client_has_level, hold_server_fire, Keys,
-        item_frame_interact_passes, keep_client_state, remote_input_sneaks, remote_object_swings,
-        remote_use_swings, synced_local_use,
+        item_frame_interact_passes, keep_client_state, remote_input_flags, remote_input_sneaks,
+        remote_object_swings, remote_use_swings, synced_local_use,
     };
     use horizon_client::{
         containers::{Beacon, BlockEntity},
@@ -10963,6 +10968,29 @@ mod tests {
     }
 
     #[test]
+    fn stock_stick_sectors_become_server_player_input_flags() {
+        let flags = |sectors| {
+            let mut keys = Keys::default().with_stick(Some([0.8, 0.6]), Some(sectors));
+            // Dedicated servers receive the held 8-way sectors, not analog axes.
+            keys.analog = None;
+            remote_input_flags(keys)
+        };
+        assert_eq!(flags([true, false, false, false]), 1);
+        assert_eq!(flags([true, false, true, false]), 1 | (1 << 2));
+        assert_eq!(flags([false, false, true, false]), 1 << 2);
+        assert_eq!(flags([false, true, false, true]), (1 << 1) | (1 << 3));
+
+        let mut keyboard_and_stick = Keys {
+            forward: true,
+            sprint: true,
+            ..Keys::default()
+        }
+        .with_stick(Some([1.0, 0.0]), Some([false, false, true, false]));
+        keyboard_and_stick.analog = None;
+        assert_eq!(remote_input_flags(keyboard_and_stick), 1 | (1 << 2) | (1 << 6));
+    }
+
+    #[test]
     fn a_native_axis_override_invalidates_stock_stick_sector_metadata() {
         let mut keys =
             Keys::default().with_stick(Some([0.98, 0.17]), Some([false, false, true, false]));
@@ -10972,6 +11000,7 @@ mod tests {
         assert_eq!(keys.analog, Some([0.0, 0.2]));
         assert!(keys.forward);
         assert!(!keys.left && !keys.right);
+        assert_eq!(remote_input_flags(keys), 1);
 
         let mut unchanged =
             Keys::default().with_stick(Some([0.98, 0.17]), Some([false, false, true, false]));
