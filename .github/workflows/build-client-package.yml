@@ -363,64 +363,55 @@ jobs:
           fi
           (cd dist && sha256sum PavoHorizon-client-windows-x64.zip > SHA256SUMS && sha256sum --check --strict SHA256SUMS)
 
-      - name: Require resource-pack safety checks to pass before publishing
+      - name: Require all client integration validations to pass before publishing
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           HEAD_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
-          for ((attempt = 1; attempt <= 840; attempt++)); do
-            runs="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/check-resource-pack-textures.yml/runs?head_sha=$HEAD_SHA&per_page=20")"
-            check="$(jq -c --arg sha "$HEAD_SHA" '.workflow_runs
-              | map(select(.head_sha == $sha and .head_branch == "main"))
-              | sort_by(.created_at) | last // empty' <<< "$runs")"
-            if [[ -n "$check" ]]; then
-              status="$(jq -r '.status' <<< "$check")"
-              conclusion="$(jq -r '.conclusion // empty' <<< "$check")"
-              if [[ "$status" == "completed" ]]; then
-                if [[ "$conclusion" == "success" ]]; then
-                  echo "Resource-pack and renderer validation passed for $HEAD_SHA."
-                  exit 0
-                fi
-                echo "::error::Resource-pack and renderer validation ended with '$conclusion'; refusing to publish."
-                exit 1
-              fi
-            fi
-            echo "Waiting for resource-pack safety validation for $HEAD_SHA (attempt $attempt/840)..."
-            sleep 15
-          done
-          echo "::error::Timed out waiting for resource-pack and renderer validation; refusing to publish."
-          exit 1
-
-      - name: Require prepared-resource integration tests to pass before publishing
-        shell: bash
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          HEAD_SHA: ${{ github.sha }}
-        run: |
-          set -euo pipefail
-          for ((attempt = 1; attempt <= 840; attempt++)); do
-            runs="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/daily-horizon-client-ignored-tests.yml/runs?head_sha=$HEAD_SHA&per_page=20")"
+          check_run() {
+            local workflow="$1"
+            local label="$2"
+            local runs check status conclusion
+            runs="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/$workflow/runs?head_sha=$HEAD_SHA&per_page=20")" \
+              || { echo "::error::Could not query $label; refusing to publish."; exit 1; }
             check="$(jq -c --arg sha "$HEAD_SHA" '.workflow_runs
               | map(select(.head_sha == $sha and .head_branch == "main" and .event == "push"))
-              | sort_by(.created_at) | last // empty' <<< "$runs")"
-            if [[ -n "$check" ]]; then
-              status="$(jq -r '.status' <<< "$check")"
-              conclusion="$(jq -r '.conclusion // empty' <<< "$check")"
-              if [[ "$status" == "completed" ]]; then
-                if [[ "$conclusion" == "success" ]]; then
-                  echo "Prepared-resource integration tests passed for $HEAD_SHA."
-                  exit 0
-                fi
-                echo "::error::Prepared-resource integration tests ended with '$conclusion'; refusing to publish."
-                exit 1
-              fi
+              | sort_by(.created_at) | last // empty' <<< "$runs")" \
+              || { echo "::error::Could not parse $label status; refusing to publish."; exit 1; }
+            if [[ -z "$check" ]]; then
+              return 1
             fi
-            echo "Waiting for prepared-resource integration tests for $HEAD_SHA (attempt $attempt/840)..."
+            status="$(jq -r '.status' <<< "$check")"
+            conclusion="$(jq -r '.conclusion // empty' <<< "$check")"
+            if [[ "$status" == "completed" ]]; then
+              if [[ "$conclusion" == "success" ]]; then
+                echo "$label passed for $HEAD_SHA."
+                return 0
+              fi
+              echo "::error::$label ended with '$conclusion'; refusing to publish."
+              exit 1
+            fi
+            return 1
+          }
+          for ((attempt = 1; attempt <= 840; attempt++)); do
+            resource_ok=false
+            daily_ok=false
+            if check_run check-resource-pack-textures.yml "Resource-pack and renderer validation"; then
+              resource_ok=true
+            fi
+            if check_run daily-horizon-client-ignored-tests.yml "Prepared-resource integration tests"; then
+              daily_ok=true
+            fi
+            if [[ "$resource_ok" == true && "$daily_ok" == true ]]; then
+              echo "All client integration validations passed for $HEAD_SHA."
+              exit 0
+            fi
+            echo "Waiting for resource-pack and prepared-resource integration validations for $HEAD_SHA (attempt $attempt/840)..."
             sleep 15
           done
-          echo "::error::Timed out waiting for prepared-resource integration tests; refusing to publish."
+          echo "::error::Timed out waiting for client integration validations; refusing to publish."
           exit 1
 
       - name: Require a strictly newer immutable client release
