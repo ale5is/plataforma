@@ -230,7 +230,6 @@
   "Minecraft folder": "Carpeta de Minecraft",
   "Feral's gamemoderun: CPU and scheduler tuned while you play.": "gamemoderun de Feral: CPU y planificador optimizados mientras juegas.",
   "Added {names}: turn it on below.": "Se añadió {names}: actívalo abajo.",
-  "Port gets the jars of the {count} mods this computer can port today (content with data and assets only) from the pack's own links, Modrinth, or your folder, and carries them over. The ports stay here, in {folder}.": "Portar obtiene los jars de los {count} mods que este equipo puede portar hoy (solo contenido con datos y recursos) desde los enlaces del propio paquete, Modrinth o tu carpeta, y los convierte. Los mods portados se guardan aquí, en {folder}.",
   "Mojang's version list isn't here yet.": "La lista de versiones de Mojang aún no ha llegado.",
   "Install new versions automatically": "Instalar nuevas versiones automáticamente",
   "Checking its jar…": "Comprobando su jar…",
@@ -549,7 +548,6 @@
   "Horizon needs a Microsoft account that owns Minecraft: Java Edition, like other launchers.": "Horizon necesita una cuenta de Microsoft que posea Minecraft: Java Edition, como otros lanzadores.",
   "Follow": "Seguir",
   "Not in your desktop's menu.": "No está en el menú de tu escritorio.",
-  "Port {count} mods": "Portar {count} mods",
   "The server's log shows here while it runs.": "El registro del servidor se muestra aquí mientras está en ejecución.",
   "Show all {count}": "Mostrar las {count}",
   "Add": "Añadir",
@@ -1233,6 +1231,5 @@
   "{count} data packs are": "{count} paquetes de datos están",
   "Installed as a data pack for newly created worlds.": "Instalado como paquete de datos para los mundos nuevos.",
   "Installed as a data pack for new worlds, but some content was not preserved; see the technical detail.": "Se instaló como paquete de datos para mundos nuevos, pero no se conservó parte del contenido; consulta el detalle técnico.",
-  "It could not be installed as a data pack for new worlds: {error}.": "No se pudo instalar como paquete de datos para mundos nuevos: {error}.",
-  "Made for Minecraft 1.20 or older: Horizon ports mods made for 1.21 and later.": "Hecho para Minecraft 1.20 o anterior: Horizon adapta mods creados para 1.21 y versiones posteriores."
+  "It could not be installed as a data pack for new worlds: {error}.": "No se pudo instalar como paquete de datos para mundos nuevos: {error}."
 }
