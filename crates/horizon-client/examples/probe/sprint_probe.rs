@@ -18,6 +18,7 @@ fn keys(mask: u64) -> Keys {
         shift: mask & 32 != 0,
         sprint: mask & 64 != 0,
         analog: None,
+        stick: None,
     }
 }
 pub fn main() -> Result<()> {

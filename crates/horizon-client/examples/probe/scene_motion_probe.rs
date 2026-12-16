@@ -348,6 +348,7 @@ pub fn main() -> Result<()> {
                         shift: mask & 32 != 0,
                         sprint: mask & 64 != 0,
                         analog: None,
+                        stick: None,
                     })?;
                 }
                 "movement_statistics" => world.check_movement_statistics(vector(&op["value"]))?,
