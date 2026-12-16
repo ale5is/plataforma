@@ -11075,10 +11075,8 @@ mod tests {
         fn drive(
             sprint: &mut crate::sprint::SprintState,
             sprinting: &mut bool,
-            sample: super::super::pad::StickSample,
+            keys: crate::sprint::Keys,
         ) {
-            let keys =
-                crate::sprint::Keys::default().with_stick(Some(sample.movement), Some(sample.keys));
             let current = *sprinting;
             let mut next = current;
             sprint
@@ -11099,22 +11097,25 @@ mod tests {
                 .unwrap();
             *sprinting = next;
         }
+        let keys = |sample: super::super::pad::StickSample| {
+            crate::sprint::Keys::default().with_stick(Some(sample.movement), Some(sample.keys))
+        };
         let mut sprint = crate::sprint::SprintState::default();
         let mut sprinting = false;
 
         let forward = sample(&mut game, 20.0, 0.31);
         assert_eq!(forward.keys, [true, false, false, false]);
-        drive(&mut sprint, &mut sprinting, forward);
+        drive(&mut sprint, &mut sprinting, keys(forward));
         let turned = sample(&mut game, 27.0, 0.29);
         assert_eq!(turned.keys, [true, false, true, false]);
-        drive(&mut sprint, &mut sprinting, turned);
+        drive(&mut sprint, &mut sprinting, keys(turned));
         assert!(!sprinting, "a light sector turn is not a double tap");
 
         // A hard strafe swinging across the forward-sector margin does not
         // manufacture another forward rising edge or start sprint.
         for degrees in [60.0, 71.0, 67.0] {
             let sample = sample(&mut game, degrees, 0.6);
-            drive(&mut sprint, &mut sprinting, sample);
+            drive(&mut sprint, &mut sprinting, keys(sample));
         }
         assert!(!sprinting);
 
@@ -11130,7 +11131,7 @@ mod tests {
 
         // A true forward -> neutral -> forward sequence remains a double tap.
         let first = sample(&mut game, 0.0, 1.0);
-        drive(&mut sprint, &mut sprinting, first);
+        drive(&mut sprint, &mut sprinting, keys(first));
         game.pad.state.left = [0.0; 2];
         assert!(game.pad_move_sample().is_none());
         drive(
@@ -11139,7 +11140,7 @@ mod tests {
             crate::sprint::Keys::default().with_stick(None, None),
         );
         let second = sample(&mut game, 0.0, 1.0);
-        drive(&mut sprint, &mut sprinting, second);
+        drive(&mut sprint, &mut sprinting, keys(second));
         assert!(sprinting, "a real double tap still starts sprint");
         game.pad.player_replaced();
         let cleared = sample(&mut game, 0.0, 0.29);

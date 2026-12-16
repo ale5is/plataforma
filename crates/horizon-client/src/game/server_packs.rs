@@ -590,7 +590,7 @@ mod tests {
     #[ignore = "needs prepared resources in HORIZON_TEST_RESOURCES"]
     fn pack_push_uses_the_current_session_prompt_and_updates_an_open_prompt() {
         use super::super::{Audio, Game, Options, Progress, Settings, load_resources};
-        use horizon_core::nbt::Tag;
+        use horizon_world::nbt::Tag;
 
         let root = PathBuf::from(std::env::var_os("HORIZON_TEST_RESOURCES").unwrap());
         let settings = Settings::default();
