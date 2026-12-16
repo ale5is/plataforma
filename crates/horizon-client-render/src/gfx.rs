@@ -1563,10 +1563,8 @@ struct AdapterNotice {
     expected: bool,
     noted: bool,
 }
-static ADAPTER_NOTICE: std::sync::OnceLock<(
-    std::sync::Mutex<AdapterNotice>,
-    std::sync::Condvar,
-)> = std::sync::OnceLock::new();
+static ADAPTER_NOTICE: std::sync::OnceLock<(std::sync::Mutex<AdapterNotice>, std::sync::Condvar)> =
+    std::sync::OnceLock::new();
 
 fn adapter_notice() -> &'static (std::sync::Mutex<AdapterNotice>, std::sync::Condvar) {
     ADAPTER_NOTICE.get_or_init(|| {
@@ -2966,13 +2964,10 @@ impl Renderer {
                 },
             ),
         ];
-        terrain_entries.extend((SPRITE_ARRAYS..bound_arrays).map(|i| {
-            entry(
-                MORE_ARRAYS_BINDING + i - SPRITE_ARRAYS,
-                vf,
-                sprite_array,
-            )
-        }));
+        terrain_entries.extend(
+            (SPRITE_ARRAYS..bound_arrays)
+                .map(|i| entry(MORE_ARRAYS_BINDING + i - SPRITE_ARRAYS, vf, sprite_array)),
+        );
         let bindings = kept.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("Horizon terrain bindings"),
             entries: &terrain_entries,
@@ -5017,7 +5012,10 @@ impl Renderer {
             mipmaps: mip_levels - 1,
             terrain_layout: bindings,
             // Shader packs and native materials still declare the first eight arrays only.
-            terrain_sprites: [f64::from(sprite_arrays.min(SPRITE_ARRAYS)), f64::from(split)],
+            terrain_sprites: [
+                f64::from(sprite_arrays.min(SPRITE_ARRAYS)),
+                f64::from(split),
+            ],
             sprite_split: split,
             sprite_sampler,
             sprite_nearest,
@@ -7324,9 +7322,7 @@ impl Renderer {
                         wgpu::Extent3d {
                             width: side,
                             height: side,
-                            depth_or_array_layers: pair[kind]
-                                .depth_or_array_layers()
-                                .min(layers),
+                            depth_or_array_layers: pair[kind].depth_or_array_layers().min(layers),
                         },
                     );
                 }
@@ -13643,8 +13639,14 @@ mod sprite_upload_tests {
             max_sampled_textures_per_shader_stage: sampled,
             ..wgpu::Limits::default()
         };
-        assert_eq!(sprite_arrays_for(&limits(MORE_ARRAYS_TEXTURES - 1)), SPRITE_ARRAYS);
-        assert_eq!(sprite_arrays_for(&limits(MORE_ARRAYS_TEXTURES)), MORE_SPRITE_ARRAYS);
+        assert_eq!(
+            sprite_arrays_for(&limits(MORE_ARRAYS_TEXTURES - 1)),
+            SPRITE_ARRAYS
+        );
+        assert_eq!(
+            sprite_arrays_for(&limits(MORE_ARRAYS_TEXTURES)),
+            MORE_SPRITE_ARRAYS
+        );
         assert_eq!(
             layer_split_for(256, false, None, 256 * SPRITE_ARRAYS, MORE_SPRITE_ARRAYS),
             Ok((SPRITE_ARRAYS, 256))
@@ -13659,26 +13661,27 @@ mod sprite_upload_tests {
             ),
             Ok((MORE_SPRITE_ARRAYS, 256))
         );
-        assert!(layer_split_for(
-            256,
-            false,
-            None,
-            256 * SPRITE_ARRAYS + 1,
-            SPRITE_ARRAYS
-        )
-        .is_err());
+        assert!(layer_split_for(256, false, None, 256 * SPRITE_ARRAYS + 1, SPRITE_ARRAYS).is_err());
         assert_eq!(
-            layer_split_in(256, false, None, 256 * MORE_SPRITE_ARRAYS, MORE_SPRITE_ARRAYS),
+            layer_split_in(
+                256,
+                false,
+                None,
+                256 * MORE_SPRITE_ARRAYS,
+                MORE_SPRITE_ARRAYS
+            ),
             Ok(256)
         );
-        assert!(layer_split_in(
-            256,
-            false,
-            None,
-            256 * MORE_SPRITE_ARRAYS + 1,
-            MORE_SPRITE_ARRAYS
-        )
-        .is_err());
+        assert!(
+            layer_split_in(
+                256,
+                false,
+                None,
+                256 * MORE_SPRITE_ARRAYS + 1,
+                MORE_SPRITE_ARRAYS
+            )
+            .is_err()
+        );
 
         let eight = terrain_shader(SPRITE_ARRAYS);
         assert_eq!(eight, include_str!("terrain.wgsl"));
@@ -13731,7 +13734,10 @@ mod sprite_upload_tests {
             MORE_SPRITE_ARRAYS,
         )
         .unwrap();
-        assert_eq!(max_sprite_layers(), (MORE_SPRITE_ARRAYS * vulkan_split) as usize);
+        assert_eq!(
+            max_sprite_layers(),
+            (MORE_SPRITE_ARRAYS * vulkan_split) as usize
+        );
         waiter.join().unwrap();
         info.backend = wgpu::Backend::Metal;
         note_sprite_adapter(&limits, &info);
@@ -13748,7 +13754,10 @@ mod sprite_upload_tests {
             MORE_SPRITE_ARRAYS,
         )
         .unwrap();
-        assert_eq!(max_sprite_layers(), (MORE_SPRITE_ARRAYS * metal_split) as usize);
+        assert_eq!(
+            max_sprite_layers(),
+            (MORE_SPRITE_ARRAYS * metal_split) as usize
+        );
         set_adapter_notice_for_test(false, false);
         set_sprite_capacity_for_test(old_capacity);
     }
@@ -13785,12 +13794,24 @@ mod sprite_upload_tests {
             limit_bucket: None,
         };
         info.backend = wgpu::Backend::Metal;
-        assert_eq!(adapter_requested_split(&info, None, 1200, SPRITE_ARRAYS), Some(512));
-        assert_eq!(adapter_requested_split(&info, Some(1024), 1200, SPRITE_ARRAYS), Some(1024));
-        assert_eq!(adapter_requested_split(&info, None, 10_271, MORE_SPRITE_ARRAYS), Some(642));
+        assert_eq!(
+            adapter_requested_split(&info, None, 1200, SPRITE_ARRAYS),
+            Some(512)
+        );
+        assert_eq!(
+            adapter_requested_split(&info, Some(1024), 1200, SPRITE_ARRAYS),
+            Some(1024)
+        );
+        assert_eq!(
+            adapter_requested_split(&info, None, 10_271, MORE_SPRITE_ARRAYS),
+            Some(642)
+        );
 
         info.backend = wgpu::Backend::Vulkan;
-        assert_eq!(adapter_requested_split(&info, None, 10_271, MORE_SPRITE_ARRAYS), None);
+        assert_eq!(
+            adapter_requested_split(&info, None, 10_271, MORE_SPRITE_ARRAYS),
+            None
+        );
     }
 
     #[test]

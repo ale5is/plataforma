@@ -2748,8 +2748,7 @@ static MOD_CONTENT_ROOT_SEQUENCE: std::sync::atomic::AtomicU64 =
 
 fn unique_root_path(parent: &Path, prefix: &str) -> PathBuf {
     loop {
-        let sequence = MOD_CONTENT_ROOT_SEQUENCE
-            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let sequence = MOD_CONTENT_ROOT_SEQUENCE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let candidate = parent.join(format!("{prefix}-{}-{sequence}", std::process::id()));
         if fs::symlink_metadata(&candidate).is_err() {
             return candidate;

@@ -842,7 +842,11 @@ mod tests {
         let read: Vec<f32> = bytemuck::cast_slice(&rx.recv().unwrap()).to_vec();
         let byte = |value: f32| (value * 255.0).round() as u8;
         for layer in 0..4u8 {
-            assert_eq!(byte(read[layer as usize]), value(layer, 0), "normal {layer}");
+            assert_eq!(
+                byte(read[layer as usize]),
+                value(layer, 0),
+                "normal {layer}"
+            );
             assert_eq!(
                 byte(read[5 + layer as usize]),
                 value(layer, 1),

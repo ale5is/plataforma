@@ -992,8 +992,14 @@ fn content_root_is_reused_until_a_mod_changes() {
     file.set_modified(std::time::SystemTime::now() + std::time::Duration::from_secs(5))
         .unwrap();
     let changed = resource_root(&base, std::slice::from_ref(&m), &cache).unwrap();
-    assert_ne!(changed, root, "a changed mod reused the previous generation");
-    assert!(sentinel.exists(), "a changed mod replaced the previous root");
+    assert_ne!(
+        changed, root,
+        "a changed mod reused the previous generation"
+    );
+    assert!(
+        sentinel.exists(),
+        "a changed mod replaced the previous root"
+    );
     assert!(!changed.join("sentinel").exists());
     assert!(
         fs::read_to_string(changed.join("assets/ruby/lang/en_us.json"))
@@ -1010,10 +1016,8 @@ fn content_root_is_reused_until_a_mod_changes() {
 
 #[test]
 fn unpublished_content_root_staging_is_removed_on_drop() {
-    let scratch = std::env::temp_dir().join(format!(
-        "horizon-mod-staging-drop-{}",
-        std::process::id()
-    ));
+    let scratch =
+        std::env::temp_dir().join(format!("horizon-mod-staging-drop-{}", std::process::id()));
     let _ = fs::remove_dir_all(&scratch);
     fs::create_dir_all(&scratch).unwrap();
     let stamp = "a".repeat(64);
@@ -1022,16 +1026,17 @@ fn unpublished_content_root_staging_is_removed_on_drop() {
     fs::create_dir_all(&path).unwrap();
     fs::write(path.join("partial"), b"incomplete").unwrap();
     drop(staging);
-    assert!(!path.exists(), "an unpublished partial root was left behind");
+    assert!(
+        !path.exists(),
+        "an unpublished partial root was left behind"
+    );
     fs::remove_dir_all(&scratch).unwrap();
 }
 
 #[test]
 fn concurrent_publication_of_one_content_stamp_never_clobbers_a_root() {
-    let scratch = std::env::temp_dir().join(format!(
-        "horizon-mod-staging-race-{}",
-        std::process::id()
-    ));
+    let scratch =
+        std::env::temp_dir().join(format!("horizon-mod-staging-race-{}", std::process::id()));
     let _ = fs::remove_dir_all(&scratch);
     fs::create_dir_all(&scratch).unwrap();
     let stamp = "b".repeat(64);
@@ -1045,8 +1050,7 @@ fn concurrent_publication_of_one_content_stamp_never_clobbers_a_root() {
                 let staging = StagingRoot::new(&roots, &stamp);
                 fs::create_dir_all(staging.path()).unwrap();
                 fs::write(staging.path().join(STAMP), stamp.as_bytes()).unwrap();
-                fs::write(staging.path().join(format!("worker-{worker}")), b"complete")
-                    .unwrap();
+                fs::write(staging.path().join(format!("worker-{worker}")), b"complete").unwrap();
                 staging
                     .publish_with_barrier_for_test(&roots, &stamp, &stamp, &barrier)
                     .unwrap()
@@ -1065,22 +1069,38 @@ fn concurrent_publication_of_one_content_stamp_never_clobbers_a_root() {
         } else if root.join("worker-1").is_file() {
             "worker-1"
         } else {
-            panic!("published root has no complete worker marker: {}", root.display());
+            panic!(
+                "published root has no complete worker marker: {}",
+                root.display()
+            );
         }
     };
     let first_marker = marker(&first);
     let second_marker = marker(&second);
     assert_ne!(first_marker, second_marker);
-    assert_eq!(fs::read(first.join(first_marker)).unwrap().as_slice(), b"complete");
-    assert_eq!(fs::read(second.join(second_marker)).unwrap().as_slice(), b"complete");
+    assert_eq!(
+        fs::read(first.join(first_marker)).unwrap().as_slice(),
+        b"complete"
+    );
+    assert_eq!(
+        fs::read(second.join(second_marker)).unwrap().as_slice(),
+        b"complete"
+    );
     let mut entries: Vec<_> = fs::read_dir(&scratch)
         .unwrap()
         .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
         .collect();
     entries.sort();
     assert_eq!(entries.len(), 2);
-    assert!(entries.iter().all(|name| name.starts_with(&format!("{stamp}-"))));
-    assert!(root_matches(&existing_root(&scratch, &stamp, &stamp).unwrap().unwrap(), &stamp));
+    assert!(
+        entries
+            .iter()
+            .all(|name| name.starts_with(&format!("{stamp}-")))
+    );
+    assert!(root_matches(
+        &existing_root(&scratch, &stamp, &stamp).unwrap().unwrap(),
+        &stamp
+    ));
     fs::remove_dir_all(&scratch).unwrap();
 }
 

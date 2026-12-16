@@ -60,8 +60,14 @@ fn native_registry_entries_are_mods_that_say_they_run_native_code() {
         Some("veinminer")
     );
     assert_eq!(mod_id(&entry("horizon-mods/zoom.hmod")), Some("zoom"));
-    assert_eq!(native_relative("veinminer", "veinminer.hmod"), "horizon-native-mods/veinminer.hmod");
-    assert_eq!(native_relative("veinminer", "veinminer.hnmod"), "horizon-native-mods/veinminer.hnmod");
+    assert_eq!(
+        native_relative("veinminer", "veinminer.hmod"),
+        "horizon-native-mods/veinminer.hmod"
+    );
+    assert_eq!(
+        native_relative("veinminer", "veinminer.hnmod"),
+        "horizon-native-mods/veinminer.hnmod"
+    );
 }
 
 #[test]
@@ -71,14 +77,19 @@ fn chosen_native_versions_are_kept_per_game_folder_until_recommended_is_picked()
     remember_chosen(&home, "veinminer", "2.0.0", false).unwrap();
     assert_eq!(
         chosen(&home),
-        [("veinminer".to_string(), "2.0.0".to_string()),
-         ("zoom".to_string(), "1.2.0".to_string())]
-            .into_iter()
-            .collect()
+        [
+            ("veinminer".to_string(), "2.0.0".to_string()),
+            ("zoom".to_string(), "1.2.0".to_string())
+        ]
+        .into_iter()
+        .collect()
     );
     remember_chosen(&home, "zoom", "1.3.0", true).unwrap();
     assert_eq!(chosen(&home).get("zoom"), None);
-    assert_eq!(chosen(&home).get("veinminer").map(String::as_str), Some("2.0.0"));
+    assert_eq!(
+        chosen(&home).get("veinminer").map(String::as_str),
+        Some("2.0.0")
+    );
     let other = scratch("chosen-native-versions-other");
     assert!(chosen(&other).is_empty());
     let _ = fs::remove_dir_all(home);
@@ -92,10 +103,12 @@ fn install_chosen_resolves_the_requested_native_version_exactly() {
     project.kind = index::Kind::NativeMod;
     let home = scratch("install-chosen-version");
     let requested = project.versions[0].version.clone();
-    let (version, recommended) =
-        chosen_version(&index, &project, &requested, &home, None).unwrap();
+    let (version, recommended) = chosen_version(&index, &project, &requested, &home, None).unwrap();
     assert_eq!(version.version, requested);
-    assert!(!recommended, "a folder outside the instance list has no fit recommendation");
+    assert!(
+        !recommended,
+        "a folder outside the instance list has no fit recommendation"
+    );
     assert!(chosen_version(&index, &project, "missing", &home, None).is_err());
     let _ = fs::remove_dir_all(home);
 }

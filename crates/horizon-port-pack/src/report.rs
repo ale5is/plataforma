@@ -426,9 +426,7 @@ pub fn build(records: &[Record], work: &Path) -> Vec<Row> {
                 (Status::NotYet, why.to_owned())
             } else if let Some(c) = carried(work, &r.key) {
                 match layout {
-                    OldLayout::Renamed(reason) => {
-                        (Status::Partial, format!("{reason}; {}", c.1))
-                    }
+                    OldLayout::Renamed(reason) => (Status::Partial, format!("{reason}; {}", c.1)),
                     _ => c,
                 }
             } else {
@@ -467,7 +465,9 @@ pub fn build(records: &[Record], work: &Path) -> Vec<Row> {
     // A mod waits on its dependencies that are not ported.
     let status: BTreeMap<String, Status> = rows.iter().map(|r| (r.key.clone(), r.status)).collect();
     for (row, r) in rows.iter_mut().zip(records) {
-        if row.status == Status::NotNeeded {
+        // Data-tier jars installed as data packs are not loaded as mods, so
+        // their Java mod dependencies must not be reported as blocking them.
+        if row.status == Status::NotNeeded || data_packs.contains_key(&row.key) {
             continue;
         }
         let waiting: Vec<&str> = r
@@ -727,18 +727,64 @@ mod tests {
         assert!(by["lossy"].plain.contains("some content was not preserved"));
 
         assert_eq!(by["broken"].status, Status::NotYet);
-        assert!(by["broken"].reason.contains("bad.zip: invalid central directory"));
-        assert!(by["broken"].plain.contains("bad.zip: invalid central directory"));
+        assert!(
+            by["broken"]
+                .reason
+                .contains("bad.zip: invalid central directory")
+        );
+        assert!(
+            by["broken"]
+                .plain
+                .contains("bad.zip: invalid central directory")
+        );
         assert_eq!(by["not-run"].status, Status::NotYet);
         assert!(by["not-run"].reason.contains("carry-over not run yet"));
 
         let summary = summary(&rows);
         assert_eq!(
-            (summary.carried, summary.partial, summary.ready, summary.later),
+            (
+                summary.carried,
+                summary.partial,
+                summary.ready,
+                summary.later
+            ),
             (2, 1, 1, 1)
         );
         let markdown = markdown("data packs", &rows);
         assert!(markdown.contains("bad.zip: invalid central directory"));
+        std::fs::remove_dir_all(work).unwrap();
+    }
+
+    #[test]
+    fn installed_data_packs_do_not_wait_on_mod_dependencies() {
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let work = std::env::temp_dir().join(format!(
+            "horizon-report-data-pack-dependencies-{}-{nonce}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&work).unwrap();
+        crate::pipeline::write_json(
+            &work.join("datapacks.json"),
+            &BTreeMap::from([("installed".to_owned(), datapacks::Installed::default())]),
+        )
+        .unwrap();
+
+        let records = [
+            record("installed", "content", "data", &["missing-mod"]),
+            record("missing-mod", "content", "machines", &[]),
+        ];
+        let rows = build(&records, &work);
+        let installed = rows.iter().find(|row| row.key == "installed").unwrap();
+        assert_eq!(installed.status, Status::Ported);
+        assert_eq!(installed.waiting, 0);
+        assert!(!installed.reason.contains("waits on"));
+        assert!(!installed.plain.contains("waits for"));
+
+        let missing = rows.iter().find(|row| row.key == "missing-mod").unwrap();
+        assert_eq!(missing.status, Status::NotYet);
         std::fs::remove_dir_all(work).unwrap();
     }
 

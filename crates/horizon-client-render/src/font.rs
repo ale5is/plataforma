@@ -277,11 +277,7 @@ impl ReferenceWalk<'_> {
                     continue;
                 }
                 self.budget -= 1;
-                let target = resource_path(
-                    provider["id"].as_str().unwrap_or(""),
-                    "font",
-                    ".json",
-                );
+                let target = resource_path(provider["id"].as_str().unwrap_or(""), "font", ".json");
                 if self.open.contains(&target) {
                     if self.logged.insert(format!("cycle {target}")) {
                         log::error!(
@@ -679,7 +675,13 @@ impl Region {
     /// Where `w x h` pixels go next (rows left to right, 1 apart), checked
     /// before they are made: none when no font texture could hold them, or
     /// when this region has no room left for them now (which notes it full).
-    fn spot(&mut self, w: u32, h: u32, atlas: (u32, u32), region: (u32, u32)) -> Option<(u32, u32)> {
+    fn spot(
+        &mut self,
+        w: u32,
+        h: u32,
+        atlas: (u32, u32),
+        region: (u32, u32),
+    ) -> Option<(u32, u32)> {
         // Emptying this region cannot make an oversized glyph fit.
         if w > atlas.0 || h > region.1 {
             return None;

@@ -941,11 +941,7 @@ impl Game<'_> {
         );
         // A transfer may carry an empty cookie map; its presence, not its size,
         // distinguishes it from a fresh connection.
-        self.server_packs_connect_for(
-            local.is_none().then_some(address),
-            user,
-            cookies.is_some(),
-        );
+        self.server_packs_connect_for(local.is_none().then_some(address), user, cookies.is_some());
         let session = match local {
             Some(pipe) => {
                 Session::connect_local(pipe, name, info.clone(), lang.clone(), root.clone())

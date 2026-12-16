@@ -611,7 +611,8 @@ fn installed_mods_into(home: &Path, out: &Path) -> Result<PathBuf, String> {
         .map(|dir| dir.flatten().map(|e| e.path()).collect())
         .unwrap_or_default();
     paths.retain(|path| {
-        path.extension().is_some_and(|extension| extension == "hnmod")
+        path.extension()
+            .is_some_and(|extension| extension == "hnmod")
             || horizon_mods::index::native::holds(path)
     });
     paths.sort();
@@ -2784,10 +2785,15 @@ pub(crate) fn copy_base(from: &Path, to: &Path, target: Target) -> Result<(), St
 /// data behind. A server build is the headless engine: it keeps neither the game's own binary
 /// nor any `horizon-engine` the base shipped, which would run unmodded beside its own.
 fn carried_over(name: &std::ffi::OsStr, target: Target) -> bool {
-    let mut own: Vec<String> = ["Horizon.app", "native-mods.json", "native-data", "native-content"]
-        .iter()
-        .map(|s| s.to_string())
-        .collect();
+    let mut own: Vec<String> = [
+        "Horizon.app",
+        "native-mods.json",
+        "native-data",
+        "native-content",
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect();
     own.push(backend::CLIENT.to_string());
     own.push(".installed".to_string());
     if target == Target::Server {
@@ -3380,7 +3386,9 @@ mod tests {
         fs::write(&asset, "{\"first\":\"First snapshot\"}").unwrap();
         let bundle = bundles(&root).unwrap().remove(0);
         let files = source::build_files(&bundle).unwrap();
-        assert!(files.iter().any(|(name, _)| name == horizon_mods::manifest::MANIFEST));
+        assert!(files
+            .iter()
+            .any(|(name, _)| name == horizon_mods::manifest::MANIFEST));
         assert!(files
             .iter()
             .any(|(name, _)| name == "assets/veinminer/lang/en_us.json"));
@@ -3397,12 +3405,19 @@ mod tests {
         .unwrap();
         let first = dir("native-content-first-build");
         source::install_content(std::slice::from_ref(&bundle), &first).unwrap();
-        let installed_asset = first.join("native-content/veinminer/assets/veinminer/lang/en_us.json");
-        assert_eq!(fs::read_to_string(&installed_asset).unwrap(), "{\"first\":\"First snapshot\"}");
+        let installed_asset =
+            first.join("native-content/veinminer/assets/veinminer/lang/en_us.json");
+        assert_eq!(
+            fs::read_to_string(&installed_asset).unwrap(),
+            "{\"first\":\"First snapshot\"}"
+        );
 
         fs::write(&asset, "{\"second\":\"Second snapshot\"}").unwrap();
         let second_hash = source::mod_hash(&bundle).unwrap();
-        assert_ne!(first_hash, second_hash, "content changes invalidate the build hash");
+        assert_ne!(
+            first_hash, second_hash,
+            "content changes invalidate the build hash"
+        );
         let second_version = version_for(
             A,
             B,
@@ -3412,10 +3427,16 @@ mod tests {
             std::slice::from_ref(&bundle),
         )
         .unwrap();
-        assert_ne!(first_version, second_version, "content changes invalidate the build key");
+        assert_ne!(
+            first_version, second_version,
+            "content changes invalidate the build key"
+        );
         let second = dir("native-content-second-build");
         source::install_content(std::slice::from_ref(&bundle), &second).unwrap();
-        assert_eq!(fs::read_to_string(&installed_asset).unwrap(), "{\"first\":\"First snapshot\"}");
+        assert_eq!(
+            fs::read_to_string(&installed_asset).unwrap(),
+            "{\"first\":\"First snapshot\"}"
+        );
         assert_eq!(
             fs::read_to_string(
                 second.join("native-content/veinminer/assets/veinminer/lang/en_us.json")
@@ -3494,13 +3515,21 @@ mod tests {
             combined.write_all(&bytes).unwrap();
         }
         combined.finish().unwrap();
-        fs::write(home.join(INSTALLED).join("content-only.hmod"), b"not native").unwrap();
+        fs::write(
+            home.join(INSTALLED).join("content-only.hmod"),
+            b"not native",
+        )
+        .unwrap();
         crate::browser::java::set_enabled(&home, "combined", true).unwrap();
         let out = installed_mods(&home).unwrap();
         assert!(out.join("combined/horizon-native.json").is_file());
-        assert!(out.join("combined/mixins/combined/horizon-mixin.toml").is_file());
+        assert!(out
+            .join("combined/mixins/combined/horizon-mixin.toml")
+            .is_file());
         assert!(out.join("combined/horizon-mod.toml").is_file());
-        assert!(out.join("combined/assets/combined/lang/en_us.json").is_file());
+        assert!(out
+            .join("combined/assets/combined/lang/en_us.json")
+            .is_file());
         assert!(!out.join("content-only").exists());
         let combined_bundle = bundles(&out)
             .unwrap()
@@ -3558,10 +3587,14 @@ mod tests {
             write_native(&source, id, A, B);
             let path = home.join(INSTALLED).join(file);
             let mut zip = zip::ZipWriter::new(fs::File::create(path).unwrap());
-            for name in [NATIVE_MANIFEST.to_owned(), format!("mixins/{id}/horizon-mixin.toml")] {
+            for name in [
+                NATIVE_MANIFEST.to_owned(),
+                format!("mixins/{id}/horizon-mixin.toml"),
+            ] {
                 zip.start_file(name.clone(), zip::write::SimpleFileOptions::default())
                     .unwrap();
-                zip.write_all(&fs::read(source.join(name)).unwrap()).unwrap();
+                zip.write_all(&fs::read(source.join(name)).unwrap())
+                    .unwrap();
             }
             zip.finish().unwrap();
             fs::remove_dir_all(source).unwrap();

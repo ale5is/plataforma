@@ -542,11 +542,7 @@ impl Displacement {
             {
                 draw_usage |= U::COPY_SRC;
             }
-            let draw = buffer(
-                "Displacement draw",
-                16,
-                draw_usage,
-            );
+            let draw = buffer("Displacement draw", 16, draw_usage);
             let pick_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("Displacement pick"),
                 layout: &pick_layout,
@@ -772,11 +768,19 @@ mod tests {
             let mut encoder = device.create_command_encoder(&Default::default());
             displacement.prepare(&queue, &mut encoder, &near, glam::Mat4::IDENTITY);
             queue.submit([encoder.finish()]);
-            assert_eq!(read(&device, &queue, &displacement.view.draw, 16)[1], expected);
+            assert_eq!(
+                read(&device, &queue, &displacement.view.draw, 16)[1],
+                expected
+            );
         }
     }
 
-    fn read(device: &wgpu::Device, queue: &wgpu::Queue, buffer: &wgpu::Buffer, bytes: u64) -> Vec<u32> {
+    fn read(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        buffer: &wgpu::Buffer,
+        bytes: u64,
+    ) -> Vec<u32> {
         let (tx, rx) = std::sync::mpsc::channel();
         wgpu::util::DownloadBuffer::read_buffer(
             device,

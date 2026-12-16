@@ -477,5 +477,4 @@ mod tests {
         assert!(rows["../../outside"].plain.contains("plain folder name"));
         fs::remove_dir_all(&root).unwrap();
     }
-
 }

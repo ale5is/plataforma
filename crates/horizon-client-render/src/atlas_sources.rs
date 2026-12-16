@@ -373,7 +373,8 @@ pub fn generate(
                 return None;
             }
             let (width, height) = (u32::try_from(width).ok()?, u32::try_from(height).ok()?);
-            let (source_width, source_height) = (usize::try_from(w).ok()?, usize::try_from(h).ok()?);
+            let (source_width, source_height) =
+                (usize::try_from(w).ok()?, usize::try_from(h).ok()?);
             let source_len = source_width.checked_mul(source_height)?.checked_mul(4)?;
             if pixels.len() < source_len {
                 return None;

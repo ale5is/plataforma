@@ -20,9 +20,9 @@ pub fn is_file(path: &Path) -> bool {
 pub fn holds(path: &Path) -> bool {
     is_file(path)
         && std::fs::File::open(path)
-        .ok()
-        .and_then(|f| zip::ZipArchive::new(f).ok())
-        .is_some_and(|mut zip| zip.by_name(MANIFEST).is_ok())
+            .ok()
+            .and_then(|f| zip::ZipArchive::new(f).ok())
+            .is_some_and(|mut zip| zip.by_name(MANIFEST).is_ok())
 }
 
 /// Whether a `.hmod`'s entry `name` is its content's (`horizon-mod.toml`, `assets/`, `data/`),
@@ -244,7 +244,11 @@ impl Bundle {
             return Err("native manifest and mixin identity/revision differ".into());
         }
         let mut content = BTreeMap::new();
-        if path.extension().is_some_and(|extension| extension == "hmod") && content_id.is_some() {
+        if path
+            .extension()
+            .is_some_and(|extension| extension == "hmod")
+            && content_id.is_some()
+        {
             let package = crate::manifest::Package::read(path)?;
             let checked = crate::Content::read(path, &package.manifest)?;
             let mut reader = checked.reader()?;
@@ -295,12 +299,11 @@ mod tests {
         extras: &[(&str, &[u8])],
         mixin: &str,
     ) -> Result<Bundle, String> {
-        let path =
-            std::env::temp_dir().join(format!(
-                "native-bundle-{name}-{}.{}",
-                std::process::id(),
-                extension
-            ));
+        let path = std::env::temp_dir().join(format!(
+            "native-bundle-{name}-{}.{}",
+            std::process::id(),
+            extension
+        ));
         let mut zip = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
         let options = zip::write::SimpleFileOptions::default();
         zip.start_file(MANIFEST, options).unwrap();
@@ -359,18 +362,25 @@ mod tests {
         let combined = read_format("sounds", "hmod", extras, &mixin()).unwrap();
         assert_eq!(combined.content.len(), 3);
         assert_eq!(combined.source_files().len(), combined.files.len() + 3);
-        assert!(!combined.files.keys().any(|path| path.starts_with("assets/")));
+        assert!(
+            !combined
+                .files
+                .keys()
+                .any(|path| path.starts_with("assets/"))
+        );
         assert!(combined.content.contains_key(crate::manifest::MANIFEST));
         let legacy = read_format("legacy-sounds", "hnmod", extras, &mixin()).unwrap();
         assert!(legacy.content.is_empty(), "legacy bundles stay code-only");
         for bad in ["assets/Other/sounds.json", "assets/../sounds.json"] {
-            assert!(read_format(
-                "bad-sound",
-                "hmod",
-                &[("horizon-mod.toml", manifest), (bad, b"{}")],
-                &mixin()
-            )
-            .is_err());
+            assert!(
+                read_format(
+                    "bad-sound",
+                    "hmod",
+                    &[("horizon-mod.toml", manifest), (bad, b"{}")],
+                    &mixin()
+                )
+                .is_err()
+            );
         }
     }
     #[test]

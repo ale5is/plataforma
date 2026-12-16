@@ -12,12 +12,11 @@ fn catalog(definition: &str) -> StateModels {
     .into_iter()
     .enumerate()
     .map(|(i, (from, to, turns))| {
-        let faces: serde_json::Map<String, Value> = [
-            "up", "down", "north", "south", "east", "west",
-        ]
-        .into_iter()
-        .map(|name| (name.to_owned(), serde_json::json!({"texture":"#all"})))
-        .collect();
+        let faces: serde_json::Map<String, Value> =
+            ["up", "down", "north", "south", "east", "west"]
+                .into_iter()
+                .map(|name| (name.to_owned(), serde_json::json!({"texture":"#all"})))
+                .collect();
         let json = serde_json::json!({
             "textures":{"all":"horizon:block/test"},
             "elements":[{"from":from,"to":to,"faces":faces}]
@@ -25,11 +24,9 @@ fn catalog(definition: &str) -> StateModels {
         .to_string();
         let model = horizon_assets::model::CuboidModel::from_json(&json).unwrap();
         let name = format!("horizon:{}", if i == 0 { "a" } else { "b" });
-        let library = horizon_assets::resolve::ModelLibrary::new(BTreeMap::from([(
-            name.clone(),
-            model,
-        )]))
-        .unwrap();
+        let library =
+            horizon_assets::resolve::ModelLibrary::new(BTreeMap::from([(name.clone(), model)]))
+                .unwrap();
         let baked = bake_resolved(
             Path::new("/nonexistent-horizon-bounds-fixture"),
             &mut Sprites::default(),
@@ -83,7 +80,9 @@ fn envelopes_cover_weighted_and_multipart_geometry_and_mutation_invalidates_them
             }
         }
         assert_eq!(variants.len(), 2);
-        models.models_mut().next().unwrap().1.faces[0].quad.positions[0] = [100.0, 2.0, -5.0];
+        models.models_mut().next().unwrap().1.faces[0]
+            .quad
+            .positions[0] = [100.0, 2.0, -5.0];
         let [lo, hi] = models.render_bounds(BlockStateId(0)).unwrap();
         assert_eq!(hi[0], 100.0);
         assert_eq!(lo[2], -5.0);
@@ -92,10 +91,16 @@ fn envelopes_cover_weighted_and_multipart_geometry_and_mutation_invalidates_them
             replacement.render_bounds(BlockStateId(0)),
             Some([[-1.0, 0.0, 0.0], [1.0, 1.0, 1.0]])
         );
-        models.models_mut().next().unwrap().1.faces[0].quad.positions[0][0] = f32::NAN;
+        models.models_mut().next().unwrap().1.faces[0]
+            .quad
+            .positions[0][0] = f32::NAN;
         assert!(models.render_bounds(BlockStateId(0)).is_none());
     }
-    assert!(StateModels::default().render_bounds(BlockStateId(0)).is_none());
+    assert!(
+        StateModels::default()
+            .render_bounds(BlockStateId(0))
+            .is_none()
+    );
     let mut empty = catalog(r#"{"variants":{"":{"model":"horizon:a"}}}"#);
     for (_, model) in empty.models_mut() {
         model.faces.clear();

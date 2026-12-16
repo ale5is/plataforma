@@ -232,14 +232,18 @@ fn find_end(data: &[u8]) -> Option<usize> {
 /// The real total entry count from the Zip64 end record located by `end`'s locator.
 fn zip64_total_entries(data: &[u8], end: usize, data_at: u64) -> Option<u64> {
     let archive_at = u64::from_le_bytes(
-        data.get(end.checked_sub(12)?..end.checked_sub(4)?)?.try_into().ok()?,
+        data.get(end.checked_sub(12)?..end.checked_sub(4)?)?
+            .try_into()
+            .ok()?,
     );
     let at = usize::try_from(archive_at.checked_sub(data_at)?).ok()?;
     if data.get(at..at.checked_add(4)?)? != [0x50, 0x4b, 0x06, 0x06] {
         return None;
     }
     Some(u64::from_le_bytes(
-        data.get(at.checked_add(32)?..at.checked_add(40)?)?.try_into().ok()?,
+        data.get(at.checked_add(32)?..at.checked_add(40)?)?
+            .try_into()
+            .ok()?,
     ))
 }
 
@@ -646,12 +650,14 @@ mod tests {
     fn reads_all_entries_of_a_zip64_server_pack() {
         use std::io::Write as _;
         let mut writer = zip::ZipWriter::new(Cursor::new(Vec::new()));
-        let stored = zip::write::SimpleFileOptions::default()
-            .compression_method(CompressionMethod::Stored);
+        let stored =
+            zip::write::SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
         writer.start_file("pack.mcmeta", stored).unwrap();
         writer.write_all(b"{\"pack\":{}}").unwrap();
         for i in 0..65_537 {
-            writer.start_file(format!("assets/server/{i}.json"), stored).unwrap();
+            writer
+                .start_file(format!("assets/server/{i}.json"), stored)
+                .unwrap();
         }
         let mut bytes = writer.finish().unwrap().into_inner();
         let end = bytes.len() - END_HEADER;
@@ -670,10 +676,8 @@ mod tests {
         assert_eq!(zip.read("pack.mcmeta").unwrap(), b"{\"pack\":{}}");
         assert!(zip.contains("assets/server/65536.json"));
 
-        let path = std::env::temp_dir().join(format!(
-            "horizon-zip-zip64-file-{}.zip",
-            std::process::id()
-        ));
+        let path =
+            std::env::temp_dir().join(format!("horizon-zip-zip64-file-{}.zip", std::process::id()));
         fs::write(&path, bytes).unwrap();
         let zip = Zip::open(&path).unwrap();
         assert_eq!(zip.names().count(), 65_538);

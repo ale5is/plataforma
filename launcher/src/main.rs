@@ -5233,7 +5233,11 @@ impl Launcher {
                                 .gap(px(8.))
                                 .w(px(190.))
                                 .child(progress_bar(Some((progress, progress)), &t))
-                                .child(text(theme::UI).text_color(t.muted).child(tr("Importing Nightly")))
+                                .child(
+                                    text(theme::UI)
+                                        .text_color(t.muted)
+                                        .child(tr("Importing Nightly")),
+                                )
                                 .into_any_element()
                         } else {
                             let import = button(

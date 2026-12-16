@@ -200,7 +200,13 @@ fn automatic_updates_leave_a_player_chosen_registry_version_untouched() {
 
     let report = run_with(&index, true, &home, &PLAY, &|_, _| {});
     assert!(report.updated.is_empty());
-    assert_eq!(installed::Installed::load(&home).find(SourceId::Horizon, "ruby").unwrap().version, "1.0.0");
+    assert_eq!(
+        installed::Installed::load(&home)
+            .find(SourceId::Horizon, "ruby")
+            .unwrap()
+            .version,
+        "1.0.0"
+    );
     fs::remove_dir_all(dir).unwrap();
 }
 

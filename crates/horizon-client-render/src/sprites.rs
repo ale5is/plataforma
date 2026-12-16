@@ -509,10 +509,7 @@ impl Sprites {
     }
     /// Fit the model library's new textures within the arrays the renderer can draw from,
     /// leaving room for later loaders (CTM, Fusion, emissive and runtime sprites).
-    pub(crate) fn plan_within_capacity<'a>(
-        &mut self,
-        names: impl IntoIterator<Item = &'a str>,
-    ) {
+    pub(crate) fn plan_within_capacity<'a>(&mut self, names: impl IntoIterator<Item = &'a str>) {
         // The loading renderer starts beside this resource load. Wait once for its adapter even
         // when the provisional eight-array budget looks sufficient: Metal and lower-layer GPUs
         // can have a smaller split than the default before their limits are known.
@@ -541,12 +538,10 @@ impl Sprites {
             }
         }
         let mut namespaces: Vec<_> = by_namespace.into_iter().collect();
-        namespaces.sort_by(|a, b| {
-            match (a.0 == "horizon", b.0 == "horizon") {
-                (true, false) => std::cmp::Ordering::Greater,
-                (false, true) => std::cmp::Ordering::Less,
-                _ => b.1.len().cmp(&a.1.len()).then(a.0.cmp(b.0)),
-            }
+        namespaces.sort_by(|a, b| match (a.0 == "horizon", b.0 == "horizon") {
+            (true, false) => std::cmp::Ordering::Greater,
+            (false, true) => std::cmp::Ordering::Less,
+            _ => b.1.len().cmp(&a.1.len()).then(a.0.cmp(b.0)),
         });
         let mut given_up = Vec::new();
         let missing = self.overflow_layer();
@@ -598,7 +593,9 @@ impl Sprites {
             return Ok(*layer);
         }
         if self.dropped.contains(resource) {
-            return Err(format!("sprite {resource} was left out of the texture-array capacity").into());
+            return Err(
+                format!("sprite {resource} was left out of the texture-array capacity").into(),
+            );
         }
         let decoded = match self.ready.remove(resource) {
             Some(decoded) => decoded,
@@ -860,23 +857,24 @@ impl Sprites {
                     .is_some_and(|(_, p)| p.starts_with("item/")),
             dither_cutouts: crate::mipmap::dither_cutouts(),
         };
-        let still = (animation.is_none() && frames.len() == 1 && !self.apart.contains(name)).then(|| {
-            use std::hash::{Hash, Hasher};
-            let mut frame = std::collections::hash_map::DefaultHasher::new();
-            frames[0].hash(&mut frame);
-            let mut maps = std::collections::hash_map::DefaultHasher::new();
-            pbr.hash(&mut maps);
-            StillKey {
-                frame: frame.finish(),
-                pbr: maps.finish(),
-                side,
-                settings: [
-                    settings.strategy as u32,
-                    settings.alpha_cutoff_bias.to_bits(),
-                ],
-                flags: [settings.has_transparent, settings.item, opaque, translucent],
-            }
-        });
+        let still =
+            (animation.is_none() && frames.len() == 1 && !self.apart.contains(name)).then(|| {
+                use std::hash::{Hash, Hasher};
+                let mut frame = std::collections::hash_map::DefaultHasher::new();
+                frames[0].hash(&mut frame);
+                let mut maps = std::collections::hash_map::DefaultHasher::new();
+                pbr.hash(&mut maps);
+                StillKey {
+                    frame: frame.finish(),
+                    pbr: maps.finish(),
+                    side,
+                    settings: [
+                        settings.strategy as u32,
+                        settings.alpha_cutoff_bias.to_bits(),
+                    ],
+                    flags: [settings.has_transparent, settings.item, opaque, translucent],
+                }
+            });
         if let Some(&same) = still.as_ref().and_then(|k| self.still.get(k)) {
             self.layers.insert(name.to_owned(), same);
             return Ok(same);
@@ -1019,7 +1017,10 @@ fn texture_section(
 /// (resource packs commonly put comments there) and accepts a UTF-8 BOM.
 fn first_json<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> serde_json::Result<T> {
     let bytes = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes);
-    match serde_json::Deserializer::from_slice(bytes).into_iter().next() {
+    match serde_json::Deserializer::from_slice(bytes)
+        .into_iter()
+        .next()
+    {
         Some(value) => value,
         None => Err(serde::de::Error::custom("empty metadata")),
     }
@@ -1181,13 +1182,25 @@ mod tests {
         assert!(!sprites.dropped.contains("minecraft:block/stone"));
         assert!(!sprites.dropped.contains("horizon:block/pavo"));
         assert_eq!(sprites.dropped.len(), 4);
-        assert!(names
-            .iter()
-            .filter(|name| sprites.dropped.contains(**name))
-            .all(|name| sprites.layers.get(*name) == Some(&missing)));
-        assert_eq!(sprites.insert(Path::new(""), "mod_a:block/c").unwrap(), missing);
-        assert_eq!(sprites.try_insert(Path::new(""), "mod_a:block/c").unwrap(), missing);
-        assert!(sprites.try_insert(Path::new(""), "mod_a:missing-file").is_err());
+        assert!(
+            names
+                .iter()
+                .filter(|name| sprites.dropped.contains(**name))
+                .all(|name| sprites.layers.get(*name) == Some(&missing))
+        );
+        assert_eq!(
+            sprites.insert(Path::new(""), "mod_a:block/c").unwrap(),
+            missing
+        );
+        assert_eq!(
+            sprites.try_insert(Path::new(""), "mod_a:block/c").unwrap(),
+            missing
+        );
+        assert!(
+            sprites
+                .try_insert(Path::new(""), "mod_a:missing-file")
+                .is_err()
+        );
         sprites.prefetch(Path::new(""), ["mod_a:block/c"]);
         assert!(!sprites.ready.contains_key("mod_a:block/c"));
         let before = sprites.native[missing as usize].1.clone();
@@ -1217,10 +1230,12 @@ mod tests {
         assert!(sprites.dropped.contains("horizon:block/c"));
         assert!(sprites.dropped.contains("horizon:block/d"));
         assert!(!sprites.dropped.contains("horizon:block/a"));
-        assert!(sprites
-            .dropped
-            .iter()
-            .all(|name| sprites.layers.get(name) == Some(&missing)));
+        assert!(
+            sprites
+                .dropped
+                .iter()
+                .all(|name| sprites.layers.get(name) == Some(&missing))
+        );
         assert_eq!(sprites.native.len(), 1);
         crate::gfx::set_adapter_notice_for_test(false, false);
     }
@@ -1324,9 +1339,11 @@ mod tests {
         write_test_png(&root.join(emissive), [0, 255, 0, 255]);
         let mut sprites = Sprites::default();
         sprites.max_layers_override = Some(1);
-        assert!(sprites
-            .insert_file(&root, "textures/ctm/missing.png")
-            .is_err());
+        assert!(
+            sprites
+                .insert_file(&root, "textures/ctm/missing.png")
+                .is_err()
+        );
         let corrupt = "textures/ctm/corrupt.png";
         std::fs::write(root.join(corrupt), b"not a PNG").unwrap();
         assert!(sprites.insert_file(&root, corrupt).is_err());
@@ -1358,10 +1375,7 @@ mod tests {
         );
         assert_eq!(map_budget(1536 << 20, 4 << 20), 4 << 20);
         // Unset, the maps follow the colour side and receive a quarter of its budget.
-        assert_eq!(
-            pbr_side(1024, 128, 1300, DEFAULT_TEXTURE_BUDGET, 0),
-            64
-        );
+        assert_eq!(pbr_side(1024, 128, 1300, DEFAULT_TEXTURE_BUDGET, 0), 64);
         // Explicit, they may keep a higher resolution than the colour atlas.
         assert_eq!(pbr_side(1024, 128, 1300, 1536 << 20, 384 << 20), 256);
         assert_eq!(pbr_side(1024, 128, 1300, 1536 << 20, 4 << 20), 16);
@@ -1935,7 +1949,10 @@ mod tests {
             vec![vec![0; 4]; 4],
             r#"{"frametime":1,"mode":"day_time"}"#,
         );
-        assert!(matches!(animation.mode(), Some(horizon_assets::animation::ClipMode::DayTime { .. })));
+        assert!(matches!(
+            animation.mode(),
+            Some(horizon_assets::animation::ClipMode::DayTime { .. })
+        ));
         let expression = |_: &str| None;
         let inputs = horizon_assets::animation::ModeInputs {
             day_time: 12_000,

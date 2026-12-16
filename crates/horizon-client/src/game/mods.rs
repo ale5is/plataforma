@@ -523,10 +523,8 @@ mod tests {
 
     #[test]
     fn native_build_content_is_discovered_beside_its_executable() {
-        let root = std::env::temp_dir().join(format!(
-            "horizon-native-content-{}",
-            std::process::id()
-        ));
+        let root =
+            std::env::temp_dir().join(format!("horizon-native-content-{}", std::process::id()));
         let package = root.join("native-content/fixture");
         std::fs::create_dir_all(&package).unwrap();
         std::fs::write(

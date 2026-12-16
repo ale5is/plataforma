@@ -54,9 +54,13 @@ fn native_fit_fields_are_optional_for_existing_registry_indexes() {
         }
     }
     let parsed: Index = serde_json::from_value(old).unwrap();
-    assert!(parsed.projects.iter().flat_map(|p| &p.versions).all(|v| {
-        v.hooks.is_none() && v.broken_on.is_empty()
-    }));
+    assert!(
+        parsed
+            .projects
+            .iter()
+            .flat_map(|p| &p.versions)
+            .all(|v| { v.hooks.is_none() && v.broken_on.is_empty() })
+    );
     let mut native = parsed;
     let version = &mut native.projects[0].versions[0];
     version.hooks = Some(7);
@@ -67,7 +71,10 @@ fn native_fit_fields_are_optional_for_existing_registry_indexes() {
     let expected_broken_on = version.broken_on.clone();
     let round_trip: Index = serde_json::from_str(&serde_json::to_string(&native).unwrap()).unwrap();
     assert_eq!(round_trip.projects[0].versions[0].hooks, Some(7));
-    assert_eq!(round_trip.projects[0].versions[0].broken_on, expected_broken_on);
+    assert_eq!(
+        round_trip.projects[0].versions[0].broken_on,
+        expected_broken_on
+    );
 }
 
 #[test]
@@ -81,11 +88,16 @@ fn a_native_version_checks_its_hook_points_against_the_bundle_manifest() {
         ..Facts::default()
     };
     assert!(facts.matches(&project, &project.versions[0]).is_ok());
-    let wrong = Facts { hooks: Some(3), ..facts };
-    assert!(wrong
-        .matches(&project, &project.versions[0])
-        .unwrap_err()
-        .contains("isn't what the index lists"));
+    let wrong = Facts {
+        hooks: Some(3),
+        ..facts
+    };
+    assert!(
+        wrong
+            .matches(&project, &project.versions[0])
+            .unwrap_err()
+            .contains("isn't what the index lists")
+    );
 }
 
 #[test]

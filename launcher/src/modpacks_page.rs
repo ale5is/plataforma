@@ -433,17 +433,17 @@ impl Launcher {
         let portable_label = if p.portable == 1 {
             tr("Port 1 mod or data pack").to_string()
         } else {
-            trf("Port {count} mods and data packs", &[("count", &p.portable.to_string())])
+            trf(
+                "Port {count} mods and data packs",
+                &[("count", &p.portable.to_string())],
+            )
         };
         let port_label = if p.indexed_resources == 0 {
             portable_label
         } else if p.portable == 0 {
             format!("Get {} resource packs", p.indexed_resources)
         } else {
-            format!(
-                "{portable_label} + {} resource packs",
-                p.indexed_resources,
-            )
+            format!("{portable_label} + {} resource packs", p.indexed_resources,)
         };
         let mut port = button("pack-port", port_label, Kind::Secondary, &t);
         let mut from = button("pack-from", "Use jars from my instance…", Kind::Ghost, &t);

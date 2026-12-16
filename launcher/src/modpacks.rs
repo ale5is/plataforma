@@ -64,7 +64,10 @@ pub fn found_summary(found: &Found) -> String {
     };
     let mut parts = vec![launcher.to_string()];
     if let Some(minecraft) = &found.minecraft {
-        parts.push(crate::i18n::trf("Minecraft {version}", &[("version", minecraft)]));
+        parts.push(crate::i18n::trf(
+            "Minecraft {version}",
+            &[("version", minecraft)],
+        ));
     }
     if let Some(loader) = &found.loader {
         let name = crate::i18n::tr(loader.name);
@@ -415,7 +418,10 @@ pub fn outcome(pack: &Imported) -> String {
     let data_packs = if pack.datapacks == 1 {
         crate::i18n::tr("1 data pack is").to_owned()
     } else {
-        crate::i18n::trf("{count} data packs are", &[("count", &pack.datapacks.to_string())])
+        crate::i18n::trf(
+            "{count} data packs are",
+            &[("count", &pack.datapacks.to_string())],
+        )
     };
     format!(
         "{} is imported{}: {} of its {} files carried over ({} ported, {} partly), {} don't \

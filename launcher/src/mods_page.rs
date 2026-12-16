@@ -1550,7 +1550,11 @@ impl Launcher {
             let needed = e
                 .dependency
                 .then(|| tr("needed by another pack").to_string());
-            let origin = from.into_iter().chain(needed).collect::<Vec<_>>().join(", ");
+            let origin = from
+                .into_iter()
+                .chain(needed)
+                .collect::<Vec<_>>()
+                .join(", ");
             let detail = div()
                 .flex()
                 .flex_col()

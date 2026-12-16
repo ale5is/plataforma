@@ -643,7 +643,11 @@ fn native_relative(id: &str, file_name: &str) -> String {
         "{}/{}.{}",
         crate::native_mods::INSTALLED,
         id,
-        if file_name.ends_with(".hmod") { "hmod" } else { "hnmod" }
+        if file_name.ends_with(".hmod") {
+            "hmod"
+        } else {
+            "hnmod"
+        }
     )
 }
 
@@ -841,12 +845,7 @@ fn set_chosen(home: &Path, id: &str, version: Option<&str>) -> Result<(), String
     fs::write(&path, json).map_err(|e| format!("{}: {e}", path.display()))
 }
 
-fn remember_chosen(
-    home: &Path,
-    id: &str,
-    version: &str,
-    recommended: bool,
-) -> Result<(), String> {
+fn remember_chosen(home: &Path, id: &str, version: &str, recommended: bool) -> Result<(), String> {
     set_chosen(home, id, (!recommended).then_some(version))
 }
 
@@ -874,8 +873,8 @@ pub fn fitted(id: &str, instance: &crate::instances::Instance) -> HashMap<String
     };
     let pins = crate::native_fit::pins(&instance.home);
     let level = crate::backend::game_mod_api_level();
-    let recommended = fitting(&index, project, level, &instance.home)
-        .map(|version| version.version.clone());
+    let recommended =
+        fitting(&index, project, level, &instance.home).map(|version| version.version.clone());
     project
         .versions
         .iter()
@@ -1080,8 +1079,8 @@ fn chosen_version<'a>(
         .iter()
         .find(|entry| entry.version == version)
         .ok_or_else(|| format!("{} has no version {version}.", project.name))?;
-    let recommended = fitting(index, project, level, home)
-        .is_some_and(|best| best.version == version);
+    let recommended =
+        fitting(index, project, level, home).is_some_and(|best| best.version == version);
     Ok((selected, recommended))
 }
 

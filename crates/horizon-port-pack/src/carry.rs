@@ -1590,7 +1590,10 @@ mod tests {
                 "data/m/item_modifiers/a.json",
                 "data/m/item_modifier/a.json",
             ),
-            ("data/m/functions/a.mcfunction", "data/m/function/a.mcfunction"),
+            (
+                "data/m/functions/a.mcfunction",
+                "data/m/function/a.mcfunction",
+            ),
             ("data/m/tags/blocks/a.json", "data/m/tags/block/a.json"),
             ("data/c/tags/items/a.json", "data/c/tags/item/a.json"),
             (
@@ -1598,7 +1601,10 @@ mod tests {
                 "data/m/tags/entity_type/a.json",
             ),
             ("data/m/tags/fluids/a.json", "data/m/tags/fluid/a.json"),
-            ("data/m/tags/game_events/a.json", "data/m/tags/game_event/a.json"),
+            (
+                "data/m/tags/game_events/a.json",
+                "data/m/tags/game_event/a.json",
+            ),
             (
                 "data/minecraft/tags/functions/load.json",
                 "data/minecraft/tags/function/load.json",
@@ -1630,10 +1636,8 @@ mod tests {
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let dir = std::env::temp_dir().join(format!(
-            "horizon-old-layout-{}-{nonce}",
-            std::process::id()
-        ));
+        let dir =
+            std::env::temp_dir().join(format!("horizon-old-layout-{}-{nonce}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         let jar = dir.join("old.jar");
         let old_recipe = br#"{"type":"minecraft:crafting_shapeless","ingredients":[{"item":"minecraft:stone"}],"result":{"item":"example:stone"}}"#;
@@ -1669,18 +1673,12 @@ mod tests {
             mod_id: "example".into(),
             ..Default::default()
         };
-        let pack = Pack { loaded: &|_| true, mods: &|_| false };
+        let pack = Pack {
+            loaded: &|_| true,
+            mods: &|_| false,
+        };
         let out = dir.join("work/mods/example");
-        let report = carry(
-            &jar,
-            &info,
-            &out,
-            None,
-            &|_| true,
-            &pack,
-            &BTreeMap::new(),
-        )
-        .unwrap();
+        let report = carry(&jar, &info, &out, None, &|_| true, &pack, &BTreeMap::new()).unwrap();
         assert!(report.old_layout);
         assert_eq!(report.folders_renamed, 5);
         assert_eq!(report.recipes_upgraded, 1);
@@ -1703,10 +1701,9 @@ mod tests {
             fs::read(carried.join("minecraft/tags/block/mineable/pickaxe.json")).unwrap();
         assert_eq!(old_tag, br#"{"values":["example:old"]}"#);
         assert_eq!(current_tag, br#"{"values":["example:current"]}"#);
-        let kept: Value = serde_json::from_slice(
-            &fs::read(carried.join("example/recipe/stone.json")).unwrap(),
-        )
-        .unwrap();
+        let kept: Value =
+            serde_json::from_slice(&fs::read(carried.join("example/recipe/stone.json")).unwrap())
+                .unwrap();
         assert_eq!(kept, serde_json::from_slice::<Value>(old_recipe).unwrap());
 
         let records = [Record {

@@ -44,19 +44,20 @@ pub fn read(path: &Path) -> Result<JarInfo, String> {
     let file = fs::File::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let mut zip = zip::ZipArchive::new(file).map_err(|e| format!("{}: {e}", path.display()))?;
     // Metadata is untrusted zip input: bound each inflated entry before parsing it.
-    let text = |zip: &mut zip::ZipArchive<fs::File>, name: &str| -> Result<Option<String>, String> {
-        let Ok(file) = zip.by_name(name) else {
-            return Ok(None);
-        };
-        let declared = file.size();
-        match crate::entry::read_text(file, declared, crate::entry::MAX_TEXT) {
-            Ok(s) => Ok(Some(s)),
-            Err(e) if crate::entry::is_too_big(&e) => {
-                Err(format!("{}: {name}: {e}", path.display()))
+    let text =
+        |zip: &mut zip::ZipArchive<fs::File>, name: &str| -> Result<Option<String>, String> {
+            let Ok(file) = zip.by_name(name) else {
+                return Ok(None);
+            };
+            let declared = file.size();
+            match crate::entry::read_text(file, declared, crate::entry::MAX_TEXT) {
+                Ok(s) => Ok(Some(s)),
+                Err(e) if crate::entry::is_too_big(&e) => {
+                    Err(format!("{}: {name}: {e}", path.display()))
+                }
+                Err(_) => Ok(None),
             }
-            Err(_) => Ok(None),
-        }
-    };
+        };
     let mut tomls = Vec::new();
     for name in ["META-INF/neoforge.mods.toml", "META-INF/mods.toml"] {
         tomls.extend(text(&mut zip, name)?);

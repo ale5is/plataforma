@@ -250,12 +250,8 @@ mod tests {
             dimension: Some(wgpu::TextureViewDimension::D2Array),
             ..Default::default()
         });
-        let views = super::super::sprite_views(
-            &textures,
-            &unused,
-            Some(1),
-            super::super::SPRITE_ARRAYS,
-        );
+        let views =
+            super::super::sprite_views(&textures, &unused, Some(1), super::super::SPRITE_ARRAYS);
         let nearest = device.create_sampler(&super::super::SPRITE_NEAREST);
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: None,

@@ -208,7 +208,9 @@ impl Modpack {
                 current.push(part);
                 match current.symlink_metadata() {
                     Ok(meta) if meta.is_dir() && !meta.file_type().is_symlink() => {}
-                    Ok(_) => return Err(format!("{} is not a regular directory", current.display())),
+                    Ok(_) => {
+                        return Err(format!("{} is not a regular directory", current.display()));
+                    }
                     Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
                         std::fs::create_dir(&current)
                             .map_err(|e| format!("{}: {e}", current.display()))?;

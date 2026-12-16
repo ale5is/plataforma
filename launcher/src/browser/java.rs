@@ -158,8 +158,8 @@ fn copy_dir(from: &Path, to: &Path) -> Result<(), String> {
 /// Checks the cached carry with the same manifest and content readers the game uses before it is
 /// copied into the active mods folder.
 fn validate_carry(carry: &Path, expected_id: &str) -> Result<(), String> {
-    let package = horizon_mods::Package::read(carry)
-        .map_err(|e| format!("{}: {e}", carry.display()))?;
+    let package =
+        horizon_mods::Package::read(carry).map_err(|e| format!("{}: {e}", carry.display()))?;
     if package.manifest.id != expected_id {
         return Err(format!(
             "{}: carry manifest names {}, expected {expected_id}",

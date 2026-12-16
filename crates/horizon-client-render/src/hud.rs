@@ -363,7 +363,9 @@ fn is_companion_map(name: &str, read_maps: bool) -> bool {
     read_maps && (name.ends_with("_n") || name.ends_with("_s"))
 }
 fn is_gui_sprite(name: &str) -> bool {
-    name.split_once(':').map_or(name, |(_, path)| path).starts_with("gui/")
+    name.split_once(':')
+        .map_or(name, |(_, path)| path)
+        .starts_with("gui/")
 }
 fn is_particle_sprite(name: &str) -> bool {
     name.split_once(':')
@@ -375,10 +377,7 @@ fn is_particle_sprite(name: &str) -> bool {
 fn gui_sprite_fits_atlas(width: u32, height: u32, blur: bool) -> bool {
     let border = if blur { 2 } else { 0 };
     width.saturating_add(border) < MAX_ATLAS_SIZE
-        && height
-            .saturating_add(border)
-            .saturating_add(GLYPH_ROWS)
-            < MAX_ATLAS_SIZE
+        && height.saturating_add(border).saturating_add(GLYPH_ROWS) < MAX_ATLAS_SIZE
 }
 fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
     // A prepared root's folder: from its data file, without listing the disk.
@@ -1284,7 +1283,13 @@ impl HudAtlas {
             extra.sort();
             files.extend(extra);
         }
-        type Decoded = (PackedImage, Option<TextureFlags>, Option<(u32, u32)>, bool, bool);
+        type Decoded = (
+            PackedImage,
+            Option<TextureFlags>,
+            Option<(u32, u32)>,
+            bool,
+            bool,
+        );
         let decode_one = |path: &PathBuf| -> Option<Decoded> {
             let name = if let Some(name) = named.get(path) {
                 name.clone()
@@ -1351,7 +1356,9 @@ impl HudAtlas {
             let gui_size = default_textures
                 .as_ref()
                 .and_then(|_| {
-                    png_size(&crate::atlas_sources::texture_path(defaults, &name, "textures"))
+                    png_size(&crate::atlas_sources::texture_path(
+                        defaults, &name, "textures",
+                    ))
                 })
                 .map(|(dw, dh)| {
                     if animated {
@@ -1539,11 +1546,7 @@ impl HudAtlas {
             let Ok(layer) = loader.insert(source, &id) else {
                 continue;
             };
-            let Some(animation) = loader
-                .animations
-                .iter()
-                .find(|a| a.layer == layer)
-                .cloned()
+            let Some(animation) = loader.animations.iter().find(|a| a.layer == layer).cloned()
             else {
                 continue;
             };
@@ -3548,10 +3551,7 @@ mod tests {
             (small.clone(), "entity/small".to_owned()),
         ]);
         let refs = [&oversized, &small];
-        assert_eq!(
-            within_budget(&refs, &named, None, 256),
-            [small].into()
-        );
+        assert_eq!(within_budget(&refs, &named, None, 256), [small].into());
         fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -3566,7 +3566,13 @@ mod tests {
         let defaults = dir.join("defaults");
         let oversized = dir.join("oversized.png");
         let small = dir.join("small.png");
-        write_strip(&defaults.join("entity/oversized.png"), 64, 64, &[[1, 2, 3, 255]], None);
+        write_strip(
+            &defaults.join("entity/oversized.png"),
+            64,
+            64,
+            &[[1, 2, 3, 255]],
+            None,
+        );
         write_strip(&oversized, 2048, 16, &[[4, 5, 6, 255]], None);
         write_strip(&small, 16, 16, &[[7, 8, 9, 255]], None);
         let named = HashMap::from([
@@ -4113,7 +4119,8 @@ texture=wide",
     }
     #[test]
     fn a_broken_gui_animation_falls_back_to_default_texture_and_frames() {
-        let temp = std::env::temp_dir().join(format!("horizon-gui-fallback-{}", std::process::id()));
+        let temp =
+            std::env::temp_dir().join(format!("horizon-gui-fallback-{}", std::process::id()));
         let (defaults, pack) = (temp.join("defaults"), temp.join("pack"));
         let default = defaults.join("assets/minecraft/textures/gui/sprites/widget/button.png");
         write_strip(
@@ -4132,10 +4139,12 @@ texture=wide",
         let rect = atlas.sprites["gui/sprites/widget/button"];
         assert_eq!(rect.texels((atlas.width, atlas.height)), (16, 16));
         assert_eq!(texel_at(&atlas, rect, 0, 0), [200, 0, 0, 255]);
-        assert!(atlas
-            .sprite_animations
-            .iter()
-            .any(|(_, animation)| animation.frame_count() == 2));
+        assert!(
+            atlas
+                .sprite_animations
+                .iter()
+                .any(|(_, animation)| animation.frame_count() == 2)
+        );
     }
     /// A content mod's GUI textures join the atlas under its namespace;
     /// its other textures and vanilla's names stay as they were.

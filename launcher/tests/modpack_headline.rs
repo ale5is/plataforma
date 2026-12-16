@@ -134,7 +134,8 @@ fn row_explanations_keep_the_coverage_reports_english_and_dependency_counts() {
     data_pack.plain = "Installed as a data pack for new worlds, but some content was not preserved; see the technical detail."
         .into();
     assert_eq!(row_plain(&data_pack), data_pack.plain);
-    data_pack.plain = "It could not be installed as a data pack for new worlds: no pack.mcmeta.".into();
+    data_pack.plain =
+        "It could not be installed as a data pack for new worlds: no pack.mcmeta.".into();
     assert_eq!(
         row_plain(&data_pack),
         "It could not be installed as a data pack for new worlds: no pack.mcmeta."

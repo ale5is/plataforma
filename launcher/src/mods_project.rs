@@ -790,11 +790,7 @@ impl Launcher {
                 Some(Ok(list)) => {
                     let shown: Vec<usize> = (0..list.len())
                         .filter(|&i| {
-                            !works_on
-                                || list[i]
-                                    .fitted
-                                    .as_ref()
-                                    .is_none_or(|fitted| fitted.works)
+                            !works_on || list[i].fitted.as_ref().is_none_or(|fitted| fitted.works)
                         })
                         .collect();
                     let hidden = list.len() - shown.len();
@@ -895,7 +891,11 @@ impl Launcher {
             button(
                 format!("mods-version-install-{}", version.id),
                 "Install",
-                if fitted.recommended { Kind::Primary } else { Kind::Ghost },
+                if fitted.recommended {
+                    Kind::Primary
+                } else {
+                    Kind::Ghost
+                },
                 &t,
             )
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
