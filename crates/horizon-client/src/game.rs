@@ -22532,10 +22532,7 @@ fn is_game_master_block(name: &str) -> bool {
 /// Dispatch every mapping of one physical key until a screen consumes it.
 /// A container's inventory shortcut consumes the press only when it actually
 /// acted, so an empty slot still lets another mapping receive the key.
-fn dispatch_mapped_key_sequence<I, F, E>(
-    mappings: I,
-    mut dispatch: F,
-) -> std::result::Result<(), E>
+fn dispatch_mapped_key_sequence<I, F, E>(mappings: I, mut dispatch: F) -> std::result::Result<(), E>
 where
     I: IntoIterator,
     F: FnMut(I::Item) -> std::result::Result<bool, E>,
