@@ -10462,11 +10462,16 @@ impl Game<'_> {
     /// slot or the off hand, THROW one or the whole stack.
     fn inventory_hotkey(&mut self, key: KeyCode) -> bool {
         use horizon_client::menu::Input;
-        let Some(size) = self
+        let size = self
             .renderer
             .as_ref()
-            .map(|r| [r.config.width, r.config.height])
-        else {
+            .map(|r| [r.config.width, r.config.height]);
+        // The inventory's slot geometry is CPU-only. Give headless regression
+        // tests a fixed viewport so they exercise the real shortcut dispatch
+        // without creating a window or a wgpu device.
+        #[cfg(test)]
+        let size = size.or(Some([320, 240]));
+        let Some(size) = size else {
             return false;
         };
         let batch = HudBatch::new(size);
