@@ -222,7 +222,10 @@ mod tests {
         let mut keyboard_forward = left;
         keyboard_forward.forward = true;
         step(&mut state, keyboard_forward, &mut sprinting);
-        assert!(sprinting, "keyboard forward remains active alongside stock strafe");
+        assert!(
+            sprinting,
+            "keyboard forward remains active alongside stock strafe"
+        );
     }
 
     #[test]

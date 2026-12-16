@@ -10948,7 +10948,7 @@ fn apply_native_movement_axes(keys: &mut Keys, original: [f32; 2], axes: [f32; 2
 #[cfg(test)]
 mod tests {
     use super::{
-        apply_native_movement_axes, boat_interact_passes, client_has_level, hold_server_fire, Keys,
+        Keys, apply_native_movement_axes, boat_interact_passes, client_has_level, hold_server_fire,
         item_frame_interact_passes, keep_client_state, remote_input_flags, remote_input_sneaks,
         remote_object_swings, remote_use_swings, synced_local_use,
     };
@@ -10987,7 +10987,10 @@ mod tests {
         }
         .with_stick(Some([1.0, 0.0]), Some([false, false, true, false]));
         keyboard_and_stick.analog = None;
-        assert_eq!(remote_input_flags(keyboard_and_stick), 1 | (1 << 2) | (1 << 6));
+        assert_eq!(
+            remote_input_flags(keyboard_and_stick),
+            1 | (1 << 2) | (1 << 6)
+        );
     }
 
     #[test]
