@@ -226,10 +226,23 @@ jobs:
           old_body="$(jq -r '.body // ""' <<< "$old_release_json")"
           old_prerelease="$(jq -r '.prerelease // false' <<< "$old_release_json")"
           old_draft="$(jq -r '.draft // false' <<< "$old_release_json")"
+          backup_release_id=""
           backup_release_created=0
           backup_tag_created=0
           old_release_deleted=0
           launcher_tag_moved=0
+
+          delete_backup_release() {
+            if [[ -z "$backup_release_id" ]]; then
+              backup_release_id="$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+                | jq -r --arg tag "$backup_tag" '.[] | select(.tag_name == $tag and .draft == true) | .id' \
+                | head -n1 || true)"
+            fi
+            if [[ -n "$backup_release_id" ]]; then
+              gh api --method DELETE "repos/$GITHUB_REPOSITORY/releases/$backup_release_id" >/dev/null || true
+            fi
+            git push origin --delete "$backup_tag" || true
+          }
 
           rollback_promotion() {
             gh api --method DELETE "repos/$GITHUB_REPOSITORY/releases/$candidate_id" >/dev/null 2>&1 || true
@@ -253,15 +266,15 @@ jobs:
                     gh api --method PATCH "repos/$GITHUB_REPOSITORY/releases/$restored_id" \
                       -F make_latest=false >/dev/null || true
                     if [[ "$backup_release_created" == 1 ]]; then
-                      gh release delete "$backup_tag" --yes || true
-                      git push origin --delete "$backup_tag" || true
+                      delete_backup_release
                     fi
                   fi
                 fi
               elif [[ "$backup_release_created" == 1 ]]; then
-                gh release delete "$backup_tag" --yes || true
-                git push origin --delete "$backup_tag" || true
+                delete_backup_release
               fi
+            elif [[ "$backup_release_created" == 1 ]]; then
+              delete_backup_release
             fi
             if [[ "$backup_tag_created" == 1 ]]; then
               git push origin --delete "$backup_tag" || true
@@ -286,7 +299,14 @@ jobs:
             gh release create "$backup_tag" "$old_assets_dir"/* --title "$old_name" \
               --notes "$old_body" --target "$old_tag_sha" "${backup_flags[@]}"
             backup_release_created=1
-            backup_json="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$backup_tag")"
+            backup_release_id="$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+              | jq -r --arg tag "$backup_tag" '.[] | select(.tag_name == $tag and .draft == true) | .id' \
+              | head -n1)"
+            [[ "$backup_release_id" =~ ^[0-9]+$ ]] || {
+              echo "::error::Could not resolve the backup draft release ID; the existing launcher release remains untouched."
+              exit 1
+            }
+            backup_json="$(gh api "repos/$GITHUB_REPOSITORY/releases/$backup_release_id")"
             while IFS= read -r asset_name; do
               [[ -n "$asset_name" ]] || continue
               local_digest="sha256:$(sha256sum "$old_assets_dir/$asset_name" | cut -d ' ' -f1)"
@@ -320,8 +340,7 @@ jobs:
 
           gh api --method PATCH "repos/$GITHUB_REPOSITORY/releases/$candidate_id" -F draft=false -F make_latest=false >/dev/null
           if [[ -n "$old_release_id" ]]; then
-            gh release delete "$backup_tag" --yes || true
-            git push origin --delete "$backup_tag" || true
+            delete_backup_release
           elif [[ "$backup_tag_created" == 1 ]]; then
             git push origin --delete "$backup_tag" || true
           fi
@@ -338,7 +357,8 @@ jobs:
           release_id="$CANDIDATE_RELEASE_ID"
           if [[ -z "$release_id" ]]; then
             release_id="$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
-              --jq --arg tag "$LAUNCHER_CANDIDATE_TAG" '.[] | select(.tag_name == $tag and .draft == true) | .id' | head -n1 || true)"
+              | jq -r --arg tag "$LAUNCHER_CANDIDATE_TAG" '.[] | select(.tag_name == $tag and .draft == true) | .id' \
+              | head -n1 || true)"
           fi
           if [[ -n "$release_id" ]]; then
             gh api --method DELETE "repos/$GITHUB_REPOSITORY/releases/$release_id" >/dev/null || true
