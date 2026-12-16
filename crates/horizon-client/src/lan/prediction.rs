@@ -620,6 +620,7 @@ fn keys(input: u8) -> Keys {
         shift: key(32),
         sprint: key(64),
         analog: None,
+        stick: None,
     }
 }
 

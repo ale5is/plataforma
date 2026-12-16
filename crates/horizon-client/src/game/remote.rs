@@ -6100,14 +6100,17 @@ impl Game<'_> {
         let entity_collisions = self.player_entity_collisions();
         let pushed = self.remote_pushes();
         let sprint_window = self.settings.sprint_window;
-        let Some(player) = self.player.as_mut() else {
+        if self.player.is_none() {
+            self.pad_clear_stick_sample();
             return Ok(());
-        };
+        }
+        let player = self.player.as_ref().unwrap();
         let (cx, cz) = (
             (player.position.x.floor() as i32) >> 4,
             (player.position.z.floor() as i32) >> 4,
         );
         if !self.streaming.is_lit(cx, cz) {
+            self.pad_clear_stick_sample();
             // LocalPlayer.tick can wait for chunks, but Minecraft.tick still
             // calls sendChanges: rotations and the 20-tick position reminder
             // must continue, as well as moves into the unloaded area.
@@ -6119,8 +6122,9 @@ impl Game<'_> {
             }
             return Ok(());
         }
-        let stick = self.pad_move();
+        let stick = self.pad_move_sample();
         if self.player.is_none() {
+            self.pad_clear_stick_sample();
             return Ok(());
         }
         // The LevelLoadingScreen takes the input until the level is ready.
@@ -6129,6 +6133,9 @@ impl Game<'_> {
             .as_ref()
             .is_some_and(|r| r.level_load.is_active());
         let playing = self.screen == Screen::Playing && !loading && !self.dialog_open();
+        if !playing {
+            self.pad_clear_stick_sample();
+        }
         let held = |k| playing && self.keys.contains(&k);
         let mut keys = Keys {
             forward: held(KeyCode::KeyW),
@@ -6139,8 +6146,12 @@ impl Game<'_> {
             shift: held(KeyCode::ShiftLeft),
             sprint: held(KeyCode::ControlLeft),
             analog: None,
+            stick: None,
         }
-        .with_stick(stick.filter(|_| playing));
+        .with_stick(
+            stick.filter(|_| playing).map(|sample| sample.movement),
+            stick.filter(|_| playing).map(|sample| sample.keys),
+        );
         // On a server (not this game's own server thread), the stick moves as the keys it sets do
         // (`KeyboardInput.tick`: 8 directions, full speed). The server only hears those keys
         // (`ServerboundPlayerInputPacket`), and an anticheat that predicts from them pulls back
@@ -6151,17 +6162,7 @@ impl Game<'_> {
         let [mut strafe, mut forward] = keys.direction();
         let original = [strafe, forward];
         self.native_movement_input(&mut forward, &mut strafe, &mut keys.jump, &mut keys.shift);
-        if [strafe, forward] != original {
-            if forward != original[1] {
-                keys.forward = forward > 0.0;
-                keys.backward = forward < 0.0;
-            }
-            if strafe != original[0] {
-                keys.left = strafe > 0.0;
-                keys.right = strafe < 0.0;
-            }
-            keys.analog = Some([strafe, forward]);
-        }
+        apply_native_movement_axes(&mut keys, original, [strafe, forward]);
         let input = u8::from(keys.forward)
             | u8::from(keys.backward) << 1
             | u8::from(keys.left) << 2
@@ -10920,12 +10921,31 @@ fn remote_input_sneaks(input: u8) -> bool {
     input & (1 << 5) != 0
 }
 
+/// Apply a native movement hook's changed axes. Once it changes either axis,
+/// the stock stick's held-sector classification no longer describes movement.
+fn apply_native_movement_axes(keys: &mut Keys, original: [f32; 2], axes: [f32; 2]) {
+    let [strafe, forward] = axes;
+    if axes == original {
+        return;
+    }
+    keys.stick = None;
+    if forward != original[1] {
+        keys.forward = forward > 0.0;
+        keys.backward = forward < 0.0;
+    }
+    if strafe != original[0] {
+        keys.left = strafe > 0.0;
+        keys.right = strafe < 0.0;
+    }
+    keys.analog = Some([strafe, forward]);
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
-        boat_interact_passes, client_has_level, hold_server_fire, item_frame_interact_passes,
-        keep_client_state, remote_input_sneaks, remote_object_swings, remote_use_swings,
-        synced_local_use,
+        apply_native_movement_axes, boat_interact_passes, client_has_level, hold_server_fire,
+        item_frame_interact_passes, keep_client_state, remote_input_sneaks, remote_object_swings,
+        remote_use_swings, synced_local_use, Keys,
     };
     use horizon_client::{
         containers::{Beacon, BlockEntity},
@@ -10940,6 +10960,161 @@ mod tests {
         assert!(remote_input_sneaks(1 << 5));
         assert!(remote_input_sneaks((1 << 5) | (1 << 6)));
         assert!(!remote_input_sneaks(1 << 6)); // sprint is not sneak
+    }
+
+    #[test]
+    fn a_native_axis_override_invalidates_stock_stick_sector_metadata() {
+        let mut keys = Keys::default().with_stick(
+            Some([0.98, 0.17]),
+            Some([false, false, true, false]),
+        );
+        assert!(keys.stick.is_some());
+        apply_native_movement_axes(&mut keys, [0.98, 0.17], [0.0, 0.2]);
+        assert_eq!(keys.stick, None);
+        assert_eq!(keys.analog, Some([0.0, 0.2]));
+        assert!(keys.forward);
+        assert!(!keys.left && !keys.right);
+
+        let mut unchanged = Keys::default().with_stick(
+            Some([0.98, 0.17]),
+            Some([false, false, true, false]),
+        );
+        apply_native_movement_axes(&mut unchanged, [0.98, 0.17], [0.98, 0.17]);
+        assert!(
+            unchanged.stick.is_some(),
+            "an unchanged hook preserves stock metadata"
+        );
+    }
+
+    /// Resource-backed regression for the real Pads tick sampler used by
+    /// `tick_remote_level`: sectors survive light turns, sprint follows only
+    /// the forward sector, and paused/loading contexts discard history.
+    #[test]
+    #[ignore = "needs prepared resources in HORIZON_TEST_RESOURCES; run in daily client suite"]
+    fn stock_stick_tick_sample_keeps_sectors_and_resets_context() {
+        use super::super::{
+            Audio, Game, Options, Progress, Settings, execution_role::ExecutionRole, load_resources,
+        };
+        use horizon_protocol::connection::Pipe;
+
+        let root = std::path::PathBuf::from(
+            std::env::var_os("HORIZON_TEST_RESOURCES")
+                .expect("set HORIZON_TEST_RESOURCES to prepared resources"),
+        );
+        let settings = Settings::default();
+        let loaded = load_resources(
+            root.clone(),
+            None,
+            &root,
+            &settings,
+            std::time::Instant::now(),
+            false,
+            true,
+            &Progress::new(),
+            &mut |_, _| unreachable!("no menu handoff"),
+        )
+        .unwrap();
+        let mut options = Options::parse(std::iter::empty()).unwrap().unwrap();
+        options.resources = root.clone();
+        options.execution_role = ExecutionRole::Client;
+        let mut game = Game::new(
+            &loaded.resources,
+            loaded.pack,
+            loaded.gui.unwrap(),
+            options,
+            settings,
+            Audio::silent(&root),
+            None,
+        )
+        .unwrap();
+        let (client, _server) = Pipe::pair();
+        game.connect_local(client, "StockStickRegression").unwrap();
+        game.focused = true;
+        game.settings.controller.enabled = true;
+        game.settings.controller.move_deadzone = 0.15;
+        game.title = None;
+        game.screen = super::super::Screen::Playing;
+
+        let raw = |degrees: f32, tilt: f32| {
+            let radius = 0.15 + tilt * 0.85;
+            let (s, c) = degrees.to_radians().sin_cos();
+            [-s * radius, c * radius]
+        };
+        let sample = |game: &mut Game<'_>, degrees: f32, tilt: f32| {
+            game.pad.state.left = raw(degrees, tilt);
+            game.pad_move_sample().expect("playing stick sample")
+        };
+        fn drive(
+            sprint: &mut crate::sprint::SprintState,
+            sprinting: &mut bool,
+            sample: super::super::pad::StickSample,
+        ) {
+            let keys = crate::sprint::Keys::default().with_stick(
+                Some(sample.movement),
+                Some(sample.keys),
+            );
+            let current = *sprinting;
+            let mut next = current;
+            sprint
+                .tick(
+                    keys,
+                    crate::sprint::Conditions {
+                        sprinting: current,
+                        enough_food: true,
+                        on_ground: true,
+                        ..Default::default()
+                    },
+                    7,
+                    |value| {
+                        next = value;
+                        Ok::<(), ()>(())
+                    },
+                )
+                .unwrap();
+            *sprinting = next;
+        }
+        let mut sprint = crate::sprint::SprintState::default();
+        let mut sprinting = false;
+
+        let forward = sample(&mut game, 20.0, 0.31);
+        assert_eq!(forward.keys, [true, false, false, false]);
+        drive(&mut sprint, &mut sprinting, forward);
+        let turned = sample(&mut game, 27.0, 0.29);
+        assert_eq!(turned.keys, [true, false, true, false]);
+        drive(&mut sprint, &mut sprinting, turned);
+        assert!(!sprinting, "a light sector turn is not a double tap");
+
+        // A hard strafe swinging across the forward-sector margin does not
+        // manufacture another forward rising edge or start sprint.
+        for degrees in [60.0, 71.0, 67.0] {
+            let sample = sample(&mut game, degrees, 0.6);
+            drive(&mut sprint, &mut sprinting, sample);
+        }
+        assert!(!sprinting);
+
+        game.screen = super::super::Screen::Paused;
+        game.pad.state.left = raw(0.0, 0.8);
+        assert!(game.pad_move_sample().is_none());
+        game.screen = super::super::Screen::Playing;
+        let after_pause = sample(&mut game, 0.0, 0.29);
+        assert_eq!(after_pause.keys, [false; 4], "context reset drops old held keys");
+
+        // A true forward -> neutral -> forward sequence remains a double tap.
+        let first = sample(&mut game, 0.0, 1.0);
+        drive(&mut sprint, &mut sprinting, first);
+        game.pad.state.left = [0.0; 2];
+        assert!(game.pad_move_sample().is_none());
+        drive(
+            &mut sprint,
+            &mut sprinting,
+            crate::sprint::Keys::default().with_stick(None, None),
+        );
+        let second = sample(&mut game, 0.0, 1.0);
+        drive(&mut sprint, &mut sprinting, second);
+        assert!(sprinting, "a real double tap still starts sprint");
+        game.pad.player_replaced();
+        let cleared = sample(&mut game, 0.0, 0.29);
+        assert_eq!(cleared.keys, [false; 4]);
     }
 
     #[test]
