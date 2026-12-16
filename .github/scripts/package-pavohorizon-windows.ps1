@@ -15,6 +15,20 @@ if ($Commit -notmatch '^[0-9a-f]{40}$') {
 if (-not (Test-Path -LiteralPath $BaseArchive -PathType Leaf)) {
     throw "The verified complete reference client archive is missing: $BaseArchive"
 }
+$referenceVersion = $env:PAVOHORIZON_BASE_NIGHTLY_VERSION
+$referenceCommit = $env:PAVOHORIZON_BASE_COMMIT
+$referenceArchiveSha256 = $env:PAVOHORIZON_BASE_ARCHIVE_SHA256
+$referenceSdkSha256 = $env:PAVOHORIZON_BASE_SDK_SHA256
+if ($referenceVersion -ne "nightly-2026-12-13-7ec3f5b" -or
+    $referenceCommit -ne "7ec3f5b46c2cd06bff377e8080bffef3e7edff19" -or
+    $referenceArchiveSha256 -notmatch '^[0-9a-f]{64}$' -or
+    $referenceSdkSha256 -notmatch '^[0-9a-f]{64}$') {
+    throw "The package is not bound to the authenticated official horizon-rust/horizon Nightly 2026-12-13 reference."
+}
+$actualReferenceArchiveSha256 = (Get-FileHash -LiteralPath $BaseArchive -Algorithm SHA256).Hash.ToLowerInvariant()
+if ($actualReferenceArchiveSha256 -ne $referenceArchiveSha256) {
+    throw "The reference archive no longer matches its authenticated upstream SHA-256."
+}
 $displayVersion = $Version
 $stage = Join-Path $env:RUNNER_TEMP "pavohorizon-package"
 $baseExtract = Join-Path $env:RUNNER_TEMP "pavohorizon-reference-client"
@@ -39,6 +53,9 @@ if ($baseClients.Count -ne 1) {
 $clientRelative = $baseClients[0].FullName.Substring($baseExtract.Length).TrimStart([char[]]@('\', '/'))
 $clientSegments = $clientRelative -split '[\\/]'
 $baseRoot = if ($clientSegments.Count -eq 1) { $baseExtract } else { Join-Path $baseExtract $clientSegments[0] }
+if ($clientSegments.Count -ne 2 -or $clientSegments[0] -ne "horizon-windows-x64") {
+    throw "The official Nightly archive does not have its expected horizon-windows-x64/ distribution root: $clientRelative"
+}
 if ($baseClients[0].Directory.FullName -ne $baseRoot) {
     throw "The reference client executable is not at the top level of its game distribution root: $clientRelative"
 }
@@ -55,6 +72,11 @@ if ($baseFiles.Count -lt 10 -or $baseBytes -lt 10MB) {
 }
 if (Get-ChildItem -LiteralPath $baseRoot -Recurse -File -Filter "*.jar" -Force) {
     throw "The reference distribution unexpectedly contains Minecraft JAR files."
+}
+foreach ($requiredUpstreamExecutable in @("horizon-client.exe", "horizon-ctl.exe", "horizon-prepare.exe", "horizon-server.exe")) {
+    if (-not (Test-Path -LiteralPath (Join-Path $baseRoot $requiredUpstreamExecutable) -PathType Leaf)) {
+        throw "The official Nightly distribution is incomplete; missing $requiredUpstreamExecutable."
+    }
 }
 $outsideFiles = @(Get-ChildItem -LiteralPath $baseExtract -Recurse -File -Force | Where-Object {
     -not $_.FullName.StartsWith($baseRoot + [System.IO.Path]::DirectorySeparatorChar, [System.StringComparison]::OrdinalIgnoreCase)
@@ -141,6 +163,15 @@ $metadata = [ordered]@{
     architecture = "x86_64"
     commit = $Commit
     minecraft_version = "26.3"
+    reference = [ordered]@{
+        repository = "horizon-rust/horizon"
+        tag = "nightly"
+        version = $referenceVersion
+        commit = $referenceCommit
+        archive_sha256 = $referenceArchiveSha256
+        sdk_sha256 = $referenceSdkSha256
+        signature = "SHA256SUMS.v2.sig"
+    }
 }
 $metadata | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $stage "PavoHorizon-BUILD.json") -Encoding utf8
 
@@ -269,6 +300,15 @@ foreach ($entry in $baseFiles) {
 $packagedMetadata = Get-Content -Raw -LiteralPath (Join-Path $inspection "PavoHorizon-BUILD.json") | ConvertFrom-Json
 if ($packagedMetadata.product -ne "PavoHorizon" -or $packagedMetadata.version -ne $displayVersion -or $packagedMetadata.platform -ne "windows" -or $packagedMetadata.architecture -ne "x86_64") {
     throw "Packaged metadata does not describe this PavoHorizon Windows x64 release."
+}
+if ($packagedMetadata.reference.repository -ne "horizon-rust/horizon" -or
+    $packagedMetadata.reference.tag -ne "nightly" -or
+    $packagedMetadata.reference.version -ne $referenceVersion -or
+    $packagedMetadata.reference.commit -ne $referenceCommit -or
+    $packagedMetadata.reference.archive_sha256 -ne $referenceArchiveSha256 -or
+    $packagedMetadata.reference.sdk_sha256 -ne $referenceSdkSha256 -or
+    $packagedMetadata.reference.signature -ne "SHA256SUMS.v2.sig") {
+    throw "The final ZIP does not record the authenticated official upstream Nightly used as its base."
 }
 if (Get-ChildItem -LiteralPath $inspection -Recurse -File -Filter "*.jar" -Force) {
     throw "The final archive unexpectedly contains a Minecraft JAR."

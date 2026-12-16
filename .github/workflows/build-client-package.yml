@@ -16,13 +16,12 @@ on:
       - "LICENSE"
       - "THIRD_PARTY_NOTICES.md"
       - "crates/**"
-      - "!crates/horizon-release-sign/**"
       - "mods/horizon/src/**"
       - "native-hooks.json"
       - "research-lock.json"
       - "tools/ci/prepare-pavohorizon-exporters.py"
       - "tools/ci/verify-pavohorizon-exporters.py"
-      - "tools/ci/reference-client-release-key.txt"
+      - "crates/horizon-release-sign/upstream-release-keys.txt"
       - "tools/prepare_native_client.py"
   workflow_dispatch:
   schedule:
@@ -32,6 +31,7 @@ on:
       - main
       - feat/controller-gameplay-guide
     paths:
+      - ".github/workflows/build-client-package.yml"
       - ".github/scripts/package-pavohorizon-windows.ps1"
       - "tools/ci/download-reference-client.sh"
       - "Cargo.toml"
@@ -39,13 +39,12 @@ on:
       - "LICENSE"
       - "THIRD_PARTY_NOTICES.md"
       - "crates/**"
-      - "!crates/horizon-release-sign/**"
       - "mods/horizon/src/**"
       - "native-hooks.json"
       - "research-lock.json"
       - "tools/ci/prepare-pavohorizon-exporters.py"
       - "tools/ci/verify-pavohorizon-exporters.py"
-      - "tools/ci/reference-client-release-key.txt"
+      - "crates/horizon-release-sign/upstream-release-keys.txt"
       - "tools/prepare_native_client.py"
 
 permissions:
@@ -125,7 +124,7 @@ jobs:
           client_pathspecs=(
             Cargo.toml Cargo.lock LICENSE THIRD_PARTY_NOTICES.md
             .github/scripts/package-pavohorizon-windows.ps1
-            crates ':(exclude)crates/horizon-release-sign/**'
+            crates
             mods/horizon/src native-hooks.json research-lock.json
             tools/prepare_native_client.py
             tools/ci ':(exclude)tools/ci/sign_release.sh'
@@ -291,6 +290,8 @@ jobs:
             if ($metadata.architecture -ne "x86_64") { throw "Wrong package architecture" }
             if ($metadata.minecraft_version -ne "26.3") { throw "Wrong Minecraft version" }
             if ($metadata.commit -ne $env:CLIENT_COMMIT) { throw "Package commit mismatch" }
+            if ($metadata.reference.repository -ne "horizon-rust/horizon" -or $metadata.reference.tag -ne "nightly" -or $metadata.reference.version -ne "nightly-2026-12-13-7ec3f5b" -or $metadata.reference.commit -ne "7ec3f5b46c2cd06bff377e8080bffef3e7edff19" -or $metadata.reference.signature -ne "SHA256SUMS.v2.sig") { throw "Package reference provenance mismatch" }
+            if ($metadata.reference.archive_sha256 -notmatch '^[0-9a-f]{64}$' -or $metadata.reference.sdk_sha256 -notmatch '^[0-9a-f]{64}$') { throw "Package reference digests are invalid" }
             if ($zip.Entries | Where-Object { $_.FullName -match '\.jar$' }) { throw "Minecraft JAR files must not be bundled" }
           } finally { $zip.Dispose() }
           $hash = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
@@ -356,6 +357,15 @@ jobs:
           assert data.get("architecture") == "x86_64", "wrong package architecture"
           assert data.get("minecraft_version") == "26.3", "wrong Minecraft version"
           assert data.get("commit") == sys.argv[3], "wrong package commit"
+          reference = data.get("reference") or {}
+          assert reference.get("repository") == "horizon-rust/horizon", "wrong reference repository"
+          assert reference.get("tag") == "nightly", "wrong reference tag"
+          assert reference.get("version") == "nightly-2026-12-13-7ec3f5b", "wrong reference Nightly"
+          assert reference.get("commit") == "7ec3f5b46c2cd06bff377e8080bffef3e7edff19", "wrong reference commit"
+          assert reference.get("signature") == "SHA256SUMS.v2.sig", "reference Nightly was not verified by its build signature"
+          for field in ("archive_sha256", "sdk_sha256"):
+              value = reference.get(field)
+              assert isinstance(value, str) and len(value) == 64 and all(c in "0123456789abcdef" for c in value), f"invalid reference {field}"
           PY
           if unzip -Z1 "$archive" | grep -E '\.jar$'; then
             echo "::error::Minecraft JAR files must not be bundled."

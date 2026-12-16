@@ -14,8 +14,9 @@ use crate::{
 use ab_glyph::{Font as _, ScaleFont as _};
 use std::{
     cell::RefCell,
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     path::{Path, PathBuf},
+    rc::Rc,
     sync::Arc,
 };
 
@@ -93,7 +94,7 @@ struct TrueType {
     shift: (f32, f32),
 }
 enum Provider {
-    Space(HashMap<char, f32>),
+    Space(Filter, HashMap<char, f32>),
     Bitmap(Filter, HashMap<char, BitmapGlyph>),
     /// The definition, and its glyphs once read.
     Unihex(Filter, serde_json::Value, Option<HashMap<u32, HexGlyph>>),
@@ -208,36 +209,114 @@ fn resource_path(id: &str, folder: &str, ext: &str) -> String {
     let (ns, path) = id.split_once(':').unwrap_or(("minecraft", id));
     format!("assets/{ns}/{folder}/{}{ext}", path.trim_end_matches(ext))
 }
+/// Bound the amount one font can bring in through `reference` providers. Its
+/// own providers are never counted; a pack may still define every glyph itself.
+const MAX_REFERENCED_PROVIDERS: usize = 1 << 16;
+
 /// Providers of a font definition with references expanded, in order, with
-/// their `filter` objects.
-fn providers(root: &Path, id: &str, depth: u32, out: &mut Vec<serde_json::Value>) {
-    if depth > 8 {
-        return;
-    }
-    let Some(def) = read_json(root, &resource_path(id, "font", ".json")) else {
-        return;
+/// their `filter` objects. Files are read once per font load, cycles add
+/// nothing, and a fan-out cannot expand exponentially without a bound.
+fn providers(root: &Path, id: &str) -> Vec<serde_json::Value> {
+    let mut walk = ReferenceWalk {
+        root,
+        files: HashMap::new(),
+        open: Vec::new(),
+        budget: MAX_REFERENCED_PROVIDERS,
+        logged: HashSet::new(),
     };
-    for p in def["providers"].as_array().into_iter().flatten() {
-        if p["type"] == "reference" {
-            let mut nested = Vec::new();
-            providers(root, p["id"].as_str().unwrap_or(""), depth + 1, &mut nested);
-            for mut n in nested {
-                // A reference's filter applies to everything it includes.
-                if let Some(f) = p["filter"].as_object() {
-                    let merged = n["filter"]
-                        .as_object()
-                        .cloned()
-                        .unwrap_or_default()
-                        .into_iter()
-                        .chain(f.clone())
-                        .collect();
-                    n["filter"] = serde_json::Value::Object(merged);
-                }
-                out.push(n);
-            }
-        } else {
-            out.push(p.clone());
+    let mut out = Vec::new();
+    walk.expand(&resource_path(id, "font", ".json"), 0, &mut out);
+    out
+}
+
+/// One font's expansion: the files read so far and the references being followed.
+struct ReferenceWalk<'a> {
+    root: &'a Path,
+    files: HashMap<String, Option<Rc<Vec<serde_json::Value>>>>,
+    open: Vec<String>,
+    budget: usize,
+    logged: HashSet<String>,
+}
+impl ReferenceWalk<'_> {
+    fn file(&mut self, path: &str) -> Option<Rc<Vec<serde_json::Value>>> {
+        if let Some(file) = self.files.get(path) {
+            return file.clone();
         }
+        #[cfg(test)]
+        tests::record_font_read();
+        let file = read_json(self.root, path).map(|mut def| {
+            let providers = match def.get_mut("providers").map(serde_json::Value::take) {
+                Some(serde_json::Value::Array(providers)) => providers,
+                _ => Vec::new(),
+            };
+            Rc::new(providers)
+        });
+        self.files.insert(path.to_owned(), file.clone());
+        file
+    }
+    fn cut(&mut self) {
+        let top = self.open.first().cloned().unwrap_or_default();
+        if self.logged.insert(format!("cut {top}")) {
+            log::error!(
+                "font {top}: references past {MAX_REFERENCED_PROVIDERS} providers left out"
+            );
+        }
+    }
+    fn expand(&mut self, path: &str, depth: u32, out: &mut Vec<serde_json::Value>) {
+        if depth > 8 {
+            return;
+        }
+        let Some(list) = self.file(path) else {
+            return;
+        };
+        self.open.push(path.to_owned());
+        for provider in list.iter() {
+            if provider["type"] == "reference" {
+                if self.budget == 0 {
+                    self.cut();
+                    continue;
+                }
+                self.budget -= 1;
+                let target = resource_path(
+                    provider["id"].as_str().unwrap_or(""),
+                    "font",
+                    ".json",
+                );
+                if self.open.contains(&target) {
+                    if self.logged.insert(format!("cycle {target}")) {
+                        log::error!(
+                            "font {target} skipped where {path} references it: it references itself through {}",
+                            self.open.join(" -> ")
+                        );
+                    }
+                    continue;
+                }
+                let start = out.len();
+                self.expand(&target, depth + 1, out);
+                // A reference's filter applies to everything it includes. Ignore malformed
+                // non-object entries rather than indexing them as provider objects.
+                if let Some(filter) = provider["filter"].as_object() {
+                    for nested in out[start..].iter_mut().filter(|nested| nested.is_object()) {
+                        let merged = nested["filter"]
+                            .as_object()
+                            .cloned()
+                            .unwrap_or_default()
+                            .into_iter()
+                            .chain(filter.clone())
+                            .collect();
+                        nested["filter"] = serde_json::Value::Object(merged);
+                    }
+                }
+            } else if depth == 0 {
+                out.push(provider.clone());
+            } else if self.budget > 0 {
+                self.budget -= 1;
+                out.push(provider.clone());
+            } else {
+                self.cut();
+            }
+        }
+        self.open.pop();
     }
 }
 // FontTexture.add nudges UVs inside the glyph to avoid neighboring texels.
@@ -275,8 +354,23 @@ fn fishy_advance(advance: f32) -> bool {
 /// A Unihex glyph's advance (`UnihexProvider.Glyph.advance`): half its width
 /// plus one, the width being the bits from its left to its right column.
 fn hex_advance(h: &HexGlyph) -> f32 {
-    let width = h.right.saturating_sub(h.left) + 1;
+    let width = h.right.saturating_sub(h.left).saturating_add(1);
     (width / 2 + 1) as f32
+}
+
+/// Unihex rows contain at most 32 useful bits. Keep both the allocation and
+/// the loop bounded even if a resource pack declares a much wider glyph.
+fn hex_pixels(h: &HexGlyph, width: u32) -> Vec<u8> {
+    let cols = width.min(32);
+    let mut rgba = Vec::with_capacity((cols * 16 * 4) as usize);
+    for row in h.rows {
+        for i in 0..cols {
+            let bit = h.left.saturating_add(i);
+            let set = bit < 32 && (row >> (31 - bit)) & 1 != 0;
+            rgba.extend(if set { [255; 4] } else { [0; 4] });
+        }
+    }
+    rgba
 }
 /// `BitmapProvider.Definition.load`: each character's glyph, from the atlas
 /// when the sheet is in it (`pixels` its RGBA), else from the sheet's own
@@ -309,19 +403,45 @@ fn load_bitmap(
             }
         },
     };
-    let rows: Vec<Vec<char>> = p["chars"]
+    // Keep references to the row strings until their grid is known to fit the
+    // sheet. A malformed definition can name far more cells than the image
+    // contains; do not allocate a `char` for every claimed cell first.
+    let row_strs: Vec<&str> = p["chars"]
         .as_array()
         .into_iter()
         .flatten()
-        .filter_map(|r| r.as_str().map(|s| s.chars().collect()))
+        .filter_map(|r| r.as_str())
         .collect();
-    if rows.is_empty() || rows[0].is_empty() {
+    let Some(width) = row_strs
+        .first()
+        .map(|row| row.chars().count())
+        .filter(|width| *width > 0)
+    else {
         return out;
-    }
-    let cell_w = sw / rows[0].len() as u32;
-    let cell_h = sh / rows.len() as u32;
+    };
+    let cell_w = sw / width as u32;
+    let cell_h = sh / row_strs.len() as u32;
     let height = p["height"].as_f64().unwrap_or(8.0) as f32;
     let ascent = p["ascent"].as_f64().unwrap_or(7.0) as f32;
+    let top = 7.0 - ascent;
+    if cell_w == 0 || cell_h == 0 {
+        for ch in row_strs
+            .iter()
+            .flat_map(|row| row.chars())
+            .filter(|ch| *ch != '\0')
+        {
+            out.entry(ch).or_insert(BitmapGlyph::Atlas(Glyph {
+                rect: None,
+                left: 0.0,
+                top,
+                right: 0.0,
+                bottom: top,
+                advance: 1.0,
+                offset: 1.0,
+            }));
+        }
+        return out;
+    }
     let scale = height / cell_h as f32;
     let origin = in_atlas.map_or((0, 0), |rect| {
         (
@@ -329,6 +449,7 @@ fn load_bitmap(
             (rect.v0 * atlas.1 as f32).round() as u32,
         )
     });
+    let rows: Vec<Vec<char>> = row_strs.iter().map(|row| row.chars().collect()).collect();
     for (r, row) in rows.iter().enumerate() {
         for (c, ch) in row.iter().enumerate() {
             if *ch == '\0' || out.contains_key(ch) {
@@ -343,7 +464,6 @@ fn load_bitmap(
                     (origin.0 + x, origin.1 + y, cell_w, cell_h),
                 ),
             };
-            let top = 7.0 - ascent;
             let glyph = Glyph {
                 rect: None,
                 left: 0.0,
@@ -556,8 +676,28 @@ fn font_ids(root: &Path) -> Vec<String> {
     ids
 }
 impl Region {
-    /// Place `w x h` pixels in the region (rows left to right); their atlas
-    /// position, or none when it is full.
+    /// Where `w x h` pixels go next (rows left to right, 1 apart), checked
+    /// before they are made: none when no font texture could hold them, or
+    /// when this region has no room left for them now (which notes it full).
+    fn spot(&mut self, w: u32, h: u32, atlas: (u32, u32), region: (u32, u32)) -> Option<(u32, u32)> {
+        // Emptying this region cannot make an oversized glyph fit.
+        if w > atlas.0 || h > region.1 {
+            return None;
+        }
+        let (mut x, mut y) = self.cursor;
+        // The pixel between glyphs is not needed past the atlas edge: an exact
+        // fit is accepted, matching the vanilla font atlas stitcher.
+        if x + w > atlas.0 {
+            x = 0;
+            y += self.row + 1;
+        }
+        if y + h > region.1 {
+            self.full = true;
+            return None;
+        }
+        Some((x, y))
+    }
+    /// Place `w x h` pixels in the region at their [`Region::spot`].
     fn place(
         &mut self,
         w: u32,
@@ -566,15 +706,9 @@ impl Region {
         atlas: (u32, u32),
         region: (u32, u32),
     ) -> Option<(u32, u32)> {
-        let (mut x, mut y) = self.cursor;
-        if x + w + 1 > atlas.0 {
-            x = 0;
-            y += self.row + 1;
+        let (x, y) = self.spot(w, h, atlas, region)?;
+        if y != self.cursor.1 {
             self.row = 0;
-        }
-        if y + h > region.1 {
-            self.full = true;
-            return None;
         }
         let (ax, ay) = (x, region.0 + y);
         self.pending.push(Patch {
@@ -683,12 +817,12 @@ impl Font {
     }
     /// `FontManager`: a font's providers with references expanded.
     fn load_set(&self, id: &str, pixels: &[u8]) -> FontSet {
-        let mut all = Vec::new();
-        providers(&self.root, id, 0, &mut all);
+        let all = providers(&self.root, id);
         let providers = all
             .iter()
             .filter_map(|p| match p["type"].as_str()? {
                 "space" => Some(Provider::Space(
+                    Filter::of(p),
                     p["advances"]
                         .as_object()
                         .into_iter()
@@ -831,7 +965,7 @@ impl Font {
         let (uniform, japanese) = (self.uniform, self.japanese);
         for provider in &mut set.providers {
             match provider {
-                Provider::Space(advances) => {
+                Provider::Space(filter, advances) if filter.passes(uniform, japanese) => {
                     if let Some(a) = advances.get(&c)
                         && !(non_fishy && fishy_advance(*a))
                     {
@@ -854,6 +988,9 @@ impl Font {
                         Some(BitmapGlyph::Sheet(cell))
                             if !(non_fishy && fishy_advance(cell.glyph.advance)) =>
                         {
+                            // Refuse a cell no font atlas can hold before copying
+                            // its pixels into a temporary RGBA buffer.
+                            region.spot(cell.w, cell.h, self.atlas, self.region)?;
                             let (stride, pixels) = (&cell.sheet.0, &cell.sheet.1);
                             let mut rgba = Vec::with_capacity((cell.w * cell.h * 4) as usize);
                             for y in cell.y..cell.y + cell.h {
@@ -909,7 +1046,8 @@ impl Font {
         None
     }
     fn rasterize_hex(&self, region: &mut Region, h: HexGlyph) -> Option<Glyph> {
-        let width = h.right.saturating_sub(h.left) + 1;
+        let width = h.right.saturating_sub(h.left).saturating_add(1);
+        let cols = width.min(32);
         if self.metrics_only {
             return Some(Glyph {
                 rect: None,
@@ -921,19 +1059,13 @@ impl Font {
                 offset: 0.5,
             });
         }
-        let mut rgba = Vec::with_capacity((width * 16 * 4) as usize);
-        for row in h.rows {
-            for bit in h.left..=h.right {
-                let set = bit < 32 && (row >> (31 - bit)) & 1 != 0;
-                rgba.extend(if set { [255; 4] } else { [0; 4] });
-            }
-        }
-        let (x, y) = region.place(width, 16, rgba, self.atlas, self.region)?;
+        let rgba = hex_pixels(&h, cols);
+        let (x, y) = region.place(cols, 16, rgba, self.atlas, self.region)?;
         Some(Glyph {
-            rect: Some(glyph_rect(x, y, width, 16, self.atlas)),
+            rect: Some(glyph_rect(x, y, cols, 16, self.atlas)),
             left: 0.0,
             top: 0.0,
-            right: width as f32 / 2.0,
+            right: cols as f32 / 2.0,
             bottom: 8.0,
             advance: hex_advance(&h),
             offset: 0.5,
@@ -982,7 +1114,9 @@ impl Font {
         let mut in_atlas = false;
         for provider in &set.providers {
             match provider {
-                Provider::Space(advances) => chars.extend(advances.keys().copied()),
+                Provider::Space(filter, advances) if filter.passes(uniform, japanese) => {
+                    chars.extend(advances.keys().copied())
+                }
                 Provider::Bitmap(filter, glyphs) if filter.passes(uniform, japanese) => {
                     for (c, g) in glyphs {
                         if matches!(g, BitmapGlyph::Atlas(_)) {
@@ -1023,7 +1157,7 @@ impl Font {
         let mut found = None;
         for provider in &mut set.providers {
             match provider {
-                Provider::Space(advances) => {
+                Provider::Space(filter, advances) if filter.passes(uniform, japanese) => {
                     if let Some(advance) = advances.get(&c) {
                         found = Some(Glyph {
                             rect: None,
@@ -1102,7 +1236,7 @@ impl Font {
         let (uniform, japanese) = (self.uniform, self.japanese);
         for provider in &mut set.providers {
             match provider {
-                Provider::Space(advances) => {
+                Provider::Space(filter, advances) if filter.passes(uniform, japanese) => {
                     if let Some(a) = advances.get(&c) {
                         return Some(*a);
                     }
@@ -1451,6 +1585,28 @@ mod tests {
         // Unparseable lines are skipped.
         parse_hex(b"zz:00\n", &mut out);
         assert_eq!(out.len(), 2);
+    }
+
+    #[test]
+    fn unihex_pixel_allocation_is_capped_to_32_columns() {
+        let wide = HexGlyph {
+            rows: [u32::MAX; 16],
+            left: 0,
+            right: 290,
+        };
+        let pixels = hex_pixels(&wide, wide.right.saturating_add(1));
+        assert_eq!(pixels.len(), 32 * 16 * 4);
+        assert!(pixels.iter().all(|pixel| *pixel == 255));
+
+        let edge = HexGlyph {
+            rows: [u32::MAX; 16],
+            left: u32::MAX - 1,
+            right: u32::MAX,
+        };
+        assert_eq!(hex_advance(&edge), 2.0);
+        let pixels = hex_pixels(&edge, 2);
+        assert_eq!(pixels.len(), 2 * 16 * 4);
+        assert!(pixels.iter().all(|pixel| *pixel == 0));
     }
 
     #[test]
@@ -1868,7 +2024,7 @@ mod tests {
     #[test]
     fn provider_filters_follow_the_font_options() {
         let sheet = png(8, 8, |x, _| x < 4);
-        let default = br#"{"providers":[{"type":"reference","id":"minecraft:include/sheet","filter":{"uniform":false}},{"type":"space","advances":{"a":2}}]}"#;
+        let default = br#"{"providers":[{"type":"reference","id":"minecraft:include/sheet","filter":{"uniform":false}},{"type":"space","filter":{"uniform":true},"advances":{"a":2}}]}"#;
         let sheet_def = br#"{"providers":[{"type":"bitmap","file":"minecraft:font/s.png","ascent":7,"chars":["a"]}]}"#;
         let root = root(
             "filters",
@@ -1884,6 +2040,26 @@ mod tests {
         font.uniform = true;
         font.reset_cache();
         assert_eq!(font.glyph('a').advance, 2.0);
+    }
+
+    #[test]
+    fn bitmap_grid_larger_than_its_sheet_yields_empty_glyphs() {
+        let sheet = png(1, 1, |_, _| true);
+        let default = br#"{"providers":[{"type":"bitmap","file":"minecraft:font/s.png","height":8,"ascent":7,"chars":["abcdefgh"]}]}"#;
+        let root = root(
+            "bitmap-grid-too-large",
+            &[
+                ("assets/minecraft/font/default.json", default),
+                ("assets/minecraft/textures/font/s.png", &sheet),
+            ],
+        );
+        let font = load(&root);
+        let _ = std::fs::remove_dir_all(&root);
+        for ch in "abcdefgh".chars() {
+            let glyph = font.glyph(ch);
+            assert!(glyph.rect.is_none());
+            assert_eq!(glyph.advance, 1.0);
+        }
     }
 
     #[test]
@@ -1936,5 +2112,226 @@ mod tests {
         assert!(font.glyph('z').rect.is_none());
         font.begin_frame();
         assert_eq!(font.epoch(), epoch);
+    }
+
+    #[test]
+    fn a_bitmap_cell_no_font_region_can_hold_is_refused_before_copy() {
+        let (tall, wide) = (png(4, 33, |_, _| true), png(11, 8, |_, _| true));
+        let exact = png(10, 32, |_, _| true);
+        let default = br#"{"providers":[{"type":"bitmap","file":"pack:font/tall.png","ascent":7,"chars":["a"]},{"type":"bitmap","file":"pack:font/wide.png","ascent":7,"chars":["b"]},{"type":"bitmap","file":"pack:font/exact.png","ascent":7,"chars":["c"]}]}"#;
+        let root = root(
+            "unheld",
+            &[
+                ("assets/minecraft/font/default.json", default),
+                ("assets/pack/textures/font/tall.png", &tall),
+                ("assets/pack/textures/font/wide.png", &wide),
+                ("assets/pack/textures/font/exact.png", &exact),
+            ],
+        );
+        // A 10-wide atlas with a 32-row region: 'a' is too tall, 'b' too wide,
+        // and 'c' exactly fills the available region.
+        let font = Font::load(&root, &HashMap::new(), &[], (10, 64), (0, 32), white());
+        let _ = std::fs::remove_dir_all(&root);
+        let epoch = font.epoch();
+        for ch in ['a', 'b', 'a'] {
+            let glyph = font.glyph(ch);
+            assert_eq!((glyph.rect.is_none(), glyph.advance), (true, 6.0), "{ch}");
+        }
+        assert!(font.take_patches().is_empty());
+        assert!(font.glyph('c').rect.is_some());
+        let patches = font.take_patches();
+        let placed: Vec<_> = patches
+            .iter()
+            .map(|patch| (patch.x, patch.y, patch.width, patch.height))
+            .collect();
+        assert_eq!(placed, [(0, 0, 10, 32)]);
+        font.begin_frame();
+        assert_eq!(font.epoch(), epoch);
+    }
+
+    thread_local! {
+        static FONT_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    }
+    pub(super) fn record_font_read() {
+        FONT_READS.with(|reads| reads.set(reads.get() + 1));
+    }
+    /// A font pack as files: `(id, providers)`.
+    fn font_pack(name: &str, fonts: &[(String, serde_json::Value)]) -> PathBuf {
+        let serialized: Vec<_> = fonts
+            .iter()
+            .map(|(id, providers)| {
+                (
+                    resource_path(id, "font", ".json"),
+                    serde_json::json!({ "providers": providers })
+                        .to_string()
+                        .into_bytes(),
+                )
+            })
+            .collect();
+        let files: Vec<(&str, &[u8])> = serialized
+            .iter()
+            .map(|(path, bytes)| (path.as_str(), bytes.as_slice()))
+            .collect();
+        root(name, &files)
+    }
+    /// The providers `id` expands to and how many font files that read.
+    fn expand_counting(root: &Path, id: &str) -> (Vec<serde_json::Value>, usize) {
+        FONT_READS.with(|reads| reads.set(0));
+        let out = providers(root, id);
+        (out, FONT_READS.with(std::cell::Cell::get))
+    }
+    fn space(c: &str) -> serde_json::Value {
+        serde_json::json!({ "type": "space", "advances": { c: 4 } })
+    }
+    fn reference(id: &str) -> serde_json::Value {
+        serde_json::json!({ "type": "reference", "id": id })
+    }
+    /// The first advance character of each space provider.
+    fn advances(out: &[serde_json::Value]) -> Vec<&str> {
+        out.iter()
+            .map(|provider| {
+                provider["advances"]
+                    .as_object()
+                    .unwrap()
+                    .keys()
+                    .next()
+                    .unwrap()
+                    .as_str()
+            })
+            .collect()
+    }
+    /// `l0` to `l{levels}`: each level names the next `fan` times, the last holds one provider.
+    fn fan_out(fan: usize, levels: usize) -> Vec<(String, serde_json::Value)> {
+        let mut fonts: Vec<(String, serde_json::Value)> = (0..levels)
+            .map(|level| {
+                let next = reference(&format!("minecraft:l{}", level + 1));
+                (
+                    format!("minecraft:l{level}"),
+                    serde_json::Value::Array(vec![next; fan]),
+                )
+            })
+            .collect();
+        fonts.push((
+            format!("minecraft:l{levels}"),
+            serde_json::json!([space(" ")]),
+        ));
+        fonts
+    }
+
+    #[test]
+    fn each_referenced_font_is_read_once_however_often_it_is_named() {
+        let root = font_pack("reference-once", &fan_out(3, 3));
+        let (three, reads) = expand_counting(&root, "minecraft:l0");
+        assert_eq!((three.len(), reads), (27, 4));
+        let _ = std::fs::remove_dir_all(&root);
+
+        let root = font_pack("reference-once-deep", &fan_out(3, 4));
+        let (four, reads) = expand_counting(&root, "minecraft:l0");
+        assert_eq!((four.len(), reads), (81, 5));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn spellings_of_one_font_are_one_file_and_cycles_add_nothing() {
+        let root = font_pack(
+            "reference-spellings",
+            &[
+                (
+                    "minecraft:default".into(),
+                    serde_json::json!([
+                        reference("x"),
+                        reference("minecraft:x"),
+                        reference("x.json")
+                    ]),
+                ),
+                ("minecraft:x".into(), serde_json::json!([space("a")])),
+                (
+                    "minecraft:loop".into(),
+                    serde_json::json!([reference("loop.json"), space("b")]),
+                ),
+            ],
+        );
+        let (out, reads) = expand_counting(&root, "default");
+        assert_eq!((advances(&out), reads), (vec!["a", "a", "a"], 2));
+        let (out, reads) = expand_counting(&root, "minecraft:loop");
+        assert_eq!((advances(&out), reads), (vec!["b"], 1));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_font_keeps_its_own_providers_past_the_reference_budget() {
+        let mut own: Vec<serde_json::Value> =
+            (0..=MAX_REFERENCED_PROVIDERS).map(|_| space("a")).collect();
+        own.push(reference("minecraft:z"));
+        let root = font_pack(
+            "reference-own-budget",
+            &[
+                ("minecraft:default".into(), serde_json::Value::Array(own)),
+                ("minecraft:z".into(), serde_json::json!([space("z")])),
+            ],
+        );
+        let (out, _) = expand_counting(&root, "minecraft:default");
+        assert_eq!(out.len(), MAX_REFERENCED_PROVIDERS + 2);
+        assert_eq!(advances(&out).last(), Some(&"z"));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_deep_reference_fan_out_stops_at_the_budget() {
+        let mut fonts = fan_out(10, 8);
+        fonts[0].1.as_array_mut().unwrap().push(space("end"));
+        let root = font_pack("reference-fan-out", &fonts);
+        let (out, reads) = expand_counting(&root, "minecraft:l0");
+        assert_eq!(reads, 9);
+        assert!(out.len() <= MAX_REFERENCED_PROVIDERS + 1, "{}", out.len());
+        assert_eq!(advances(&out).last(), Some(&"end"));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_font_that_references_itself_keeps_its_other_providers_and_filters() {
+        let root = font_pack(
+            "reference-cycles",
+            &[
+                (
+                    "minecraft:default".into(),
+                    serde_json::json!([
+                        reference("minecraft:default"),
+                        reference("minecraft:loop"),
+                        { "type": "reference", "id": "minecraft:space", "filter": { "uniform": false } },
+                        space("a"),
+                    ]),
+                ),
+                (
+                    "minecraft:loop".into(),
+                    serde_json::json!([reference("default"), space("b")]),
+                ),
+                ("minecraft:space".into(), serde_json::json!([space("c")])),
+            ],
+        );
+        let (out, _) = expand_counting(&root, "minecraft:default");
+        assert_eq!(advances(&out), ["b", "c", "a"]);
+        assert_eq!(out[1]["filter"], serde_json::json!({ "uniform": false }));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_filtered_reference_skips_malformed_non_object_providers() {
+        let root = font_pack(
+            "reference-malformed",
+            &[
+                (
+                    "minecraft:default".into(),
+                    serde_json::json!([{ "type": "reference", "id": "x", "filter": { "jp": true } }]),
+                ),
+                (
+                    "minecraft:x".into(),
+                    serde_json::json!(["not a provider", space("a")]),
+                ),
+            ],
+        );
+        let (out, _) = expand_counting(&root, "minecraft:default");
+        assert_eq!(out[1]["filter"], serde_json::json!({ "jp": true }));
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

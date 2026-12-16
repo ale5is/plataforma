@@ -8,13 +8,16 @@
 //! often All Rights Reserved, so the ports stay on the player's machine.
 use crate::backend;
 use crate::browser::horizon::pack as horizon_pack;
+use crate::other_launchers::{self, Found};
 use horizon_port_pack::{
+    datapacks,
     fetch::{Fetched, How},
     import::Pack,
     pipeline::{self, Log},
     report::{self, Row, Status},
     resourcepacks::{self, Report as ResourceReport, State},
 };
+use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -22,6 +25,55 @@ use std::process::Command;
 /// Where imported packs live.
 pub fn ports_dir() -> PathBuf {
     backend::game_home().join("ports")
+}
+
+/// Modpacks in other launchers' own instances on this computer. Shared game folders (including
+/// the official launcher's everyday game directory) are not separate packs to import.
+pub fn found_on_this_computer(
+    os: crate::sources::Os,
+    folders: &crate::sources::Folders,
+) -> Vec<Found> {
+    other_launchers::scan(os, folders)
+        .into_iter()
+        .filter(|found| !found.shared && found.game.join("mods").is_dir())
+        .collect()
+}
+
+/// The folder "Import an instance folder…" takes for a discovered pack: a Prism or MultiMC
+/// instance's own folder, whose `mmc-pack.json` names its versions, else its game folder.
+pub fn found_folder(found: &Found) -> PathBuf {
+    match found.game.parent() {
+        Some(dir) if dir.join("mmc-pack.json").is_file() => dir.to_path_buf(),
+        _ => found.game.clone(),
+    }
+}
+
+/// The slug `import` gives a discovered pack, so an already imported one can be opened directly.
+pub fn found_slug(found: &Found) -> String {
+    let folder = found_folder(found);
+    slug(&folder.file_name().unwrap_or_default().to_string_lossy())
+}
+
+/// One line on a discovered pack: its launcher, Minecraft version and loader when known.
+pub fn found_summary(found: &Found) -> String {
+    let launcher = match found.launcher {
+        "the official launcher" => crate::i18n::tr("Minecraft Launcher"),
+        "the CurseForge app" => crate::i18n::tr("CurseForge"),
+        "the Modrinth App" => crate::i18n::tr("Modrinth App"),
+        other => crate::i18n::tr(other),
+    };
+    let mut parts = vec![launcher.to_string()];
+    if let Some(minecraft) = &found.minecraft {
+        parts.push(crate::i18n::trf("Minecraft {version}", &[("version", minecraft)]));
+    }
+    if let Some(loader) = &found.loader {
+        let name = crate::i18n::tr(loader.name);
+        parts.push(crate::i18n::trf(
+            "{loader} {version}",
+            &[("loader", name), ("version", &loader.version)],
+        ));
+    }
+    parts.join("  ·  ")
 }
 
 /// A pack's folder name: its name in lowercase words joined by dashes.
@@ -56,11 +108,13 @@ pub struct Imported {
     pub resourcepacks: usize,
     /// Index-listed resource packs the port step can obtain (separate from Java mods).
     pub indexed_resources: usize,
+    /// Data packs installed into the profile for newly created worlds.
+    pub datapacks: usize,
 }
 
 impl Imported {
     pub fn can_play(&self) -> bool {
-        !self.mods.is_empty() || self.resourcepacks > 0
+        !self.mods.is_empty() || self.resourcepacks > 0 || self.datapacks > 0
     }
     pub fn can_port(&self) -> bool {
         self.portable > 0 || self.indexed_resources > 0
@@ -113,7 +167,7 @@ impl Imported {
             lines.push(trf(
                 "Not yet: {ready} are content mods Port can carry over, {blocked} need mod support \
                  Horizon does not have yet (machines, menus, behaviour, mobs, dimensions, client \
-                 features), {later} are not sorted yet (not identified, or waiting on other mods or \
+                 features), {later} are not sorted yet (not identified, waiting on other mods or \
                  other work).",
                 &[
                     ("ready", &n(s.ready)),
@@ -165,6 +219,9 @@ impl Imported {
 /// newer reports keep their text; technical details remain untouched.
 pub fn row_plain(row: &Row) -> String {
     use crate::i18n::{tr, trf};
+    if row.old_layout && row.status == Status::NotYet {
+        return tr(horizon_port_pack::carry::OLD_LAYOUT).to_owned();
+    }
     let plain = match row.plain.as_str() {
         "Its blocks and items came over and passed Horizon's checks; the mod's own code is not run." => tr("Its blocks and items came over and passed Horizon's checks; the mod's own code is not run."),
         "Part of it came over, but something is left out, differs from the original or has not been checked yet; the technical detail says what." => tr("Part of it came over, but something is left out, differs from the original or has not been checked yet; the technical detail says what."),
@@ -188,6 +245,18 @@ pub fn row_plain(row: &Row) -> String {
         "Copied as a resource pack; Horizon has not checked how it renders. Turn it on in the game's Resource Packs screen." => tr("Copied as a resource pack; Horizon has not checked how it renders. Turn it on in the game's Resource Packs screen."),
         "Not downloaded yet; Port gets it." => tr("Not downloaded yet; Port gets it."),
         "Horizon could not use this resource pack yet; the technical detail says why." => tr("Horizon could not use this resource pack yet; the technical detail says why."),
+        "Installed as a data pack for newly created worlds." => tr("Installed as a data pack for newly created worlds."),
+        "Installed as a data pack for new worlds, but some content was not preserved; see the technical detail." => tr("Installed as a data pack for new worlds, but some content was not preserved; see the technical detail."),
+        other if other.starts_with("It could not be installed as a data pack for new worlds: ") => {
+            let detail = other
+                .strip_prefix("It could not be installed as a data pack for new worlds: ")
+                .unwrap_or(other);
+            let error = detail.strip_suffix('.').unwrap_or(detail);
+            return trf(
+                "It could not be installed as a data pack for new worlds: {error}.",
+                &[("error", error)],
+            );
+        }
         other => other,
     };
     let waiting = match row.waiting {
@@ -235,9 +304,15 @@ pub fn load(work: &Path) -> Result<Imported, String> {
         .iter()
         .filter(|f| f.kind() == "resourcepacks" && f.client != "unsupported")
         .count();
+    let old_layout: BTreeSet<&str> = rows
+        .iter()
+        .filter(|row| row.old_layout)
+        .map(|row| row.key.as_str())
+        .collect();
     Ok(Imported {
         resourcepacks,
         indexed_resources,
+        datapacks: datapacks::installed(work),
         slug: work
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
@@ -248,7 +323,10 @@ pub fn load(work: &Path) -> Result<Imported, String> {
         fetched,
         mods,
         left_off,
-        portable: records.iter().filter(|r| pipeline::portable(r)).count(),
+        portable: records
+            .iter()
+            .filter(|r| pipeline::portable(r) && !old_layout.contains(r.key.as_str()))
+            .count(),
     })
 }
 
@@ -331,14 +409,19 @@ pub fn import_and_port(
         .map_err(|e| format!("{} is imported, but porting it failed: {e}", pack.title()))
 }
 
-/// One line on what an import and port gave: the mods carried over and the ones that weren't.
+/// One line on what an import and port gave: mods, data packs and resource packs.
 pub fn outcome(pack: &Imported) -> String {
     let not = pack.count(Status::NotYet);
+    let data_packs = if pack.datapacks == 1 {
+        crate::i18n::tr("1 data pack is").to_owned()
+    } else {
+        crate::i18n::trf("{count} data packs are", &[("count", &pack.datapacks.to_string())])
+    };
     format!(
         "{} is imported{}: {} of its {} files carried over ({} ported, {} partly), {} don't \
-         yet, {} aren't needed{}. {} resource packs available; enable them in Resource Packs. Its list says why.",
+         yet, {} aren't needed{}. {} resource packs available; enable them in Resource Packs. {data_packs} on in new worlds. Its list says why.",
         pack.title(),
-        if pack.mods.is_empty() {
+        if pack.mods.is_empty() && pack.datapacks == 0 {
             ""
         } else {
             " and ported"
@@ -374,7 +457,7 @@ pub fn profile_home(work: &Path) -> PathBuf {
 }
 
 /// Turns the game's command into this pack's profile: its own home (the player's options.txt
-/// copied in the first time, so keys and video settings carry over) and its carried-over mods.
+/// copied in the first time, so keys and video settings carry over), carried-over mods and data packs.
 /// A modpack from Horizon's registry (`horizon-packs/<id>/`) plays its own profile the same way.
 pub fn apply_profile(cmd: &mut Command, work: &Path) -> Result<(), String> {
     if horizon_pack::is_pack(work) {
@@ -382,8 +465,14 @@ pub fn apply_profile(cmd: &mut Command, work: &Path) -> Result<(), String> {
     }
     // Only mods that load together: the game would refuse the later of two sharing a namespace.
     let (mods, _) = pipeline::loadable(&carried(work));
-    if mods.is_empty() && resourcepacks::available(work).is_empty() {
-        return Err("No content mods or resource packs are available: port the pack first.".into());
+    if mods.is_empty()
+        && resourcepacks::available(work).is_empty()
+        && datapacks::installed(work) == 0
+    {
+        return Err(
+            "No content mods, data packs or resource packs are available: port the pack first."
+                .into(),
+        );
     }
     prepare_resourcepacks(work);
     let home = profile_home(work);
@@ -413,6 +502,67 @@ fn prepare_resourcepacks(work: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::i18n::{self, Language};
+    use crate::sources::{Folders, Os};
+
+    #[test]
+    fn found_packs_are_other_launchers_instances_with_mods() {
+        i18n::set(Language::English);
+        let root = std::env::temp_dir().join(format!("horizon-found-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let write = |path: &Path, text: &str| {
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, text).unwrap();
+        };
+        let folders = Folders {
+            home: root.join("home"),
+            data: root.join("data"),
+            config: root.join("config"),
+        };
+        let cf = root.join("home/Documents/curseforge/minecraft/Instances");
+        write(
+            &cf.join("All the Mods 10/minecraftinstance.json"),
+            r#"{"gameVersion": "1.21.1", "baseModLoader": {"name": "neoforge-21.1.133"}}"#,
+        );
+        write(&cf.join("All the Mods 10/mods/a.jar"), "jar");
+        // Resource packs alone do not make an instance a modpack.
+        write(&cf.join("Packs only/resourcepacks/p.zip"), "zip");
+        let prism = root.join("data/PrismLauncher/instances/fabric-1.21");
+        write(
+            &prism.join("mmc-pack.json"),
+            r#"{"components": [{"uid": "net.minecraft", "version": "1.21.1"}]}"#,
+        );
+        write(&prism.join("instance.cfg"), "name=My Fabric\n");
+        write(&prism.join("minecraft/mods/b.jar"), "jar");
+        // The official launcher's shared game folder is not a separate modpack.
+        let official = root.join("data/minecraft");
+        write(
+            &official.join("launcher_profiles.json"),
+            r#"{"profiles": {"a": {"type": "latest-release"}}}"#,
+        );
+        write(&official.join("mods/c.jar"), "jar");
+
+        let found = found_on_this_computer(Os::MacOs, &folders);
+        let names: Vec<&str> = found.iter().map(|f| f.name.as_str()).collect();
+        assert_eq!(names, ["My Fabric", "All the Mods 10"]);
+        assert_eq!(found_folder(&found[0]), prism);
+        assert_eq!(found_slug(&found[0]), "fabric-1-21");
+        assert_eq!(found_folder(&found[1]), cf.join("All the Mods 10"));
+        assert_eq!(found_slug(&found[1]), "all-the-mods-10");
+        for found in &found {
+            let pack = horizon_port_pack::import::import(&found_folder(found)).unwrap();
+            assert_eq!(found_slug(found), slug(&pack.name));
+        }
+        assert_eq!(
+            found_summary(&found[0]),
+            "Prism Launcher  ·  Minecraft 1.21.1"
+        );
+        assert_eq!(
+            found_summary(&found[1]),
+            "CurseForge  ·  Minecraft 1.21.1  ·  neoforge 21.1.133"
+        );
+        let _ = fs::remove_dir_all(&root);
+    }
 
     #[test]
     fn slugs() {
@@ -530,6 +680,83 @@ mod tests {
             .any(|l| l.contains("Conflict") && l.contains("look.zip")));
         assert!(outcome(&pack).contains("2 resource packs available"));
         apply_profile(&mut Command::new("true"), &work).unwrap();
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_profile_with_only_data_packs_plays_and_its_game_folder_holds_them() {
+        i18n::set(Language::English);
+        let root = std::env::temp_dir().join(format!(
+            "horizon-launcher-datapack-profile-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&root);
+        let work = root.join("ports/sky");
+        fs::create_dir_all(&work).unwrap();
+        pipeline::write_json(&work.join("pack.json"), &Pack::default()).unwrap();
+        assert!(!load(&work).unwrap().can_play());
+        let pack = datapacks::folder(&work).join("void");
+        fs::create_dir_all(&pack).unwrap();
+        fs::write(pack.join("pack.mcmeta"), b"{}").unwrap();
+        let outcomes = std::collections::BTreeMap::from([(
+            "void".to_owned(),
+            datapacks::Installed::default(),
+        )]);
+        pipeline::write_json(&work.join("datapacks.json"), &outcomes).unwrap();
+        let imported = load(&work).unwrap();
+        assert!(imported.can_play());
+        assert_eq!(imported.datapacks, 1);
+        assert!(outcome(&imported).contains("1 data pack is on in new worlds"));
+        let mut cmd = Command::new("true");
+        apply_profile(&mut cmd, &work).unwrap();
+        assert_eq!(cmd.get_args().count(), 0);
+        let home = profile_home(&work);
+        assert_eq!(cmd.get_current_dir(), Some(home.as_path()));
+        assert!(pack.starts_with(&home));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn mods_made_for_1_20_are_not_portable() {
+        let root = std::env::temp_dir().join(format!(
+            "horizon-launcher-old-layout-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        pipeline::write_json(&root.join("pack.json"), &Pack::default()).unwrap();
+        let record = |key: &str| horizon_port_pack::inventory::Record {
+            key: key.into(),
+            class: "content".into(),
+            tier: "data".into(),
+            ..Default::default()
+        };
+        pipeline::write_json(
+            &root.join("inventory.json"),
+            &vec![record("old"), record("new")],
+        )
+        .unwrap();
+        let row = |key: &str, old_layout: bool| Row {
+            key: key.into(),
+            name: key.into(),
+            class: "content".into(),
+            tier: "data".into(),
+            license: String::new(),
+            license_kind: "unknown".into(),
+            status: Status::NotYet,
+            reason: String::new(),
+            plain: String::new(),
+            waiting: 0,
+            old_layout,
+        };
+        pipeline::write_json(
+            &root.join("coverage.json"),
+            &vec![row("old", true), row("new", false)],
+        )
+        .unwrap();
+        let imported = load(&root).unwrap();
+        assert_eq!(imported.portable, 1);
+        assert!(imported.can_port());
         fs::remove_dir_all(root).unwrap();
     }
 

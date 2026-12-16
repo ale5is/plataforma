@@ -122,6 +122,7 @@ pub fn is_enabled(home: &Path, id: &str) -> bool {
 
 /// Turns mod `id` on (or off) in `horizon-mods.txt`, keeping the other lines.
 pub fn set_enabled(home: &Path, id: &str, on: bool) -> Result<(), String> {
+    let _lock = super::lock_home(home);
     let path = home.join(MODS_LIST);
     let text = fs::read_to_string(&path).unwrap_or_default();
     let key = format!("mod.{id}");
@@ -154,6 +155,29 @@ fn copy_dir(from: &Path, to: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// Checks the cached carry with the same manifest and content readers the game uses before it is
+/// copied into the active mods folder.
+fn validate_carry(carry: &Path, expected_id: &str) -> Result<(), String> {
+    let package = horizon_mods::Package::read(carry)
+        .map_err(|e| format!("{}: {e}", carry.display()))?;
+    if package.manifest.id != expected_id {
+        return Err(format!(
+            "{}: carry manifest names {}, expected {expected_id}",
+            carry.display(),
+            package.manifest.id
+        ));
+    }
+    if package.wasm.is_some() {
+        return Err(format!(
+            "{}: a Java carry must contain content only, not mod.wasm",
+            carry.display()
+        ));
+    }
+    horizon_mods::Content::read_declaring(carry, &package.manifest, &[])
+        .map(|_| ())
+        .map_err(|e| format!("{}: {e}", carry.display()))
+}
+
 /// Installs the Java mod `project`: checked, carried over into `horizon-mods/<id>/` and turned
 /// on, with the mods it requires that port too. A required mod with nothing to port (a library)
 /// is listed in what was skipped. Returns the entries installed, the asked-for one last.
@@ -164,6 +188,7 @@ pub fn install(
     home: &Path,
     progress: &dyn Fn(&str, f32),
 ) -> Result<Vec<Entry>, String> {
+    let _lock = super::lock_home(home);
     let job = Job {
         source,
         everything,
@@ -224,9 +249,12 @@ impl Job<'_> {
             }
         }
         let file = version.file().expect("pick keeps versions with a file");
-        let carry = checked_dir(home, file)
-            .expect("checked above")
-            .join("carry");
+        let checked = checked_dir(home, file).expect("checked above");
+        let carry = checked.join("carry");
+        validate_carry(&carry, &check.mod_id).inspect_err(|_| {
+            // A cached carry that no longer passes the game's readers must be rebuilt next time.
+            let _ = fs::remove_dir_all(&checked);
+        })?;
         let relative = format!("{MODS_DIR}/{}", check.mod_id);
         let mut installed = super::installed::Installed::load(home);
         let ours = |e: &Entry| e.source == project.source && e.project == project.id;
@@ -290,6 +318,7 @@ impl Job<'_> {
 
 /// Removes an installed mod's folder and turns it off.
 pub fn remove(home: &Path, entry: &Entry) -> Result<(), String> {
+    let _lock = super::lock_home(home);
     let Some(id) = entry.file.strip_prefix("horizon-mods/") else {
         return Err(format!("{} isn't in {MODS_DIR}/.", entry.file));
     };
@@ -328,6 +357,33 @@ mod tests {
             "mod.coords_hud:true\n"
         );
         fs::remove_dir_all(&home).unwrap();
+    }
+
+    #[test]
+    fn carry_is_checked_with_the_games_manifest_and_content_readers() {
+        let root = std::env::temp_dir().join(format!("horizon-java-carry-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let carry = root.join("carry");
+        fs::create_dir_all(&carry).unwrap();
+        fs::write(
+            carry.join(horizon_mods::manifest::MANIFEST),
+            "id = \"ruby\"\nname = \"Ruby\"\nversion = \"1\"\napi = \"0.2\"\ncapabilities = [\"registries\"]\n",
+        )
+        .unwrap();
+        assert!(validate_carry(&carry, "ruby").is_ok());
+        assert!(validate_carry(&carry, "other")
+            .unwrap_err()
+            .contains("expected other"));
+        fs::write(carry.join(horizon_mods::manifest::WASM), b"\0asm").unwrap();
+        assert!(validate_carry(&carry, "ruby")
+            .unwrap_err()
+            .contains("content only"));
+        fs::remove_file(carry.join(horizon_mods::manifest::WASM)).unwrap();
+        let bad_content = carry.join("data/ruby/horizon/block/test.json");
+        fs::create_dir_all(bad_content.parent().unwrap()).unwrap();
+        fs::write(&bad_content, "{").unwrap();
+        assert!(validate_carry(&carry, "ruby").is_err());
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

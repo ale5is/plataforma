@@ -13,8 +13,73 @@ use std::{
     path::Path,
 };
 
+/// The report shown when a jar predates the data-folder names introduced in 1.21.
+pub const OLD_LAYOUT: &str =
+    "Made for Minecraft 1.20 or older: Horizon ports mods made for 1.21 and later.";
+
+/// Data folders renamed in 1.21, from plural to singular (including tag folders).
+const RENAMED_IN_1_21: [(&str, &str); 13] = [
+    ("recipes", "recipe"),
+    ("loot_tables", "loot_table"),
+    ("structures", "structure"),
+    ("advancements", "advancement"),
+    ("predicates", "predicate"),
+    ("item_modifiers", "item_modifier"),
+    ("functions", "function"),
+    ("tags/blocks", "tags/block"),
+    ("tags/items", "tags/item"),
+    ("tags/entity_types", "tags/entity_type"),
+    ("tags/fluids", "tags/fluid"),
+    ("tags/game_events", "tags/game_event"),
+    ("tags/functions", "tags/function"),
+];
+
+/// Detects a pre-1.21 layout by the majority of files in folders whose names changed.
+pub fn old_layout(names: &[String]) -> bool {
+    let (mut old, mut new) = (0usize, 0usize);
+    for name in names {
+        let parts: Vec<&str> = name.split('/').collect();
+        if parts.len() < 4 || parts[0] != "data" || name.ends_with('/') {
+            continue;
+        }
+        let folder = if parts[2] == "tags" && parts.len() > 4 {
+            format!("tags/{}", parts[3])
+        } else {
+            parts[2].to_owned()
+        };
+        old += usize::from(RENAMED_IN_1_21.iter().any(|(before, _)| *before == folder));
+        new += usize::from(RENAMED_IN_1_21.iter().any(|(_, after)| *after == folder));
+    }
+    old > new
+}
+
+/// Maps a data file to its 1.21 path when its folder was renamed.
+pub fn renamed_in_1_21(name: &str) -> Option<String> {
+    let (namespace, rest) = name.strip_prefix("data/")?.split_once('/')?;
+    RENAMED_IN_1_21.iter().find_map(|(before, after)| {
+        let file = rest.strip_prefix(before)?.strip_prefix('/')?;
+        (!file.is_empty() && !file.ends_with('/'))
+            .then(|| format!("data/{namespace}/{after}/{file}"))
+    })
+}
+
+/// 26.3 skips recipe results in the pre-1.20.5 `{ "item": ... }` shape.
+fn result_before_1_20_5(recipe: &Value) -> bool {
+    recipe["result"].get("item").is_some() && recipe["result"].get("id").is_none()
+}
+
+fn is_zero(n: &usize) -> bool {
+    *n == 0
+}
+
 #[derive(Debug, Default, Serialize)]
 pub struct Report {
+    /// The source jar used data folders from before Minecraft 1.21.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub old_layout: bool,
+    /// Number of data files moved to the folder names introduced in 1.21.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub folders_renamed: usize,
     pub copied: usize,
     /// Namespaces besides the mod id its content owns ([`extra_namespaces`]),
     /// listed in the manifest's `namespaces`.
@@ -35,8 +100,11 @@ pub struct Report {
     pub loot_tables_added: usize,
     /// Worldgen and structure files (`data/<id>/worldgen/`, `structure/`).
     pub worldgen: usize,
-    /// Recipes left as they were: custom types, NeoForge conditions.
+    /// Recipes left as they were: custom types, NeoForge conditions, old result shape.
     pub recipes_kept: Vec<String>,
+    /// Kept recipes whose result uses the pre-1.20.5 `item` field.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub recipes_old_result: usize,
     /// Recipes whose result is one of the mod's own items that isn't declared (its block was
     /// left out), moved to `outside/`: vanilla refuses a recipe for an unknown item, and the
     /// game would craft air.
@@ -866,6 +934,17 @@ pub fn carry(
     let _ = fs::remove_dir_all(&inside);
     let _ = fs::remove_dir_all(&outside);
     let mut report = Report::default();
+    let names: Vec<String> = zip
+        .file_names()
+        .map(|name| name.map(|name| name.into_owned()))
+        .collect::<Result<_, _>>()
+        .map_err(|e| format!("{}: {e}", jar.display()))?;
+    report.old_layout = old_layout(&names);
+    let is_old_layout = report.old_layout;
+    let present: BTreeSet<&str> = names.iter().map(String::as_str).collect();
+    let rename = |name: &str| {
+        renamed_in_1_21(name).filter(|new| is_old_layout && !present.contains(new.as_str()))
+    };
     let mut blockstates: BTreeMap<String, Value> = BTreeMap::new();
     let mut item_models = BTreeSet::new();
     // Models another item model's `overrides` switch to (trim looks, a bow's pull): variants, not items.
@@ -883,8 +962,10 @@ pub fn carry(
         .collect();
     for i in 0..zip.len() {
         let mut entry = zip.by_index(i).map_err(|e| e.to_string())?;
-        let name = entry.name().map_err(|e| e.to_string())?.into_owned();
-        let Some(keep) = place(&name, &owned) else {
+        let original = entry.name().map_err(|e| e.to_string())?.into_owned();
+        let renamed = rename(&original);
+        let name = renamed.as_deref().unwrap_or(&original);
+        let Some(keep) = place(name, &owned) else {
             continue;
         };
         // `..` or an empty part escapes on every platform; `\` or `:` (a drive or
@@ -892,29 +973,30 @@ pub fn carry(
         if name.split('/').any(|p| p == ".." || p.is_empty()) || name.contains(['\\', ':']) {
             continue;
         }
+        report.folders_renamed += usize::from(renamed.is_some());
         let mut bytes = Vec::new();
         entry
             .read_to_end(&mut bytes)
             .map_err(|e| format!("{name}: {e}"))?;
         let unreadable = if keep {
-            unreadable(&name, &mut bytes)
+            unreadable(name, &mut bytes)
         } else {
             None
         };
         let keep = keep && unreadable.is_none();
         if let Some(why) = unreadable {
-            report.unreadable.insert(name.clone(), why);
+            report.unreadable.insert(name.to_owned(), why);
         }
         let dest = if keep {
             report.copied += 1;
-            inside.join(&name)
+            inside.join(name)
         } else {
-            report.outside.push(name.clone());
-            outside.join(&name)
+            report.outside.push(name.to_owned());
+            outside.join(name)
         };
         if keep {
             // The path in one of the mod's own namespaces; "" for tag additions.
-            let (ns, rel) = match split(&name) {
+            let (ns, rel) = match split(name) {
                 Some((_, ns, rest)) if owned.contains(&ns) => (ns, rest),
                 _ => ("", ""),
             };
@@ -932,10 +1014,12 @@ pub fn carry(
                 if let Ok(mut recipe) = serde_json::from_slice::<Value>(&bytes) {
                     tags_used(&recipe, &mut convention);
                     let renamed = renamed_ids(&mut recipe);
-                    let upgraded = upgrade_recipe(&mut recipe);
+                    let old_result = result_before_1_20_5(&recipe);
+                    let upgraded = !old_result && upgrade_recipe(&mut recipe);
                     if upgraded {
                         report.recipes_upgraded += 1;
                     } else {
+                        report.recipes_old_result += usize::from(old_result);
                         report.recipes_kept.push(file.to_owned());
                     }
                     if upgraded || renamed {
@@ -1444,6 +1528,225 @@ fn write(path: &Path, bytes: &[u8]) -> Result<(), String> {
 mod tests {
     use super::*;
     use std::io::Write;
+
+    #[test]
+    fn old_layout_uses_the_majority_of_renamed_data_folders() {
+        let names = |files: &[&str]| {
+            files
+                .iter()
+                .map(|name| (*name).to_owned())
+                .collect::<Vec<_>>()
+        };
+        for old in [
+            "data/m/recipes/a.json",
+            "data/m/loot_tables/blocks/a.json",
+            "data/m/structures/a.nbt",
+            "data/m/advancements/a.json",
+            "data/m/tags/blocks/a.json",
+            "data/c/tags/items/a.json",
+            "data/m/tags/entity_types/a.json",
+            "data/m/functions/a.mcfunction",
+        ] {
+            assert!(old_layout(&names(&[old])), "{old}");
+        }
+        for current in [
+            "data/m/recipe/a.json",
+            "data/m/structure/a.nbt",
+            "data/m/tags/block/a.json",
+        ] {
+            assert!(!old_layout(&names(&[current])), "{current}");
+            assert!(
+                !old_layout(&names(&[current, "data/m/tags/blocks/a.json"])),
+                "stale plural folder beside {current}"
+            );
+        }
+        assert!(old_layout(&names(&[
+            "data/m/recipes/a.json",
+            "data/m/recipes/b.json",
+            "data/m/tags/items/a.json",
+            "data/m/tags/entity_type/a.json",
+        ])));
+        assert!(!old_layout(&names(&[
+            "data/m/recipes/",
+            "data/m/tags/blocks/",
+            "data/m/recipe/a.json",
+        ])));
+        assert!(!old_layout(&names(&["data/m/worldgen/structure/a.json"])));
+        assert!(!old_layout(&names(&["assets/m/lang/en_us.json"])));
+    }
+
+    #[test]
+    fn maps_all_1_21_renamed_data_folders_and_leaves_other_paths_alone() {
+        for (old, current) in [
+            ("data/m/recipes/a.json", "data/m/recipe/a.json"),
+            (
+                "data/m/loot_tables/blocks/a.json",
+                "data/m/loot_table/blocks/a.json",
+            ),
+            ("data/m/structures/a/b.nbt", "data/m/structure/a/b.nbt"),
+            ("data/m/advancements/a.json", "data/m/advancement/a.json"),
+            ("data/m/predicates/a.json", "data/m/predicate/a.json"),
+            (
+                "data/m/item_modifiers/a.json",
+                "data/m/item_modifier/a.json",
+            ),
+            ("data/m/functions/a.mcfunction", "data/m/function/a.mcfunction"),
+            ("data/m/tags/blocks/a.json", "data/m/tags/block/a.json"),
+            ("data/c/tags/items/a.json", "data/c/tags/item/a.json"),
+            (
+                "data/m/tags/entity_types/a.json",
+                "data/m/tags/entity_type/a.json",
+            ),
+            ("data/m/tags/fluids/a.json", "data/m/tags/fluid/a.json"),
+            ("data/m/tags/game_events/a.json", "data/m/tags/game_event/a.json"),
+            (
+                "data/minecraft/tags/functions/load.json",
+                "data/minecraft/tags/function/load.json",
+            ),
+        ] {
+            assert_eq!(renamed_in_1_21(old).as_deref(), Some(current), "{old}");
+        }
+        for kept in [
+            "data/m/recipe/a.json",
+            "data/m/tags/block/a.json",
+            "data/m/tags/worldgen/biome/a.json",
+            "data/m/tags/blocksmith/a.json",
+            "data/m/worldgen/structure/a.json",
+            "data/m/recipes/",
+            "assets/m/recipes/a.json",
+        ] {
+            assert_eq!(renamed_in_1_21(kept), None, "{kept}");
+        }
+    }
+
+    #[test]
+    fn carries_old_layout_under_1_21_names_without_overwriting_current_files() {
+        use crate::{
+            inventory::Record,
+            report::{self, Status},
+        };
+
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!(
+            "horizon-old-layout-{}-{nonce}",
+            std::process::id()
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        let jar = dir.join("old.jar");
+        let old_recipe = br#"{"type":"minecraft:crafting_shapeless","ingredients":[{"item":"minecraft:stone"}],"result":{"item":"example:stone"}}"#;
+        let mut zip = zip::ZipWriter::new(fs::File::create(&jar).unwrap());
+        for (name, bytes) in [
+            ("data/example/recipes/stone.json", old_recipe.as_slice()),
+            (
+                "data/example/recipes/cobble.json",
+                br#"{"type":"minecraft:crafting_shapeless","ingredients":[{"item":"minecraft:stone"}],"result":{"id":"minecraft:cobblestone"}}"#.as_slice(),
+            ),
+            (
+                "data/example/loot_tables/blocks/stone.json",
+                br#"{"type":"minecraft:block","pools":[]}"#.as_slice(),
+            ),
+            ("data/example/structures/hut.nbt", b"\x0a\0\0\0".as_slice()),
+            ("data/example/advancements/root.json", br#"{"criteria":{}}"#.as_slice()),
+            (
+                "data/minecraft/tags/blocks/mineable/pickaxe.json",
+                br#"{"values":["example:old"]}"#.as_slice(),
+            ),
+            (
+                "data/minecraft/tags/block/mineable/pickaxe.json",
+                br#"{"values":["example:current"]}"#.as_slice(),
+            ),
+        ] {
+            zip.start_file(name, zip::write::SimpleFileOptions::default())
+                .unwrap();
+            zip.write_all(bytes).unwrap();
+        }
+        zip.finish().unwrap();
+
+        let info = JarInfo {
+            mod_id: "example".into(),
+            ..Default::default()
+        };
+        let pack = Pack { loaded: &|_| true, mods: &|_| false };
+        let out = dir.join("work/mods/example");
+        let report = carry(
+            &jar,
+            &info,
+            &out,
+            None,
+            &|_| true,
+            &pack,
+            &BTreeMap::new(),
+        )
+        .unwrap();
+        assert!(report.old_layout);
+        assert_eq!(report.folders_renamed, 5);
+        assert_eq!(report.recipes_upgraded, 1);
+        assert_eq!(report.recipes_kept, ["stone.json"]);
+        assert_eq!(report.recipes_old_result, 1);
+        let carried = out.join("carry/data");
+        for moved in [
+            "example/recipe/stone.json",
+            "example/recipe/cobble.json",
+            "example/loot_table/blocks/stone.json",
+            "example/structure/hut.nbt",
+            "example/advancement/root.json",
+        ] {
+            assert!(carried.join(moved).is_file(), "{moved}");
+        }
+        assert!(!carried.join("example/recipes/stone.json").exists());
+        let old_tag =
+            fs::read(carried.join("minecraft/tags/blocks/mineable/pickaxe.json")).unwrap();
+        let current_tag =
+            fs::read(carried.join("minecraft/tags/block/mineable/pickaxe.json")).unwrap();
+        assert_eq!(old_tag, br#"{"values":["example:old"]}"#);
+        assert_eq!(current_tag, br#"{"values":["example:current"]}"#);
+        let kept: Value = serde_json::from_slice(
+            &fs::read(carried.join("example/recipe/stone.json")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(kept, serde_json::from_slice::<Value>(old_recipe).unwrap());
+
+        let records = [Record {
+            key: "example".into(),
+            class: "content".into(),
+            tier: "data".into(),
+            jar: Some(jar),
+            ..Default::default()
+        }];
+        let harness = out.join("harness/result.json");
+        fs::create_dir_all(harness.parent().unwrap()).unwrap();
+        fs::write(
+            &harness,
+            br#"{"checks":{"blocks":{"passed":1,"failed":0}}}"#,
+        )
+        .unwrap();
+        let row = report::build(&records, &dir.join("work")).pop().unwrap();
+        assert_eq!(row.status, Status::Partial);
+        assert!(row.old_layout);
+        assert!(row.reason.contains("1.20 or older"), "{}", row.reason);
+        assert!(
+            row.reason
+                .contains("1 recipe result names `item`, which 26.3 skips; NBT"),
+            "{}",
+            row.reason
+        );
+        let carry_report = out.join("carry-report.json");
+        let saved: Value = serde_json::from_slice(&fs::read(&carry_report).unwrap()).unwrap();
+        for (count, expected) in [
+            (0, "(NBT in loot functions"),
+            (2, "(2 recipe results name `item`, which 26.3 skips; NBT"),
+        ] {
+            let mut changed = saved.clone();
+            changed["recipes_old_result"] = json!(count);
+            fs::write(&carry_report, serde_json::to_vec(&changed).unwrap()).unwrap();
+            let rows = report::build(&records, &dir.join("work"));
+            assert!(rows[0].reason.contains(expected), "{}", rows[0].reason);
+        }
+        fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn recarry_invalidates_the_verdict_before_replacing_content() {

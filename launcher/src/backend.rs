@@ -1219,11 +1219,9 @@ fn unpack(archive: &Path, url: &str, to: &Path) -> Result<(), String> {
     }
 }
 
-/// Whether an asset belongs to the upstream Horizon game repository or its legacy launcher mirror.
+/// Whether an asset belongs to the original Horizon Rust repository.
 pub(crate) fn is_upstream_release_url(url: &str) -> bool {
     url.starts_with("https://github.com/horizon-rust/horizon/releases/download/")
-        || url
-            .starts_with("https://github.com/gerdaroot/Horizon-Offline-Launcher/releases/download/")
 }
 
 /// Whether an asset is hosted by PavoHorizon's own signed game-release mirror.
@@ -4004,6 +4002,8 @@ pub enum Msg {
     PackLine(String),
     /// A modpack step ended: the pack as it now is.
     PackDone(Result<Box<crate::modpacks::Imported>, String>),
+    /// Modpacks discovered in other launchers on this computer.
+    FoundPacks(Vec<crate::other_launchers::Found>),
     /// Where the native-mods build is (`native_mods::Step::label`).
     NativeProgress(String),
     /// The native-mods build ended: the version built, or why not.
@@ -4417,10 +4417,10 @@ mod tests {
             "https://github.com/gerdaroot/Horizon-Offline-Launcher/releases/download/nightly/horizon-windows-x64.zip"
         ));
         assert!(is_upstream_release_url(
-            "https://github.com/gerdaroot/Horizon-Offline-Launcher/releases/download/nightly/horizon-windows-x64.zip"
-        ));
-        assert!(is_upstream_release_url(
             "https://github.com/horizon-rust/horizon/releases/download/nightly/horizon-windows-x64.zip"
+        ));
+        assert!(!is_upstream_release_url(
+            "https://github.com/gerdaroot/Horizon-Offline-Launcher/releases/download/nightly/horizon-windows-x64.zip"
         ));
         assert!(!is_upstream_release_url(
             "https://github.com/ale5is/plataforma/releases/download/client@1.0.13/PavoHorizon-client-windows-x64.zip"

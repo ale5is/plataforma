@@ -1,6 +1,6 @@
 # The launcher's mod browser
 
-Search Modrinth (CurseForge support is coming soon) for Java mods, modpacks, resource packs and data packs, and Horizon's
+Search Modrinth (CurseForge support is coming soon) for Java mods, resource packs, data packs and Java shader packs, and Horizon's
 registry for Horizon's own mods, modpacks, resource packs and shader packs; see how well each one runs before installing it, and install it with its checksum checked. This is item 16 of the roadmap and issue #577. The code is in
 `launcher/src/browser.rs` and `launcher/src/browser/`.
 
@@ -16,7 +16,7 @@ mods, `.hnmod`) aren't on Modrinth or CurseForge yet (Modrinth has no `horizon` 
 | Java mods (Fabric, NeoForge, Forge, Quilt) | ported into `horizon-mods/<mod id>/` and turned on | Checked from its jar before install: **Works**, **Partly** or **Doesn't run** ([below](#java-mods)) |
 | Resource packs | `resourcepacks/` beside `options.txt` | **Works** when made for 26.3 ([resource-packs.md](resource-packs.md) lists what Horizon reads). Older packs are **Partly**: they load with vanilla's compatibility warning |
 | Modpacks (`.mrpack`, CurseForge zip) | the Modpacks page's import | **Partly**: Horizon runs the mods it can port, from the player's own downloads ([modpacks.md](modpacks.md)) |
-| Shader packs (`.hshader` and `shaders/`-format zips, Horizon's registry only) | `shaderpacks/` beside `options.txt` | **Works** when made for 26.3: checked against the registry's index before install (a `.hshader` by the game's own check, [shaders.md](shaders.md)). The `shaders/`-format packs on Modrinth and CurseForge are not offered |
+| Shader packs (`.hshader` from Horizon; Java shader packs from Modrinth) | `shaderpacks/` beside `options.txt` | **Works** when made for 26.3: Horizon `.hshader` files are checked against the registry's index and Modrinth Java shader packs are installed for Horizon instances. Java instances do not expose shader packs; CurseForge is not supported yet |
 | Data packs (Horizon's registry, Modrinth) | `datapacks/` of the world picked on the **Data packs** tab (`mods install <pack> --world <world>`); not in the Installed list: each world's list on Home has them | **Partly**: Horizon runs a data pack's functions, function tags, predicates and item modifiers, not yet its recipes, loot tables, advancements, other tags or worldgen. The install reads the zip and says what of it runs; a pack with none of those (worldgen only, such as Tectonic) is refused |
 
 Mods, resource packs and shader packs go into the game folder of the instance selected in the sidebar, and the
@@ -82,13 +82,14 @@ start); the hedge places and its recipe crafts 4.
 ## The Mods page
 
 The launcher's **Mods** page has the five kinds as tabs: **Mods**, **Modpacks**, **Resource packs**, **Shader packs**
-and **Data packs**, each with a search field (Enter searches). Mods, Modpacks, Resource packs and Data packs pick their
-source: Horizon's registry or Modrinth, with **CurseForge (coming soon)** beside them, disabled. Mods start on
-Horizon's registry; **Shader packs** search it only (Horizon's own packs); data packs install into the world picked
+and **Data packs**, each with a search field (Enter searches). On a Horizon instance, **Mods** and **Modpacks**
+default to Horizon's registry and can switch to Modrinth; **Resource packs** and **Data packs** default to Modrinth
+and can switch to Horizon. **Shader packs** are Horizon-registry only. **CurseForge (coming soon)** is shown disabled
+beside each source selector. Data packs install into the world picked
 under the search. On Horizon's registry, **Filters** lists the kind's categories (`horizon_mods::index::page::categories`):
 a result has every category picked; the search words also match a project's tags. A project's page shows its
-categories. A Java instance's tabs always search Modrinth for its version and
-loader, with the version and loader filters. A Horizon instance searching Modrinth's Java mods sees them all, each
+categories. A Java instance exposes only **Mods** and **Resource packs**; those tabs search Modrinth for its Minecraft
+version and loader, with the version and loader filters. A Horizon instance searching Modrinth's Java mods sees them all, each
 marked **Works**, **Partly** or **Doesn't run in Horizon** once its jar is checked; **Show everything** adds what was
 made for other Minecraft versions. Each result is an index row: its summary, author,
 downloads, source and licence, how well it runs (and why), **Page** (the project's page on its source) and
@@ -96,7 +97,10 @@ downloads, source and licence, how well it runs (and why), **Page** (the project
 report, **Port** and **Play** ([modpacks.md](modpacks.md)). Installed packs are listed above the results with their version, source,
 file and the checksum they were checked against, with **Update to …** when a newer version runs and **Remove**
 (asked twice). **Update all (N)** above the list updates every pack a newer version was found for, of every kind,
-one after the other; one that fails is named and doesn't stop the others.
+one after the other; one that fails is named and doesn't stop the others. The Modpacks tab also scans the other
+launchers' default instance folders for non-shared instances that have a `mods/` folder. **Found on this computer**
+lists those instances with their launcher, Minecraft version and loader; **Import** imports the instance as a pack
+profile, and **Open** selects it after it has been imported.
 
 **Automatic updates** (Settings > Game > **Update registry mods automatically**, on by default): when the launcher
 starts (every Horizon instance) and before Play (the instance it starts), what was installed from Horizon's registry
@@ -118,7 +122,10 @@ donations; `https://` only, opened in the system browser), then three tabs: **De
 drawn by the launcher's renderer), **Gallery** (one image large, a click shows the next; the arrows and the strip of
 thumbnails under it pick another; Modrinth's gallery, or the screenshots a registry project lists, which the registry
 mirrors beside its icons; no tab when there are none) and **Versions** (each version's date, loaders, game versions,
-file and size, and the verdict of any version already checked). The data is `browser::details` (`Source::details`; on
+file and size, and the verdict of any version already checked). For a native registry mod, **Versions** also shows
+whether each release builds on the selected instance, marks the recommended release, and lets the player install an
+exact version. A non-recommended choice is saved for that instance and automatic updates leave it alone until the
+player installs the recommended release or installs the mod again. The data is `browser::details` (`Source::details`; on
 Modrinth `GET /project/{id}` and `/project/{id}/members`, then `/project/{id}/version`).
 
 **Filters** sit above the results: the order (best match, relevance, downloads, follows, newest, updated) and, under
@@ -127,6 +134,9 @@ for the kind (Modrinth's `/tag/category`, `/tag/loader`, `/tag/game_version`, as
 picked replaces the default (Java mod loaders and 26.3 for mods); a version other than 26.3 checks and installs the
 newest file for 1.21 or later, as **Show everything** does. Changing tabs clears the filters. CurseForge support
 is coming soon; its source already maps the order and the game version.
+On Horizon's **Mods** tab, **Works on this instance** filters native registry mods by the selected instance's Horizon
+revision, hook points and other enabled native mods. This version choice is per project and instance; the build
+profile remains the launcher's global Performance, Dev or Release setting for the whole native build.
 
 **Icons and gallery images** are the projects' own, fetched at run time from the source's image server
 (`browser::images`): HTTPS from `cdn.modrinth.com` (or CurseForge's `media.forgecdn.net` / `edge.forgecdn.net`) only,
@@ -187,15 +197,14 @@ horizon-launcher mods remove faithful-32x
 
 ## Sources
 
-**Horizon's registry.** Content mods (`.hmod`), native mods (`.hnmod`), modpacks (`.hpack`), resource packs and shader packs (`.hshader`) made for Horizon, reviewed as pull requests in
+**Horizon's registry.** Content mods (`.hmod`), native mods (`.hnmod`, or a combined `.hmod` with `horizon-native.json`), modpacks (`.hpack`), resource packs and shader packs (`.hshader`) made for Horizon, reviewed as pull requests in
 [horizon-rust/horizon-mods](https://github.com/horizon-rust/horizon-mods) ([api/mod-index.md](api/mod-index.md)). The
 launcher reads its `index.json` (`browser/horizon.rs`; `HORIZON_MOD_INDEX=<file or https address>` reads a test
 registry instead, whose files may then be on disk) at most every ten minutes, and keeps the last copy in
 `mod-browser/horizon-index.json`. Before a result is installed it shows whether its files are signed and, for a mod,
 what it may do, in the words of the game's Options > Mods. A download goes to `mod-browser/downloads/` and is moved
 into place only after `horizon_mods::index::check_file` passes (size, SHA-256, the author's signature when the project
-has a key, the file's own manifest against the index). A content mod becomes `horizon-mods/<id>.hmod`, turned on; a native mod becomes
-`horizon-native-mods/<id>.hnmod`, and the launcher builds it into the game ([native-mods.md](native-mods.md));
+has a key, the file's own manifest against the index). A content mod becomes `horizon-mods/<id>.hmod`, turned on; a native mod keeps its `.hnmod` or combined `.hmod` in `horizon-native-mods/`, and the launcher builds it into the game ([native-mods.md](native-mods.md));
 `mods disable` and `mods enable` switch it in `horizon-mods.txt`. When the index takes a file down, the launcher turns
 it off the next time it reads the index or starts the game, says why, and refuses to install it or turn it back on.
 A Horizon modpack (`.hpack`) installs as its own profile (`browser/horizon/pack.rs`): `horizon-packs/<id>/` holds the

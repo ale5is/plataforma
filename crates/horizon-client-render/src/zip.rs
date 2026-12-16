@@ -108,7 +108,7 @@ impl Zip {
                 tail = read_range(&file, tail_at, len)?;
             }
         }
-        normalize_end(&mut tail);
+        normalize_end(&mut tail, tail_at);
         Self::new(Reader {
             file: Some(Arc::new(file)),
             tail: Arc::from(tail),
@@ -117,7 +117,7 @@ impl Zip {
         })
     }
     pub fn from_bytes(mut data: Vec<u8>) -> io::Result<Self> {
-        normalize_end(&mut data);
+        normalize_end(&mut data, 0);
         Self::new(Reader {
             file: None,
             tail: Arc::from(data),
@@ -229,6 +229,20 @@ fn find_end(data: &[u8]) -> Option<usize> {
     })
 }
 
+/// The real total entry count from the Zip64 end record located by `end`'s locator.
+fn zip64_total_entries(data: &[u8], end: usize, data_at: u64) -> Option<u64> {
+    let archive_at = u64::from_le_bytes(
+        data.get(end.checked_sub(12)?..end.checked_sub(4)?)?.try_into().ok()?,
+    );
+    let at = usize::try_from(archive_at.checked_sub(data_at)?).ok()?;
+    if data.get(at..at.checked_add(4)?)? != [0x50, 0x4b, 0x06, 0x06] {
+        return None;
+    }
+    Some(u64::from_le_bytes(
+        data.get(at.checked_add(32)?..at.checked_add(40)?)?.try_into().ok()?,
+    ))
+}
+
 /// Java's `ZipFile` ignores the END record's disk numbers and file counts,
 /// reading the central directory from `cenpos` to `cenpos + cenlen` whatever
 /// they say; the `zip` crate insists the record agrees with the directory.
@@ -237,8 +251,19 @@ fn find_end(data: &[u8]) -> Option<usize> {
 /// at 0 and 0xFFFF: archives Java opens but the crate refuses. Count the real
 /// directory entries and normalize the record so it does not look multi-disk
 /// or empty.
-fn normalize_end(data: &mut [u8]) {
+fn normalize_end(data: &mut [u8], data_at: u64) {
     let Some(end) = find_end(data) else { return };
+    // Zip64 places its end record and locator between the central directory and
+    // the ZIP32 END. Counting from END - cenlen would start inside that record;
+    // the 16-bit recount would then truncate valid packs with >65535 entries.
+    let zip64_total = if end >= 20 && data[end - 20..end - 16] == [0x50, 0x4b, 0x06, 0x07] {
+        match zip64_total_entries(data, end, data_at) {
+            Some(total) => Some(total),
+            None => return,
+        }
+    } else {
+        None
+    };
     // The directory's real position and length, as Java derives them; the
     // recorded offset is relative to the archive's start.
     let cenlen = u32_at(data, end + 12) as usize;
@@ -251,6 +276,13 @@ fn normalize_end(data: &mut [u8]) {
             + u16_at(data, p + 28) as usize
             + u16_at(data, p + 30) as usize
             + u16_at(data, p + 32) as usize;
+    }
+    // If the Zip64 record accounts for at least the entries found by the
+    // legacy recount, preserve its authoritative counts and let ZipArchive
+    // read the complete directory. A larger recount still signals a hidden
+    // entry in malformed/streamed archives and needs the legacy repair below.
+    if zip64_total.is_some_and(|total| u64::from(count) <= total) {
+        return;
     }
     let disk = u16_at(data, end + 4);
     let with_directory = u16_at(data, end + 6);
@@ -606,6 +638,48 @@ mod tests {
             assert_eq!(zip.read("pack.mcmeta").unwrap(), b"{\"pack\":{}}");
             assert_eq!(zip.read("a/b.txt").unwrap(), b"streamed entry");
         }
+    }
+
+    /// A server pack with more than ZIP32's 65535 entries must retain the
+    /// authoritative Zip64 count; a 16-bit recount silently drops later files.
+    #[test]
+    fn reads_all_entries_of_a_zip64_server_pack() {
+        use std::io::Write as _;
+        let mut writer = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        let stored = zip::write::SimpleFileOptions::default()
+            .compression_method(CompressionMethod::Stored);
+        writer.start_file("pack.mcmeta", stored).unwrap();
+        writer.write_all(b"{\"pack\":{}}").unwrap();
+        for i in 0..65_537 {
+            writer.start_file(format!("assets/server/{i}.json"), stored).unwrap();
+        }
+        let mut bytes = writer.finish().unwrap().into_inner();
+        let end = bytes.len() - END_HEADER;
+        let record = end - 76;
+        assert_eq!(bytes[record..record + 4], [0x50, 0x4b, 0x06, 0x06]);
+        let (size, offset) = (
+            bytes[record + 40..record + 48].to_vec(),
+            bytes[record + 48..record + 56].to_vec(),
+        );
+        // Match Java ZipOutputStream: real directory size/offset, ZIP32 counts all ones.
+        bytes[end + 12..end + 16].copy_from_slice(&size[..4]);
+        bytes[end + 16..end + 20].copy_from_slice(&offset[..4]);
+
+        let zip = Zip::from_bytes(bytes.clone()).unwrap();
+        assert_eq!(zip.names().count(), 65_538);
+        assert_eq!(zip.read("pack.mcmeta").unwrap(), b"{\"pack\":{}}");
+        assert!(zip.contains("assets/server/65536.json"));
+
+        let path = std::env::temp_dir().join(format!(
+            "horizon-zip-zip64-file-{}.zip",
+            std::process::id()
+        ));
+        fs::write(&path, bytes).unwrap();
+        let zip = Zip::open(&path).unwrap();
+        assert_eq!(zip.names().count(), 65_538);
+        assert!(zip.contains("assets/server/65536.json"));
+        drop(zip);
+        let _ = fs::remove_file(path);
     }
 
     /// A streamed archive whose zip64 extra lies: both sizes claimed are

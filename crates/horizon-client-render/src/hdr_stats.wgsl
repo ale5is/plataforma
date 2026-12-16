@@ -50,6 +50,12 @@ fn texel(array: u32, at: vec2<i32>, layer: i32) -> vec4<f32> {
 @fragment fn fs_stats(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     let layer = i32(pos.x);
     let array = u32(pos.y);
+    // This pass binds the first eight arrays only. The base terrain can bind
+    // sixteen on capable GPUs; leave later rows at zero instead of sampling
+    // sprites_7 for every array past the eighth.
+    if array >= 8u {
+        return vec4(0.0);
+    }
     // Every array holds sprites of the same size.
     let size = vec2<i32>(textureDimensions(sprites));
     var lo = 1.0;

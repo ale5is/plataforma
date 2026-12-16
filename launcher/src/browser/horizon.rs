@@ -248,6 +248,12 @@ pub fn official(p: &index::Project) -> bool {
     p.authors == ["Horizon"] && p.source.starts_with("https://github.com/horizon-rust/")
 }
 
+/// Whether an id belongs to an official project in the index already loaded this run.
+/// Display-only: it never fetches the registry while rendering a list.
+pub fn is_official(id: &str) -> bool {
+    known_index().is_some_and(|index| index.project(id).is_some_and(official))
+}
+
 /// What the player reads about a registry project before installing it: who made it, whether its
 /// files are signed, and for a mod what it may do, in the game's words (Options > Mods). A native
 /// mod says it runs with the player's rights.
@@ -388,6 +394,8 @@ pub const SORTS: [super::details::Sort; 3] = [
 /// version) when the query asks, ties by downloads.
 fn search(index: &Index, query: &Query) -> Vec<Project> {
     use super::details::Sort;
+    let selected = query.filters.works_on.then(crate::instances::selected);
+    let works = selected.as_ref().map(|instance| works_on(index, instance));
     let mut found: Vec<&index::Project> = index
         .projects
         .iter()
@@ -400,6 +408,13 @@ fn search(index: &Index, query: &Query) -> Vec<Project> {
                 .all(|c| p.categories.contains(c))
         })
         .filter(|p| query.everything || p.versions.iter().any(|v| v.game == GAME))
+        .filter(|p| {
+            !query.filters.works_on
+                || works
+                    .as_ref()
+                    .and_then(|works| works(p))
+                    .is_some_and(|(works, _)| works)
+        })
         // A WebAssembly mod stays in the index for the modpacks that need it, not in the browser.
         .filter(|p| !p.versions.iter().filter(|v| v.game == GAME).all(needs_port))
         .collect();
@@ -623,6 +638,15 @@ fn relative(kind: Kind, id: &str, file_name: &str) -> Result<String, String> {
     }
 }
 
+fn native_relative(id: &str, file_name: &str) -> String {
+    format!(
+        "{}/{}.{}",
+        crate::native_mods::INSTALLED,
+        id,
+        if file_name.ends_with(".hmod") { "hmod" } else { "hnmod" }
+    )
+}
+
 /// Installs a registry project into the game folder `home`: its newest version for this game that
 /// the game the player runs can load, downloaded into `mod-browser/downloads/`, checked against
 /// the index, then moved into place. A mod is `horizon-mods/<id>.hmod`, turned on in
@@ -632,6 +656,7 @@ pub fn install(
     home: &Path,
     progress: &dyn Fn(&str, f32),
 ) -> Result<Vec<installed::Entry>, String> {
+    let _lock = crate::browser::lock_home(home);
     let level = crate::backend::game_mod_api_level();
     install_from(&*index()?, local(), level, project, home, progress)
 }
@@ -648,11 +673,15 @@ fn install_from(
     let p = index
         .project(&project.id)
         .ok_or_else(|| format!("{} isn't in Horizon's registry.", project.title))?;
-    let v = newest(index, p, level)?;
+    let v = fitting(index, p, level, home).map_or_else(|| newest(index, p, level), Ok)?;
     if needs_port(v) {
         return Err(format!("{} {NEEDS_PORT}.", p.name));
     }
-    install_version(index, local, p, v, home, progress).map(|e| vec![e])
+    let entry = install_version(index, local, p, v, home, progress)?;
+    if p.kind == index::Kind::NativeMod {
+        set_chosen(home, &p.id, None)?;
+    }
+    Ok(vec![entry])
 }
 
 /// Downloads the newest version of the registry's data pack `project` into `folder`, checked
@@ -728,6 +757,173 @@ fn needs_newer(v: &index::Version, level: Option<u32>) -> bool {
     matches!((v.api_level, level), (Some(needed), Some(level)) if needed > level)
 }
 
+fn usable(index: &Index, p: &index::Project, v: &index::Version, level: Option<u32>) -> bool {
+    v.game == GAME && index.revoked(&p.id, &v.file.sha256).is_none() && !needs_newer(v, level)
+}
+
+/// Whether a native registry project has a version that fits the Horizon this instance plays,
+/// and the compatibility line for its best version (or newest version when none fits).
+pub fn works_on<'a>(
+    index: &'a Index,
+    instance: &crate::instances::Instance,
+) -> impl Fn(&index::Project) -> Option<(bool, String)> + 'a {
+    let plays = crate::native_fit::plays(instance);
+    let pins = crate::native_fit::pins(&instance.home);
+    let level = crate::backend::game_mod_api_level();
+    move |p| works_on_project(index, p, plays.as_ref()?, &pins, level)
+}
+
+fn works_on_project(
+    index: &Index,
+    project: &index::Project,
+    plays: &crate::native_fit::Plays,
+    pins: &[(String, String)],
+    level: Option<u32>,
+) -> Option<(bool, String)> {
+    if project.kind != index::Kind::NativeMod {
+        return None;
+    }
+    let best = crate::native_fit::best(project, plays, pins, |version| {
+        usable(index, project, version, level)
+    });
+    let version = best.or_else(|| project.versions.iter().find(|version| version.game == GAME))?;
+    let fit = crate::native_fit::fit(
+        &project.id,
+        version.hooks,
+        crate::native_fit::pin_of(version),
+        plays,
+        pins,
+        &version.broken_on,
+    )?;
+    Some((best.is_some(), crate::native_fit::describe(&fit, plays)))
+}
+
+/// [`works_on`] for registry projects, by id, for the search results' compatibility labels.
+pub fn works_lines(
+    ids: &[String],
+    instance: &crate::instances::Instance,
+) -> HashMap<String, (bool, String)> {
+    let Ok(index) = index() else {
+        return HashMap::new();
+    };
+    let works = works_on(&index, instance);
+    ids.iter()
+        .filter_map(|id| Some((id.clone(), works(index.project(id)?)?)))
+        .collect()
+}
+
+/// Native registry versions explicitly picked on a project's Versions tab, by mod id.
+const CHOSEN: &str = "mod-browser/chosen-versions.json";
+
+/// The native mod versions the player picked in game folder `home`.
+pub fn chosen(home: &Path) -> std::collections::BTreeMap<String, String> {
+    fs::read(home.join(CHOSEN))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default()
+}
+
+fn set_chosen(home: &Path, id: &str, version: Option<&str>) -> Result<(), String> {
+    let _lock = crate::browser::lock_home(home);
+    let mut all = chosen(home);
+    let changed = match version {
+        Some(version) => all.insert(id.to_owned(), version.to_owned()).as_deref() != Some(version),
+        None => all.remove(id).is_some(),
+    };
+    if !changed {
+        return Ok(());
+    }
+    let path = home.join(CHOSEN);
+    if let Some(dir) = path.parent() {
+        fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    }
+    let json = serde_json::to_vec_pretty(&all).map_err(|e| e.to_string())?;
+    fs::write(&path, json).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+fn remember_chosen(
+    home: &Path,
+    id: &str,
+    version: &str,
+    recommended: bool,
+) -> Result<(), String> {
+    set_chosen(home, id, (!recommended).then_some(version))
+}
+
+/// Compatibility and recommendation for every version of a native registry project.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Fitted {
+    pub fit: Option<String>,
+    pub works: bool,
+    pub recommended: bool,
+    pub changelog: String,
+}
+
+pub fn fitted(id: &str, instance: &crate::instances::Instance) -> HashMap<String, Fitted> {
+    let Ok(index) = index() else {
+        return HashMap::new();
+    };
+    let Some(project) = index
+        .project(id)
+        .filter(|project| project.kind == index::Kind::NativeMod)
+    else {
+        return HashMap::new();
+    };
+    let Some(plays) = crate::native_fit::plays(instance) else {
+        return HashMap::new();
+    };
+    let pins = crate::native_fit::pins(&instance.home);
+    let level = crate::backend::game_mod_api_level();
+    let recommended = fitting(&index, project, level, &instance.home)
+        .map(|version| version.version.clone());
+    project
+        .versions
+        .iter()
+        .map(|version| {
+            let fit = crate::native_fit::fit(
+                &project.id,
+                version.hooks,
+                crate::native_fit::pin_of(version),
+                &plays,
+                &pins,
+                &version.broken_on,
+            );
+            let works = matches!(
+                fit,
+                Some(crate::native_fit::Fit::Fits | crate::native_fit::Fit::MovesTo { .. })
+            );
+            (
+                version.version.clone(),
+                Fitted {
+                    fit: fit.map(|fit| crate::native_fit::describe(&fit, &plays)),
+                    works,
+                    recommended: recommended.as_deref() == Some(version.version.as_str()),
+                    changelog: version.changelog.clone(),
+                },
+            )
+        })
+        .collect()
+}
+
+fn fitting<'a>(
+    index: &Index,
+    project: &'a index::Project,
+    level: Option<u32>,
+    home: &Path,
+) -> Option<&'a index::Version> {
+    if project.kind != index::Kind::NativeMod {
+        return None;
+    }
+    let instance = crate::instances::list()
+        .into_iter()
+        .find(|instance| instance.home == home)?;
+    let plays = crate::native_fit::plays(&instance)?;
+    let pins = crate::native_fit::pins(home);
+    crate::native_fit::best(project, &plays, &pins, |version| {
+        usable(index, project, version, level)
+    })
+}
+
 /// Installs version `v` of the registry's mod, resource pack or shader pack `p` into the game
 /// folder `home`.
 fn install_version(
@@ -752,13 +948,14 @@ fn install_version_guarded(
     guard: &dyn Fn(&Path) -> Result<(), String>,
     progress: &dyn Fn(&str, f32),
 ) -> Result<installed::Entry, String> {
+    let _lock = crate::browser::lock_home(home);
     let project = project_of(p).ok_or_else(|| format!("{} can't be installed here.", p.name))?;
     if let Some(r) = index.revoked(&p.id, &v.file.sha256) {
         return Err(format!("{} was taken down: {}", p.name, r.reason));
     }
     let native = p.kind == index::Kind::NativeMod;
     let relative = match native {
-        true => format!("{}/{}.hnmod", crate::native_mods::INSTALLED, p.id),
+        true => native_relative(&p.id, &v.file.name),
         false => relative(project.kind, &p.id, &v.file.name)?,
     };
     let mut list = installed::Installed::load(home);
@@ -845,6 +1042,49 @@ fn install_version_guarded(
     Ok(entry)
 }
 
+/// Installs the exact native registry version picked on the project's Versions tab. A version
+/// other than the recommended one stays pinned in `chosen-versions.json` for this game folder.
+pub fn install_chosen(
+    id: &str,
+    version: &str,
+    home: &Path,
+    progress: &dyn Fn(&str, f32),
+) -> Result<installed::Entry, String> {
+    let _lock = crate::browser::lock_home(home);
+    let index = index()?;
+    let project = index
+        .project(id)
+        .filter(|project| project.kind == index::Kind::NativeMod)
+        .ok_or_else(|| format!("{id} isn't a native mod in Horizon's registry."))?;
+    let (version_entry, recommended) = chosen_version(
+        &index,
+        project,
+        version,
+        home,
+        crate::backend::game_mod_api_level(),
+    )?;
+    let entry = install_version(&index, local(), project, version_entry, home, progress)?;
+    remember_chosen(home, id, version, recommended)?;
+    Ok(entry)
+}
+
+fn chosen_version<'a>(
+    index: &Index,
+    project: &'a index::Project,
+    version: &str,
+    home: &Path,
+    level: Option<u32>,
+) -> Result<(&'a index::Version, bool), String> {
+    let selected = project
+        .versions
+        .iter()
+        .find(|entry| entry.version == version)
+        .ok_or_else(|| format!("{} has no version {version}.", project.name))?;
+    let recommended = fitting(index, project, level, home)
+        .is_some_and(|best| best.version == version);
+    Ok((selected, recommended))
+}
+
 /// Whether an update to a native version keeps the old file `old`: a mod that turned native
 /// keeps its `.hmod` until the player builds the game with the new version. The game runs it
 /// meanwhile and skips it once the native one is built in; removing the mod removes both.
@@ -853,10 +1093,13 @@ fn stays(native: bool, old: &str) -> bool {
 }
 
 /// The mod id of an installed mod (`horizon-mods/<id>`, `horizon-mods/<id>.hmod` or
-/// `horizon-native-mods/<id>.hnmod`).
+/// `horizon-native-mods/<id>.hnmod` or `.hmod`).
 pub fn mod_id(entry: &installed::Entry) -> Option<&str> {
     if let Some(rest) = entry.file.strip_prefix(crate::native_mods::INSTALLED) {
-        return rest.strip_prefix('/')?.strip_suffix(".hnmod");
+        let file = rest.strip_prefix('/')?;
+        return file
+            .strip_suffix(".hnmod")
+            .or_else(|| file.strip_suffix(".hmod"));
     }
     let rest = entry.file.strip_prefix(java::MODS_DIR)?.strip_prefix('/')?;
     Some(rest.strip_suffix(".hmod").unwrap_or(rest))
@@ -865,6 +1108,7 @@ pub fn mod_id(entry: &installed::Entry) -> Option<&str> {
 /// Turns the registry's files that were taken down off in the game folder `home`, and says
 /// which. Their files stay, so the player sees them and can remove them.
 pub fn turn_off_revoked(index: &Index, home: &Path) -> Vec<String> {
+    let _lock = crate::browser::lock_home(home);
     let mut out = Vec::new();
     for e in installed::Installed::load(home).entries {
         let hash = e.checksum.strip_prefix("SHA-256:").unwrap_or_default();

@@ -1,7 +1,7 @@
 //! The Mods page: its tabs are the kinds (mods, modpacks, resource packs, shader packs, data
-//! packs). Search Horizon's own registry for what was made for Horizon, or Modrinth (CurseForge:
-//! coming soon) for Java mods, modpacks, resource packs and data packs, and for shader packs when
-//! the instance is Horizon (Java instances expose only their supported file types), see where each comes
+//! packs). Horizon's registry provides native mods, modpacks, resource packs and shader packs;
+//! Modrinth (CurseForge: coming soon) provides Java mods, shader packs, resource packs and data packs. Java
+//! instances expose only their supported file types. See where each comes
 //! from and how well it runs (a Java mod's jar is checked first; a Horizon mod says whether it is
 //! signed and what it may do), install it with its checksum checked, turn Horizon mods on and
 //! off, and update or remove what was installed (`horizon_launcher::browser`). Imported modpacks
@@ -50,6 +50,8 @@ pub(super) enum Event {
     Checked((SourceId, String), Result<Box<Check>, String>),
     /// What a Horizon registry project says before install: signed or not, what it may do.
     About(HashMap<String, Vec<String>>),
+    /// Whether each native registry project builds on the selected instance, and why.
+    Works(HashMap<String, (bool, String)>),
     /// Registry files taken down that the launcher turned off.
     TakenDown(Vec<String>),
     /// What the automatic updates did (`horizon::auto`), and the instances (ids) whose native
@@ -122,6 +124,8 @@ pub(super) struct Mods {
     pub(super) checks: HashMap<(SourceId, String), Checking>,
     /// Horizon registry projects' trust and capabilities, by id ([`horizon::trust_and_capabilities`]).
     pub(super) about: HashMap<String, Vec<String>>,
+    /// Native registry projects' compatibility with the selected instance.
+    pub(super) works: HashMap<String, (bool, String)>,
     /// The project page, filters and images.
     pub(super) browse: super::mods_project::Browse,
     pub(super) tx: Sender<Event>,
@@ -207,6 +211,7 @@ impl Mods {
             shown: None,
             checks: HashMap::new(),
             about: HashMap::new(),
+            works: HashMap::new(),
             browse: Default::default(),
             tx,
             rx,
@@ -400,6 +405,10 @@ impl Launcher {
                     m.about.extend(about);
                     m.results_list.reset();
                 }
+                Event::Works(works) => {
+                    m.works.extend(works);
+                    m.results_list.reset();
+                }
                 Event::AutoUpdated(lines, rebuild) => {
                     m.rebuild.extend(rebuild);
                     if !lines.is_empty() {
@@ -471,6 +480,9 @@ impl Launcher {
                 m.results_list.reset();
             }
             m.installed_list.reset();
+            if !keep {
+                m.works.clear();
+            }
         }
         let query = match m.java_for(m.kind) {
             Some(target) => Query {
@@ -496,6 +508,13 @@ impl Launcher {
             let result = browser::source(source)
                 .ok_or_else(|| format!("{} isn't set up.", source.label()))
                 .and_then(|s| s.search(&query));
+            let works = match (&result, source) {
+                (Ok(found), SourceId::Horizon) => {
+                    let ids: Vec<String> = found.iter().map(|project| project.id.clone()).collect();
+                    horizon::works_lines(&ids, &horizon_launcher::instances::selected())
+                }
+                _ => HashMap::new(),
+            };
             let about: HashMap<String, Vec<String>> = match (&result, source) {
                 (Ok(found), SourceId::Horizon) => found
                     .iter()
@@ -507,6 +526,44 @@ impl Launcher {
             if !about.is_empty() {
                 let _ = tx.send(Event::About(about));
             }
+            if !works.is_empty() {
+                let _ = tx.send(Event::Works(works));
+            }
+        });
+    }
+
+    /// Installs the exact native registry version picked on the project's Versions tab.
+    pub(super) fn mods_install_version(&mut self, id: String, version: String) {
+        if self.mods.busy.is_some() {
+            return;
+        }
+        if !self.settings.native_mods_noticed {
+            self.mods_install(SourceId::Horizon, id, None);
+            return;
+        }
+        self.mods.native_notice = None;
+        self.mods.message = None;
+        self.mods.busy = Some((id.clone(), format!("{id} {version}"), 0.));
+        self.mods.updates.remove(&(SourceId::Horizon, id.clone()));
+        let home = self.mods.home();
+        let instance = self
+            .selected_instance()
+            .map_or_else(|| "Horizon".to_string(), |instance| instance.name.clone());
+        let tx = self.mods.tx.clone();
+        std::thread::spawn(move || {
+            let progress = |line: &str, fraction: f32| {
+                let _ = tx.send(Event::Progress(line.to_owned(), fraction));
+            };
+            let result = horizon::install_chosen(&id, &version, &home, &progress).map(|entry| {
+                trf(
+                    "Installed {mods} into {instance}. Build to play with it.",
+                    &[
+                        ("mods", &format!("{} {}", entry.title, entry.number)),
+                        ("instance", &instance),
+                    ],
+                )
+            });
+            let _ = tx.send(Event::Done(result, false));
         });
     }
 
@@ -1112,6 +1169,24 @@ impl Launcher {
                 this.mods_search(0);
                 cx.notify();
             }));
+        let works_on = self.mods.browse.filters.works_on;
+        let works_toggle = div()
+            .id("mods-works-on")
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .cursor_pointer()
+            .child(switch("mods-works-on-switch", works_on, &t))
+            .child(
+                text(theme::LABEL)
+                    .text_color(t.ink_soft)
+                    .child(tr("Works on this instance")),
+            )
+            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                this.mods.browse.filters.works_on = !this.mods.browse.filters.works_on;
+                this.mods_search(0);
+                cx.notify();
+            }));
         // The kinds both sources serve pick theirs: CurseForge is coming soon there, shown,
         // inert, never searched (like the Microsoft account's "Coming soon").
         // A Java instance's files come from Modrinth, for its version.
@@ -1135,7 +1210,10 @@ impl Launcher {
                     .items_center()
                     .gap(px(12.))
                     .child(self.mods_field(cx))
-                    .when(!registry && !java, |d| d.child(toggle)),
+                    .when(!registry && !java, |d| d.child(toggle))
+                    .when(registry && self.mods.kind == PackKind::Mod, |d| {
+                        d.child(works_toggle)
+                    }),
             )
             .children(source_note)
             .child(filters)
@@ -1465,21 +1543,28 @@ impl Launcher {
                 );
             }
             right = right.child(remove);
+            let from = e
+                .source
+                .shown_for(&e.project)
+                .map(|source| trf("from {source}", &[("source", source)]));
+            let needed = e
+                .dependency
+                .then(|| tr("needed by another pack").to_string());
+            let origin = from.into_iter().chain(needed).collect::<Vec<_>>().join(", ");
             let detail = div()
                 .flex()
                 .flex_col()
                 .child(format!(
-                    "{}{} · {}{} · {}",
+                    "{}{}{} · {}",
                     e.verdict
                         .as_ref()
                         .map(|v| format!("{} · ", tr(v)))
                         .unwrap_or_default(),
                     e.number,
-                    trf("from {source}", &[("source", e.source.label())]),
-                    if e.dependency {
-                        format!(", {}", tr("needed by another pack"))
-                    } else {
+                    if origin.is_empty() {
                         String::new()
+                    } else {
+                        format!(" · {origin}")
                     },
                     e.file
                 ))
@@ -1866,7 +1951,9 @@ impl Launcher {
                 by.push(trf("by {author}", &[("author", &p.author)]));
             }
             by.push(trf("{count} downloads", &[("count", &count(p.downloads))]));
-            by.push(trf("from {source}", &[("source", p.source.label())]));
+            if let Some(source) = p.source.shown_for(&p.id) {
+                by.push(trf("from {source}", &[("source", source)]));
+            }
             if !p.license.is_empty() {
                 by.push(p.license.clone());
             }
@@ -1890,6 +1977,12 @@ impl Launcher {
                         .get(&p.id)
                         .filter(|_| p.source == SourceId::Horizon)
                         .map(|lines| div().text_color(t.ink_soft).child(lines.join(" · "))),
+                )
+                .children(
+                    m.works
+                        .get(&p.id)
+                        .filter(|_| p.source == SourceId::Horizon)
+                        .map(|(_, line)| div().text_color(t.ink_soft).child(line.clone())),
                 );
             let open = p.clone();
             let name = div()
@@ -1976,17 +2069,16 @@ pub(super) fn auto_update(targets: &[AutoTarget]) -> (Vec<String>, Vec<String>) 
     (lines, rebuild)
 }
 
-/// Where a kind's tab searches first: Horizon's registry for mods and shader packs; Modrinth for
-/// resource packs, modpacks and data packs.
+/// The default source for each kind, like the original launcher.
 fn source_for(kind: PackKind) -> SourceId {
     match kind {
-        PackKind::Mod | PackKind::Shader => SourceId::Horizon,
-        PackKind::ResourcePack | PackKind::Modpack | PackKind::DataPack => SourceId::Modrinth,
+        PackKind::Mod | PackKind::Modpack | PackKind::Shader => SourceId::Horizon,
+        PackKind::ResourcePack | PackKind::DataPack => SourceId::Modrinth,
     }
 }
 
-/// Whether a kind's tab picks its source: resource, shader and data packs can use either Horizon's
-/// registry or Modrinth, but Java instances use Modrinth's supported file types only.
+/// Resource, shader and data packs can switch source on Horizon instances;
+/// Java instances expose only the file types they support.
 pub(super) fn switches(kind: PackKind, java: bool) -> bool {
     !java
         && matches!(
@@ -2039,15 +2131,22 @@ mod tests {
     use super::*;
 
     #[test]
-    fn shader_pack_tab_can_switch_between_horizon_and_modrinth() {
+    fn source_switch_matches_the_original_mod_categories() {
         assert_eq!(source_for(PackKind::Shader), SourceId::Horizon);
-        assert!(switches(PackKind::Shader, false));
-        assert!(switches(PackKind::ResourcePack, false));
-        assert!(switches(PackKind::DataPack, false));
+        assert_eq!(source_for(PackKind::Modpack), SourceId::Horizon);
+        assert_eq!(source_for(PackKind::Mod), SourceId::Horizon);
+        assert_eq!(source_for(PackKind::ResourcePack), SourceId::Modrinth);
+        assert_eq!(source_for(PackKind::DataPack), SourceId::Modrinth);
         assert!(!switches(PackKind::Mod, false));
         assert!(!switches(PackKind::Modpack, false));
+        assert!(switches(PackKind::ResourcePack, false));
+        assert!(switches(PackKind::Shader, false));
+        assert!(switches(PackKind::DataPack, false));
+        assert!(!switches(PackKind::Mod, true));
+        assert!(!switches(PackKind::Modpack, true));
         assert!(!switches(PackKind::Shader, true));
         assert!(!switches(PackKind::ResourcePack, true));
+        assert!(!switches(PackKind::DataPack, true));
     }
 
     #[test]

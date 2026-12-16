@@ -15,6 +15,26 @@ pub struct AnimationMetadata {
     pub height: Option<i32>,
     pub frame_time: i32,
     pub interpolate: bool,
+    /// Polytone's `mode`: what drives the animation instead of game ticks.
+    pub mode: Option<ClipMode>,
+}
+
+/// What drives a Polytone animation from its `.png.mcmeta` `mode` field.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ClipMode {
+    DayTime { cycle: i64 },
+    ScreenTime { cycle: i64 },
+    Weather,
+    Expression(String),
+    Unsupported(String),
+}
+
+/// Values read by Polytone-driven animation modes for one frame.
+pub struct ModeInputs<'a> {
+    pub day_time: i64,
+    pub screen_time: i64,
+    pub weather: f32,
+    pub expression: &'a dyn Fn(&str) -> Option<f64>,
 }
 
 fn optional<'a>(object: &Object<'a>, name: &str) -> Option<&'a RawValue> {
@@ -79,6 +99,21 @@ impl AnimationMetadata {
                 .map(|v| serde_json::from_str(v.get()))
                 .transpose()?
                 .unwrap_or(false),
+            mode: optional(&fields, "mode")
+                .and_then(|v| serde_json::from_str::<String>(v.get()).ok())
+                .map(|mode| {
+                    let cycle = optional(&fields, "time_cycle_duration")
+                        .and_then(|v| serde_json::from_str::<f64>(v.get()).ok())
+                        .filter(|c| *c >= 1.0)
+                        .map_or(24_000, |c| c as i64);
+                    match mode.as_str() {
+                        "day_time" => ClipMode::DayTime { cycle },
+                        "weather" => ClipMode::Weather,
+                        "screen_time" => ClipMode::ScreenTime { cycle },
+                        "game_time" | "season" => ClipMode::Unsupported(mode),
+                        _ => ClipMode::Expression(mode),
+                    }
+                }),
         })
     }
 
@@ -129,6 +164,7 @@ impl AnimationMetadata {
             ends,
             duration,
             interpolate: self.interpolate,
+            mode: self.mode.clone(),
         }))
     }
 }
@@ -139,6 +175,7 @@ pub struct AnimationClip {
     ends: Vec<u64>,
     duration: u64,
     interpolate: bool,
+    mode: Option<ClipMode>,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AnimationSample {
@@ -162,6 +199,9 @@ impl AnimationClip {
     pub fn interpolates(&self) -> bool {
         self.interpolate
     }
+    pub fn mode(&self) -> Option<&ClipMode> {
+        self.mode.as_ref()
+    }
 
     /// Random access to the state after `tick` native ticks. Binary search avoids
     /// advancing every missed tick when a render frame takes longer than 50 ms.
@@ -182,5 +222,88 @@ impl AnimationClip {
             needs_draw: self.interpolate || dirty,
             interpolation_millis: ((sub_frame as f32 / duration as f32) * 1000.0) as u32,
         }
+    }
+}
+
+#[cfg(test)]
+mod mode_tests {
+    use super::*;
+
+    fn clip(mcmeta: &str) -> AnimationClip {
+        AnimationMetadata::from_json(mcmeta)
+            .unwrap()
+            .clip(4)
+            .unwrap()
+            .unwrap()
+    }
+
+    fn frame(clip: &AnimationClip, day_time: i64, weather: f32, value: f64) -> u32 {
+        let expression = move |_: &str| Some(value);
+        clip.sample_mode(&ModeInputs {
+            day_time,
+            screen_time: day_time,
+            weather,
+            expression: &expression,
+        })
+        .unwrap()
+        .frame
+    }
+
+    #[test]
+    fn polytone_modes_select_animation_frames() {
+        let day = clip(r#"{"frametime":1,"mode":"day_time"}"#);
+        assert_eq!(
+            [0, 6000, 12_000, 18_000, 30_000].map(|t| frame(&day, t, 0.0, 0.0)),
+            [0, 1, 2, 3, 1]
+        );
+        let screen = clip(r#"{"frametime":1,"mode":"screen_time","time_cycle_duration":200}"#);
+        assert_eq!(
+            [0, 40, 200, 360, 540].map(|t| frame(&screen, t, 0.0, 0.0)),
+            [0, 0, 3, 3, 3]
+        );
+        let weather = clip(r#"{"frametime":1,"mode":"weather"}"#);
+        assert_eq!(
+            [0.0, 1.0, 2.0, 4.0].map(|w| frame(&weather, 0, w, 0.0)),
+            [0, 1, 2, 3]
+        );
+        let expression = clip(r#"{"frametime":1,"mode":"example"}"#);
+        assert_eq!(frame(&expression, 0, 0.0, 0.6), 2);
+        assert_eq!(frame(&expression, 0, 0.0, 2.0), 0);
+    }
+}
+
+impl AnimationClip {
+    /// Select the frame from Polytone's day, screen, weather or expression input.
+    pub fn sample_mode(&self, inputs: &ModeInputs<'_>) -> Option<AnimationSample> {
+        let fraction = match self.mode.as_ref()? {
+            ClipMode::DayTime { cycle } => {
+                inputs.day_time.rem_euclid(*cycle) as f64 / *cycle as f64
+            }
+            ClipMode::ScreenTime { cycle } => {
+                (inputs.screen_time.max(0) as f64 / *cycle as f64).min(1.0 - f64::EPSILON)
+            }
+            ClipMode::Weather => {
+                let index = (inputs.weather.max(0.0) as usize).min(self.sequence.len() - 1);
+                let start = if index == 0 { 0 } else { self.ends[index - 1] };
+                return Some(self.sample(start));
+            }
+            ClipMode::Expression(source) => (inputs.expression)(source)?.rem_euclid(1.0),
+            ClipMode::Unsupported(_) => return None,
+        };
+        Some(self.sample_fraction(fraction))
+    }
+
+    fn sample_fraction(&self, fraction: f64) -> AnimationSample {
+        let time = fraction.clamp(0.0, 1.0) * self.duration as f64;
+        let mut sample = self.sample((time as u64).min(self.duration - 1));
+        let (_, frame_time) = self.sequence[sample.sequence_index];
+        let start = if sample.sequence_index == 0 {
+            0
+        } else {
+            self.ends[sample.sequence_index - 1]
+        };
+        let into = ((time - start as f64) / f64::from(frame_time)).clamp(0.0, 1.0);
+        sample.interpolation_millis = (into * 1000.0) as u32;
+        sample
     }
 }

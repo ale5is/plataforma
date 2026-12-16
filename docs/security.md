@@ -82,10 +82,10 @@ and some are waiting for Ludovic:
   It requires the full release commit to match the title and signed SDK, checks the SDK's pinned Minecraft version,
   and installs the Nightly as a separate imported version. It never changes the selected PavoHorizon client or
   participates in PavoHorizon's update channel.
-  **The changeover:** Nightlies published before this change have no `SHA256SUMS.v2.sig`, so they can't be installed
-  or picked with `--version` any more; they leave GitHub with the 7-day rotation. Until a v2 Nightly exists, a
-  launcher has nothing to update to, so the first Nightly is built right after this merges. A server can still go back
-  to a build it already has with `horizon-server rollback`, which checks nothing it hasn't already checked.
+  **The v2 migration:** Nightlies without `SHA256SUMS.v2.sig` are not importable and leave GitHub with the 7-day
+  rotation. The current import action requires v2 and verifies both the client ZIP and `sdk.json` against the full
+  commit before installing an imported version. A server can still go back to a build it already has with
+  `horizon-server rollback`, which checks nothing it hasn't already checked.
   **When the old signature can go:** once every launcher and server still updating reads v2. PavoHorizon no
   longer runs a launcher-presence collector, so it does not track a live telemetry count. Then drop
   `SHA256SUMS.sig` from nightly-build.yml's

@@ -188,22 +188,61 @@ impl Modpack {
         let mut entry = zip
             .by_name(&format!("{OVERRIDES}{name}"))
             .map_err(|e| format!("{name}: {e}"))?;
-        let target = home.join(name);
-        if let Some(dir) = target.parent() {
-            std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        if !home
+            .symlink_metadata()
+            .map_err(|e| format!("{}: {e}", home.display()))?
+            .is_dir()
+        {
+            return Err(format!("{} is not a regular directory", home.display()));
         }
-        let mut out =
-            std::fs::File::create(&target).map_err(|e| format!("{}: {e}", target.display()))?;
-        let copied = std::io::copy(&mut (&mut entry).take(MAX_OVERRIDE + 1), &mut out)
+        let target = home.join(name);
+        if let Some(parent) = target.parent() {
+            let relative_parent = parent
+                .strip_prefix(home)
+                .map_err(|_| format!("{name}: override escaped its destination"))?;
+            let mut current = home.to_path_buf();
+            for component in relative_parent.components() {
+                let std::path::Component::Normal(part) = component else {
+                    return Err(format!("{name}: invalid override parent"));
+                };
+                current.push(part);
+                match current.symlink_metadata() {
+                    Ok(meta) if meta.is_dir() && !meta.file_type().is_symlink() => {}
+                    Ok(_) => return Err(format!("{} is not a regular directory", current.display())),
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                        std::fs::create_dir(&current)
+                            .map_err(|e| format!("{}: {e}", current.display()))?;
+                    }
+                    Err(error) => return Err(format!("{}: {error}", current.display())),
+                }
+            }
+        }
+        let mut out = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&target)
             .map_err(|e| format!("{}: {e}", target.display()))?;
-        *total += copied;
-        if copied > MAX_OVERRIDE || *total > MAX_OVERRIDES {
+        let result = (|| -> Result<(), String> {
+            let copied = std::io::copy(&mut (&mut entry).take(MAX_OVERRIDE + 1), &mut out)
+                .map_err(|e| format!("{}: {e}", target.display()))?;
+            out.sync_all()
+                .map_err(|e| format!("{}: {e}", target.display()))?;
+            *total = total
+                .checked_add(copied)
+                .ok_or_else(|| "override size overflow".to_owned())?;
+            if copied > MAX_OVERRIDE || *total > MAX_OVERRIDES {
+                return Err(if copied > MAX_OVERRIDE {
+                    format!("{name} is over {} MiB", MAX_OVERRIDE >> 20)
+                } else {
+                    format!("overrides are over {} MiB", MAX_OVERRIDES >> 20)
+                });
+            }
+            Ok(())
+        })();
+        drop(out);
+        if let Err(error) = result {
             let _ = std::fs::remove_file(&target);
-            return Err(if copied > MAX_OVERRIDE {
-                format!("{name} is over {} MiB", MAX_OVERRIDE >> 20)
-            } else {
-                format!("overrides are over {} MiB", MAX_OVERRIDES >> 20)
-            });
+            return Err(error);
         }
         Ok(target)
     }
@@ -300,6 +339,33 @@ sha256 = "0000000000000000000000000000000000000000000000000000000000000000"
         assert_eq!(options, "renderDistance:8\n");
         let corner = home.join(format!("horizon-mods/{STORAGE_DIR}/coords_hud/corner.txt"));
         assert!(corner.is_file());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn failed_override_extraction_never_overwrites_or_leaves_partial_player_files() {
+        let dir = scratch("preserve-player-files");
+        let path = write_pack(
+            &dir,
+            PACK,
+            &[
+                ("overrides/first.txt", b"pack file"),
+                ("overrides/options.txt", b"pack options"),
+            ],
+        );
+        let home = dir.join("home");
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::write(home.join("options.txt"), b"player options").unwrap();
+        let error = Modpack::read(&path)
+            .unwrap()
+            .extract_overrides(&path, &home)
+            .unwrap_err();
+        assert!(error.contains("options.txt"), "{error}");
+        assert_eq!(
+            std::fs::read(home.join("options.txt")).unwrap(),
+            b"player options"
+        );
+        assert!(!home.join("first.txt").exists());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

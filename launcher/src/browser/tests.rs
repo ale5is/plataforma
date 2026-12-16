@@ -135,6 +135,15 @@ fn file_names_must_be_plain() {
         "c:x.zip",
         "x.zip.",
         "x\n.zip",
+        "CON",
+        "NUL.jar",
+        "PRN.zip",
+        "COM1.zip",
+        "COM¹.jar",
+        "LPT³.zip",
+        "safe\u{202E}cod.exe",
+        "zero\u{200B}width.zip",
+        "bom\u{FEFF}.zip",
     ] {
         assert_eq!(safe_name(bad), None, "{bad:?}");
     }

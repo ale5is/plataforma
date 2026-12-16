@@ -63,6 +63,13 @@ pub(super) fn register_standalone_models() {
     horizon_client::models::register_standalone(names);
 }
 
+/// The content packages installed with a native build, beside its executable.
+fn native_content_paths(version: Option<&std::path::Path>) -> Vec<std::path::PathBuf> {
+    version
+        .map(|path| horizon_mods::find(&path.join("native-content")))
+        .unwrap_or_default()
+}
+
 /// `root` with the content mods that are on layered over it
 /// (docs/modpacks.md): their blocks, items, data and assets. Read once at
 /// start, before the resources load; a mod whose content is refused is left
@@ -75,7 +82,18 @@ pub(super) fn content_root(
     use horizon_client::mod_content::{self, ContentMod};
     use horizon_mods::{Capability, Content, Package};
     let here = std::env::current_dir().unwrap_or_default();
-    let mut paths = horizon_mods::find(&here.join(mod_list::DIR));
+    // Content bundled with the native build lives beside its executable. Load it with that
+    // build so the executable and its declared content stay in sync after launcher installation.
+    let version = std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(std::path::Path::to_owned));
+    let native = native_content_paths(version.as_deref());
+    let native_ids: std::collections::BTreeSet<_> = native
+        .iter()
+        .filter_map(|path| Package::read(path).ok().map(|package| package.manifest.id))
+        .collect();
+    let mut paths = native.clone();
+    paths.extend(horizon_mods::find(&here.join(mod_list::DIR)));
     paths.retain(|p| !dev.contains(p));
     paths.extend(dev.iter().cloned());
     let mut known = None;
@@ -88,7 +106,12 @@ pub(super) fn content_root(
             continue;
         };
         let m = &package.manifest;
-        let on = enabled.contains(&m.id) || dev.contains(path);
+        // A legacy copy must not replace the content shipped with this native build, even if
+        // that native mod is disabled. The native bundle itself is enabled by being in the build.
+        if !native.contains(path) && native_ids.contains(&m.id) && !dev.contains(path) {
+            continue;
+        }
+        let on = native.contains(path) || enabled.contains(&m.id) || dev.contains(path);
         if !on
             || !m.capabilities.contains(&Capability::Registries)
             || mods.iter().any(|c| c.id == m.id)
@@ -497,6 +520,29 @@ pub(super) fn living_mod_types()
 mod tests {
     use super::*;
     use std::io::Write;
+
+    #[test]
+    fn native_build_content_is_discovered_beside_its_executable() {
+        let root = std::env::temp_dir().join(format!(
+            "horizon-native-content-{}",
+            std::process::id()
+        ));
+        let package = root.join("native-content/fixture");
+        std::fs::create_dir_all(&package).unwrap();
+        std::fs::write(
+            package.join(horizon_mods::manifest::MANIFEST),
+            "id = \"native_content_fixture\"\nname = \"Native Content Fixture\"\nversion = \"1.0.0\"\napi = \"0.1\"\ncapabilities = [\"registries\"]\n",
+        )
+        .unwrap();
+        let paths = native_content_paths(Some(&root));
+        assert_eq!(paths, [package.clone()]);
+        assert_eq!(
+            horizon_mods::Package::read(&paths[0]).unwrap().manifest.id,
+            "native_content_fixture"
+        );
+        assert!(native_content_paths(None).is_empty());
+        let _ = std::fs::remove_dir_all(root);
+    }
 
     /// A content mod's living type is a mob of its template's species under
     /// its own id, with its own attributes: it saves its id with every field

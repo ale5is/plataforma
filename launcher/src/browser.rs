@@ -14,7 +14,10 @@ pub mod images;
 pub mod installed;
 pub mod java;
 pub mod java_instance;
+pub mod lock;
 pub mod modrinth;
+
+pub use lock::{lock_home, try_lock_home, HomeLockGuard};
 
 use serde::{Deserialize, Serialize};
 
@@ -83,6 +86,15 @@ impl SourceId {
             SourceId::Modrinth => "Modrinth",
             SourceId::CurseForge => "CurseForge",
             SourceId::Horizon => "Horizon",
+        }
+    }
+
+    /// A contributor's Horizon-registry project is attributed to its author;
+    /// only projects made by the Horizon team say "from Horizon".
+    pub fn shown_for(self, id: &str) -> Option<&'static str> {
+        match self {
+            SourceId::Horizon if !horizon::is_official(id) => None,
+            _ => Some(self.label()),
         }
     }
 }
@@ -425,7 +437,32 @@ pub fn safe_name(name: &str) -> Option<&str> {
         && name.chars().all(|c| {
             !c.is_control() && !matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|')
         });
-    ok.then_some(name)
+    // Windows opens a device for CON, NUL.jar, COM1.zip and so on, whatever follows the first dot.
+    let stem = name
+        .split('.')
+        .next()
+        .unwrap_or("")
+        .trim_end()
+        .to_ascii_uppercase();
+    let device = matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        || ["COM", "LPT"].iter().any(|port| {
+            stem.strip_prefix(port).is_some_and(|n| {
+                let mut digits = n.chars();
+                matches!(digits.next(), Some('0'..='9' | '¹' | '²' | '³'))
+                    && digits.next().is_none()
+            })
+        });
+    // Bidirectional and invisible marks can make the displayed file name read as another.
+    let disguised = name.chars().any(|c| {
+        matches!(
+            c,
+            '\u{200B}'..='\u{200F}'
+                | '\u{202A}'..='\u{202E}'
+                | '\u{2066}'..='\u{2069}'
+                | '\u{FEFF}'
+        )
+    });
+    (ok && !device && !disguised).then_some(name)
 }
 
 #[cfg(test)]

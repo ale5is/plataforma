@@ -329,6 +329,16 @@ impl RenderAssets {
             }
             None => crate::model_library::ParsedModels::default(),
         };
+        // CTM rules match sprite identity. Reserve those names before model baking so identical
+        // placeholder textures cannot alias a matched sprite to an unrelated face.
+        let ctm_rules = if draws {
+            horizon_optifine::ctm::load(root)
+        } else {
+            Vec::new()
+        };
+        sprites.keep_apart(crate::connected::ConnectedTextures::matched_sprites(
+            &ctm_rules,
+        ));
         let mut models = if draws {
             let _step = crate::spans::startup::step("core.models_bake");
             crate::models::prepare_with_models(root, registry, &mut sprites, &parsed)?
@@ -368,6 +378,7 @@ impl RenderAssets {
             let mut found = Vec::new();
             crate::connected::ConnectedTextures::load(
                 root,
+                ctm_rules,
                 registry,
                 &mut sprites,
                 |state, face| {

@@ -3,6 +3,7 @@
 use super::*;
 use horizon_launcher::browser::horizon::pack as horizon_pack;
 use horizon_launcher::modpacks::{self, Imported};
+use horizon_launcher::other_launchers::Found;
 use horizon_port_pack::report::Status;
 use std::path::PathBuf;
 
@@ -41,7 +42,8 @@ impl Launcher {
             let log = move |line: String| {
                 let _ = lines.send(Msg::PackLine(line));
             };
-            let result = job(&log);
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| job(&log)))
+                .unwrap_or_else(|_| Err(tr("Something went wrong.").into()));
             let _ = tx.send(Msg::PackDone(result.map(Box::new)));
         });
     }
@@ -132,9 +134,26 @@ impl Launcher {
         self.start_client(tag);
     }
 
+    /// Looks for modpacks in other launchers on a thread; their folders can be slow to read.
+    fn scan_found_packs(&mut self) {
+        if self.found_scanning {
+            return;
+        }
+        self.found_scanning = true;
+        let tx = self.tx.clone();
+        std::thread::spawn(move || {
+            use horizon_launcher::sources::{Folders, Os};
+            let found = Folders::current()
+                .map(|folders| modpacks::found_on_this_computer(Os::current(), &folders))
+                .unwrap_or_default();
+            let _ = tx.send(Msg::FoundPacks(found));
+        });
+    }
+
     /// Reads the imported packs, once (the sidebar and the Modpacks tab both show them).
     pub(super) fn load_packs(&mut self) {
         if self.packs_loaded.is_none() {
+            self.scan_found_packs();
             self.mods.report_list.reset();
             self.packs = modpacks::list();
             self.registry_packs = horizon_pack::list();
@@ -174,10 +193,11 @@ impl Launcher {
                  Horizon ports what it can on this computer, from your own downloads, and plays \
                  the pack as its own profile. Nothing is uploaded or shared.",
             )));
-        let mut page = div()
-            .flex()
-            .flex_col()
-            .gap(px(16.))
+        let mut page = div().flex().flex_col().gap(px(16.));
+        if !self.found_packs.is_empty() {
+            page = page.child(self.found_pack_rows(cx));
+        }
+        page = page
             .child(section_title("Your modpacks", "archive", &t))
             .child(actions);
         if busy || !self.pack_log.is_empty() {
@@ -227,6 +247,49 @@ impl Launcher {
             Some(detail) => page.child(detail),
             None => page,
         }
+    }
+
+    /// Modpacks found in other launchers, ready to import or open if already imported.
+    fn found_pack_rows(&self, cx: &mut Context<Self>) -> Div {
+        let t = self.theme;
+        let mut list = div().flex().flex_col();
+        for (i, found) in self.found_packs.iter().enumerate() {
+            let slug = modpacks::found_slug(found);
+            let id = format!("found-{i}");
+            let right = if self.packs.iter().any(|pack| pack.slug == slug) {
+                button(id, "Open", Kind::Ghost, &t).on_click(cx.listener(
+                    move |this, _: &ClickEvent, _, cx| {
+                        this.pack_open = Some(slug.clone());
+                        this.mods.report_list.reset();
+                        cx.notify();
+                    },
+                ))
+            } else if self.pack_busy {
+                disabled(button(id, "Import", Kind::Secondary, &t))
+            } else {
+                let folder = modpacks::found_folder(found);
+                button(id, "Import", Kind::Secondary, &t).on_click(cx.listener(
+                    move |this, _: &ClickEvent, _, cx| {
+                        let folder = folder.clone();
+                        this.pack_job(move |log| modpacks::import(&folder, log));
+                        cx.notify();
+                    },
+                ))
+            };
+            list = list.child(index_row(
+                i + 1,
+                found.name.clone(),
+                Some(found_detail(found, &t).into_any_element()),
+                Some(right.into_any_element()),
+                &t,
+            ));
+        }
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(8.))
+            .child(section_title("Found on this computer", "folder", &t))
+            .child(list)
     }
 
     /// The modpacks installed from Horizon's registry: each plays its own profile.
@@ -367,14 +430,19 @@ impl Launcher {
                 cx.notify();
             }));
         }
+        let portable_label = if p.portable == 1 {
+            tr("Port 1 mod or data pack").to_string()
+        } else {
+            trf("Port {count} mods and data packs", &[("count", &p.portable.to_string())])
+        };
         let port_label = if p.indexed_resources == 0 {
-            trf("Port {count} mods", &[("count", &p.portable.to_string())])
+            portable_label
         } else if p.portable == 0 {
             format!("Get {} resource packs", p.indexed_resources)
         } else {
             format!(
-                "Port {} mods + {} resource packs",
-                p.portable, p.indexed_resources
+                "{portable_label} + {} resource packs",
+                p.indexed_resources,
             )
         };
         let mut port = button("pack-port", port_label, Kind::Secondary, &t);
@@ -432,7 +500,7 @@ impl Launcher {
         }));
         buttons = buttons.child(play).child(port).child(from).child(remove);
         let mut notes = vec![trf(
-            "Port gets the jars of the {count} mods this computer can port today (content with data \
+            "Port gets the jars of the {count} mods and data packs this computer can port today (content with data \
              and assets only) from the pack's own links, Modrinth, or your folder, and carries \
              them over. The ports stay here, in {folder}.",
             &[
@@ -444,6 +512,14 @@ impl Launcher {
             "{} resource packs available. Enable them in the game's Resource Packs screen.",
             p.resourcepacks
         ));
+        notes.push(if p.datapacks == 1 {
+            tr("1 data pack is installed for newly created worlds.").to_string()
+        } else {
+            trf(
+                "{count} data packs are installed for newly created worlds.",
+                &[("count", &p.datapacks.to_string())],
+            )
+        });
         if let Some(jars) = p.jars() {
             notes.push(jars);
         }
@@ -561,4 +637,10 @@ impl Launcher {
                 .child(list),
         )
     }
+}
+
+fn found_detail(found: &Found, t: &Theme) -> Div {
+    text(theme::CAPTION)
+        .text_color(t.muted)
+        .child(modpacks::found_summary(found))
 }

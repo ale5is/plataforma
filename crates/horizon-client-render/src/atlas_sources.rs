@@ -372,19 +372,29 @@ pub fn generate(
             if width <= 0 || height <= 0 {
                 return None;
             }
-            let mut out = vec![0u8; (width * height * 4) as usize];
+            let (width, height) = (u32::try_from(width).ok()?, u32::try_from(height).ok()?);
+            let (source_width, source_height) = (usize::try_from(w).ok()?, usize::try_from(h).ok()?);
+            let source_len = source_width.checked_mul(source_height)?.checked_mul(4)?;
+            if pixels.len() < source_len {
+                return None;
+            }
+            let out_len = usize::try_from(width)
+                .ok()?
+                .checked_mul(usize::try_from(height).ok()?)?
+                .checked_mul(4)?;
+            let mut out = vec![0u8; out_len];
             for row in 0..height {
                 for col in 0..width {
-                    let (sx, sy) = (x + col, y + row);
+                    let (sx, sy) = (x + i64::from(col), y + i64::from(row));
                     if sx < 0 || sy < 0 || sx >= i64::from(w) || sy >= i64::from(h) {
                         continue;
                     }
-                    let s = ((sy * i64::from(w) + sx) * 4) as usize;
-                    let d = ((row * width + col) * 4) as usize;
+                    let s = (sy as usize * source_width + sx as usize) * 4;
+                    let d = (row as usize * width as usize + col as usize) * 4;
                     out[d..d + 4].copy_from_slice(&pixels[s..s + 4]);
                 }
             }
-            Some((width as u32, height as u32, out))
+            Some((width, height, out))
         }
         SpriteOrigin::Paletted {
             texture,
@@ -549,5 +559,22 @@ mod tests {
         assert_eq!(out[0], 10);
         assert_eq!(out[4], 11);
         assert_eq!(out[8], 14);
+    }
+    #[test]
+    fn unstitch_rejects_a_region_that_cannot_be_allocated() {
+        let load = |_: &str, _: &str| Some((u32::MAX, u32::MAX, vec![0; 4]));
+        let origin = SpriteOrigin::Region {
+            texture: "t".into(),
+            region: Region {
+                sprite: "huge".into(),
+                x: 0.0,
+                y: 0.0,
+                width: f64::MAX,
+                height: f64::MAX,
+            },
+            divisor_x: 1.0,
+            divisor_y: 1.0,
+        };
+        assert!(generate(&origin, &load).is_none());
     }
 }

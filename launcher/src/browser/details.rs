@@ -82,6 +82,8 @@ pub struct Filters {
     pub environment: Option<Environment>,
     /// None: by relevance with search text, else by downloads.
     pub sort: Option<Sort>,
+    /// Only native registry mods with a version that builds on the selected instance.
+    pub works_on: bool,
 }
 
 impl Filters {
@@ -353,6 +355,7 @@ mod tests {
     #[test]
     fn sorts_default_to_relevance_with_text() {
         let f = Filters::default();
+        assert!(!f.works_on);
         assert_eq!(f.sort(""), Sort::Downloads);
         assert_eq!(f.sort("fences"), Sort::Relevance);
         let f = Filters {

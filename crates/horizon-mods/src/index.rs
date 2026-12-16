@@ -176,12 +176,26 @@ pub struct Version {
     /// built before levels.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub api_level: Option<u32>,
+    /// A native mod's hook points version: it builds on any Horizon with this version or later.
+    /// None for pinned native mods, other kinds and indexes predating hook points.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hooks: Option<u32>,
     /// The Minecraft version it is for.
     pub game: String,
+    /// Horizon commits where this native mod version was found not to apply.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub broken_on: Vec<BrokenOn>,
     /// A modpack's mods, as its manifest lists them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub requires: Vec<Requirement>,
     pub file: File,
+}
+
+/// A Horizon commit a native mod version doesn't apply on, with the mixin diagnostic code.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BrokenOn {
+    pub horizon: String,
+    pub code: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -537,6 +551,8 @@ pub struct Facts {
     pub capabilities: Vec<Capability>,
     /// The mod API level a mod's code needs, from the functions it imports.
     pub api_level: Option<u32>,
+    /// A native mod's hook points version, read from `horizon-native.json`.
+    pub hooks: Option<u32>,
     /// The Minecraft version, when the file names one (a modpack does).
     pub game: Option<String>,
     pub requires: Vec<Requirement>,
@@ -554,6 +570,7 @@ impl Facts {
             || self.side != version.side
             || caps != listed
             || version.api_level.is_some() && self.api_level != version.api_level
+            || version.hooks.is_some() && self.hooks != version.hooks
             || self.game.as_ref().is_some_and(|g| *g != version.game)
             || self.requires != version.requires;
         if !differs {
