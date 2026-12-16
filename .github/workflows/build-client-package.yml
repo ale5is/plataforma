@@ -392,6 +392,36 @@ jobs:
           echo "::error::Timed out waiting for resource-pack and renderer validation; refusing to publish."
           exit 1
 
+      - name: Require prepared-resource integration tests to pass before publishing
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          for ((attempt = 1; attempt <= 360; attempt++)); do
+            runs="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/daily-horizon-client-ignored-tests.yml/runs?head_sha=$HEAD_SHA&per_page=20")"
+            check="$(jq -c --arg sha "$HEAD_SHA" '.workflow_runs
+              | map(select(.head_sha == $sha and .head_branch == "main" and .event == "push"))
+              | sort_by(.created_at) | last // empty' <<< "$runs")"
+            if [[ -n "$check" ]]; then
+              status="$(jq -r '.status' <<< "$check")"
+              conclusion="$(jq -r '.conclusion // empty' <<< "$check")"
+              if [[ "$status" == "completed" ]]; then
+                if [[ "$conclusion" == "success" ]]; then
+                  echo "Prepared-resource integration tests passed for $HEAD_SHA."
+                  exit 0
+                fi
+                echo "::error::Prepared-resource integration tests ended with '$conclusion'; refusing to publish."
+                exit 1
+              fi
+            fi
+            echo "Waiting for prepared-resource integration tests for $HEAD_SHA (attempt $attempt/360)..."
+            sleep 15
+          done
+          echo "::error::Timed out waiting for prepared-resource integration tests; refusing to publish."
+          exit 1
+
       - name: Require a strictly newer immutable client release
         shell: bash
         env:

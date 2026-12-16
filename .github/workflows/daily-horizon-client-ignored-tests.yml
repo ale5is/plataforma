@@ -6,6 +6,30 @@ on:
     paths:
       - ".github/workflows/daily-horizon-client-ignored-tests.yml"
       - "tools/ci/ignored-tests/daily-horizon-client.txt"
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/daily-horizon-client-ignored-tests.yml"
+      - ".github/scripts/package-pavohorizon-windows.ps1"
+      - "tools/ci/download-reference-client.sh"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "LICENSE"
+      - "THIRD_PARTY_NOTICES.md"
+      - "crates/**"
+      - "!crates/horizon-release-sign/**"
+      - "mods/horizon/src/**"
+      - "native-hooks.json"
+      - "research-lock.json"
+      - "tools/ci/prepare-pavohorizon-exporters.py"
+      - "tools/ci/verify-pavohorizon-exporters.py"
+      - "tools/ci/reference-client-release-key.txt"
+      - "tools/ci/**"
+      - "!tools/ci/sign_release.sh"
+      - "!tools/ci/ignored-tests/**"
+      - "tools/ci/ignored-tests/daily-horizon-client.txt"
+      - "tools/prepare_native_client.py"
+      - "scripts/**"
   schedule:
     - cron: '23 7 * * *'
   workflow_dispatch:
