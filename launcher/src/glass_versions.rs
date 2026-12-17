@@ -228,8 +228,8 @@ impl Launcher {
                 }
                 for release in available {
                     let tag = release.tag.clone();
-                    let version = tag.strip_prefix("client@").unwrap_or(&tag);
-                    let title = format!("PavoHorizon {version}");
+                    // Show the immutable Git tag verbatim; don't replace `client@` with branding.
+                    let title = tag.clone();
                     let mut line = published(&release.date, &release.time);
                     let right = if self.pavo_installing_tag.as_deref() == Some(tag.as_str()) {
                         self.glass_progress(self.pavo_download_progress, tr("Installing"))

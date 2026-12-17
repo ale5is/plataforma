@@ -591,13 +591,12 @@ impl Launcher {
                     this.menu_closed_at = Some(event.position);
                     cx.notify();
                 }));
-            // The home picker is the PavoHorizon channel, not a list of every upstream
-            // Horizon build already on disk. Keep PavoHorizon installs and explicit local imports;
-            // leave Nightly/base versions installed for existing instances and import workflows.
+            // Keep the PavoHorizon channel, explicit local imports, and the verified upstream
+            // Nightly available directly from Play. Other upstream/base releases stay in Versions.
             for tag in self
                 .installed
                 .iter()
-                .filter(|tag| build_import::is_pavo(tag) || build_import::is_imported(tag))
+                .filter(|tag| build_import::is_home_picker_version(tag))
             {
                 let chosen = self.selected() == Some(tag);
                 let latest = follows.as_ref() == Some(tag);
