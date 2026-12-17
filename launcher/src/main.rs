@@ -1454,11 +1454,18 @@ impl Launcher {
                     self.nightly_import_progress = None;
                     self.importing_build = false;
                     self.installed = backend::installed();
-                    if let Err(error) = result {
-                        self.import_error = Some(error);
-                    } else {
-                        // An upstream Nightly is an optional imported version, never the default.
-                        self.import_error = None;
+                    match result {
+                        Err(error) => self.import_error = Some(error),
+                        Ok(tag) => {
+                            // An upstream Nightly is an optional imported version, never the default.
+                            // Installing its archive only creates the version folder; unlike the
+                            // PavoHorizon package, it does not guarantee that this machine's Mojang
+                            // files and runtime resources have been prepared. Prepare this exact
+                            // Nightly now, without changing the player's selected version, so Use
+                            // followed by Play does not fail with `need_prepared`.
+                            self.import_error = None;
+                            self.prepare_version(tag, backend::MinecraftFrom::Mojang);
+                        }
                     }
                 }
                 Msg::ElySkinDownloaded(target, source, result) => {
