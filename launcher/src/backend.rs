@@ -5006,17 +5006,17 @@ mod tests {
         });
         let release = serde_json::json!({
             "tag_name": "launcher",
-            "name": "PavoHorizon Launcher v1.4.5",
+            "name": "PavoHorizon Launcher v1.4.6",
             "published_at": "2026-12-15T12:00:00Z",
             "assets": [asset]
         });
         let parsed = parse_launcher_channel_release(&release, Some("PavoHorizon-windows-x64.zip"))
             .expect("published unsigned launcher channel with GitHub digest");
-        assert_eq!(parsed.tag, "launcher@1.4.5");
+        assert_eq!(parsed.tag, "launcher@1.4.6");
         let expected = "a".repeat(64);
         assert_eq!(parsed.asset_sha256.as_deref(), Some(expected.as_str()));
         assert!(launcher_update_from(&[parsed.clone()], "launcher@1.4.4").is_some());
-        assert!(launcher_update_from(&[parsed], "launcher@1.4.5").is_none());
+        assert!(launcher_update_from(&[parsed], "launcher@1.4.6").is_none());
 
         let mut no_digest = release;
         no_digest["assets"][0]
@@ -5756,7 +5756,7 @@ mod tests {
         let asset = launcher_asset().unwrap_or("PavoHorizon-windows-x64.zip");
         let release = serde_json::json!({
             "tag_name": "launcher",
-            "name": "PavoHorizon Launcher v1.4.5",
+            "name": "PavoHorizon Launcher v1.4.6",
             "assets": [{
                 "name": asset,
                 "browser_download_url": format!("https://github.com/{REPO}/releases/download/launcher/{asset}"),
@@ -5777,7 +5777,7 @@ mod tests {
             )]
         );
         assert_eq!(releases.len(), 1);
-        assert_eq!(releases[0].tag, "launcher@1.4.5");
+        assert_eq!(releases[0].tag, "launcher@1.4.6");
         let expected = "b".repeat(64);
         assert_eq!(releases[0].asset_sha256.as_deref(), Some(expected.as_str()));
 
