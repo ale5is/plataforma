@@ -131,9 +131,8 @@ fn parse_remote_release(release: &serde_json::Value) -> Result<RemoteRelease, St
     // GitHub's release API percent-encodes `@` in the download URL path, even though
     // the immutable Git tag itself is kept verbatim as `client@X.Y.Z`.
     let download_tag = release_tag.replace('@', "%40");
-    let expected_url = format!(
-        "https://github.com/{REMOTE_REPO}/releases/download/{download_tag}/{REMOTE_ASSET}"
-    );
+    let expected_url =
+        format!("https://github.com/{REMOTE_REPO}/releases/download/{download_tag}/{REMOTE_ASSET}");
     let url = asset["browser_download_url"]
         .as_str()
         .filter(|url| *url == expected_url.as_str())
