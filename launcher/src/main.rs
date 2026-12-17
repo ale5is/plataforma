@@ -1966,15 +1966,14 @@ impl Launcher {
                 .child(format!("Could not check PavoHorizon: {error}")),
             Load::Ready(releases) => match releases.first() {
                 Some(release) => {
-                    let version = release.tag.strip_prefix("client@").unwrap_or("1.0");
                     text(theme::MICRO)
                         .text_color(t.muted)
                         .child(if update_available {
-                            format!("Update available · {version} · {}", release.date)
+                            format!("Update available · {} · {}", release.tag, release.date)
                         } else if installed_pavo {
-                            format!("PavoHorizon {version} installed · {}", release.tag)
+                            format!("{} installed", release.tag)
                         } else {
-                            format!("PavoHorizon {version} · {} · {}", release.tag, release.date)
+                            format!("{} · {}", release.tag, release.date)
                         })
                 }
                 None => text(theme::MICRO)

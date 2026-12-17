@@ -599,13 +599,30 @@ pub fn is_pavo(version: &str) -> bool {
     backend::version_dir(version).join(PAVO_RECORD).is_file()
 }
 
+/// Whether an installed version belongs in the Play page's version picker.
+/// Official upstream Nightlies are selectable alongside PavoHorizon and local imports; other
+/// upstream/base releases remain available from Versions without crowding the home picker.
+pub fn is_home_picker_version(version: &str) -> bool {
+    is_pavo(version) || is_imported(version) || crate::nightly::date_of(version).is_some()
+}
+
+fn pavo_label(record: &serde_json::Value) -> String {
+    if let Some(tag) = record["release_tag"]
+        .as_str()
+        .filter(|tag| is_versioned_client_tag(tag))
+    {
+        return tag.to_owned();
+    }
+    let version = record["display_version"].as_str().unwrap_or("1.0");
+    format!("PavoHorizon {version}")
+}
+
 /// The visible name of a PavoHorizon client or a manually imported build.
 pub fn label(version: &str) -> Option<String> {
     if is_pavo(version) {
         let record = fs::read_to_string(backend::version_dir(version).join(PAVO_RECORD)).ok()?;
         let json: serde_json::Value = serde_json::from_str(&record).ok()?;
-        let version = json["display_version"].as_str().unwrap_or("1.0");
-        return Some(format!("PavoHorizon {version}"));
+        return Some(pavo_label(&json));
     }
     let date = version.strip_prefix(PREFIX)?.get(..10)?;
     if date.len() == 10
@@ -1996,6 +2013,33 @@ mod tests {
             false,
             false
         ));
+    }
+
+    #[test]
+    fn play_picker_includes_official_nightly_and_local_imports() {
+        assert!(is_home_picker_version("nightly-2026-12-13-7ec3f5b"));
+        assert!(is_home_picker_version("imported-2026-12-01-abcdef0"));
+        assert!(!is_home_picker_version("v0.2.97"));
+        assert!(!is_home_picker_version("launcher@1.4.5"));
+    }
+
+    #[test]
+    fn official_pavo_labels_preserve_the_exact_client_release_tag() {
+        assert_eq!(
+            pavo_label(&serde_json::json!({
+                "release_tag": "client@1.0.14",
+                "display_version": "1.0.14"
+            })),
+            "client@1.0.14"
+        );
+        // Older PavoHorizon folders without a versioned client tag keep their legacy label.
+        assert_eq!(
+            pavo_label(&serde_json::json!({
+                "release_tag": "build-2026-12-01",
+                "display_version": "1.0"
+            })),
+            "PavoHorizon 1.0"
+        );
     }
 
     #[test]
