@@ -5,6 +5,10 @@ on:
     branches: [main]
     paths:
       - ".github/workflows/publish-launcher.yml"
+      - "launcher/**"
+      - "crates/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
   push:
     branches:
       - main
@@ -28,6 +32,24 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: rhysd/actionlint@v1.7.7
+
+  test:
+    if: github.event_name == 'pull_request'
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install stable Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Check launcher formatting
+        working-directory: launcher
+        run: cargo fmt --check
+
+      - name: Test the complete launcher suite
+        working-directory: launcher
+        run: cargo test --locked
 
   build:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'

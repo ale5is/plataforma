@@ -40,6 +40,15 @@ launcher/client build separation:
 - **Upstream Nightly signatures** are checked when CI downloads the pinned reference archive
   used to assemble the PavoHorizon package, and when the player explicitly imports the official
   `horizon-rust/horizon` Nightly from Versions (build-specific signature plus signed `sdk.json`).
+  The code-port reference for both launcher and client is the original `horizon-rust/horizon`
+  Nightly snapshot from 2026-11-13, commit `9f42064c11efe7ef3e5ed2baad7ddc2a3b36eea0`.
+  Separately, CI packaging still authenticates the pinned 2026-12-13 Nightly distribution
+  (`7ec3f5b46c2cd06bff377e8080bffef3e7edff19`) as a build-layout input; do not confuse that
+  packaging reference with the source snapshot being ported or change its pin without reviewing
+  package provenance.
+  Do not use GerdaRoot's fork as the source of upstream code, Nightly binaries, signing keys,
+  or the client package's reference distribution. The official upstream signing keys are
+  `crates/horizon-release-sign/upstream-release-keys.txt`.
   Other manually imported external builds remain user-supplied and are not authenticated. Neither
   path signs or authenticates the PavoHorizon `client` release. Native mods take sources and commits
   from this fork, else from upstream (`native_mods::either_repo`, `backend::UPSTREAM_REPO`).

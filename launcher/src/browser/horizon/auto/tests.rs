@@ -179,6 +179,38 @@ fn updates_forward_on_the_same_game_only() {
 }
 
 #[test]
+fn automatic_updates_leave_a_player_chosen_registry_version_untouched() {
+    let dir = scratch("auto-chosen-native");
+    let home = dir.join("home");
+    let old = ruby(&dir, "1.0.0", &["lamp"], &[]);
+    let newer = ruby(&dir, "1.1.0", &["lamp", "ore"], &[]);
+    let index = index_of(&[("1.1.0", GAME, &newer), ("1.0.0", GAME, &old)]);
+    let project = index.project("ruby").unwrap();
+    install_version_guarded(
+        &index,
+        true,
+        project,
+        &project.versions[1],
+        &home,
+        &|_| Ok(()),
+        &|_, _| {},
+    )
+    .unwrap();
+    super::super::set_chosen(&home, "ruby", Some("1.0.0")).unwrap();
+
+    let report = run_with(&index, true, &home, &PLAY, &|_, _| {});
+    assert!(report.updated.is_empty());
+    assert_eq!(
+        installed::Installed::load(&home)
+            .find(SourceId::Horizon, "ruby")
+            .unwrap()
+            .version,
+        "1.0.0"
+    );
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn a_new_version_that_drops_content_is_named() {
     let dir = scratch("auto-dropped");
     let old = ruby(&dir, "1.0.0", &["lamp", "ore"], &["gem"]);

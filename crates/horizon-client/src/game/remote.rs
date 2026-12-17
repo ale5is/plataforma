@@ -868,6 +868,8 @@ impl Game<'_> {
         self.join_world_rest()?;
         if let Err(error) = self.join_server(address, name, None, cookies, lan) {
             log::warn!("Horizon: could not join server: {error}");
+            // A failed transfer must not leave the previous server's packs mounted.
+            self.server_packs_disconnect();
             if self.title.is_none() {
                 self.title = Some(
                     horizon_client::title::Title::new(
@@ -937,7 +939,9 @@ impl Game<'_> {
             },
             |a| (a.name.clone(), a.uuid),
         );
-        self.server_packs_connect(local.is_none().then_some(address), user);
+        // A transfer may carry an empty cookie map; its presence, not its size,
+        // distinguishes it from a fresh connection.
+        self.server_packs_connect_for(local.is_none().then_some(address), user, cookies.is_some());
         let session = match local {
             Some(pipe) => {
                 Session::connect_local(pipe, name, info.clone(), lang.clone(), root.clone())
@@ -1189,6 +1193,14 @@ impl Game<'_> {
 
     /// Disconnect and return to the multiplayer screen (DisconnectedScreen).
     pub(super) fn leave_server(&mut self, reason: Option<String>) -> Result<()> {
+        self.leave_server_with(reason, false)
+    }
+    /// Disconnect the current protocol connection for a transfer. Its server
+    /// packs remain mounted while the destination connection is established.
+    pub(super) fn leave_server_for_transfer(&mut self) -> Result<()> {
+        self.leave_server_with(None, true)
+    }
+    fn leave_server_with(&mut self, reason: Option<String>, transferring: bool) -> Result<()> {
         if reason.is_none() && self.integrated.as_ref().is_some_and(|s| !s.stopped()) {
             return self.begin_closing_save(false);
         }
@@ -1227,7 +1239,7 @@ impl Game<'_> {
         }
         super::lan::forget_sync_data();
         self.gui.atlas.object_skins.clear();
-        self.server_packs_disconnect();
+        self.server_packs_disconnect_for(transferring);
         self.code_of_conduct = None;
         self.reset_tutorial();
         self.close_dialogs();
@@ -1275,6 +1287,9 @@ impl Game<'_> {
         self.pending_uploads.clear();
         if let Some(r) = self.renderer.as_mut() {
             r.clear_sections(self.world.layout());
+        }
+        if transferring {
+            return Ok(());
         }
         let saves = std::env::current_dir()?.join("saves");
         let mut title = horizon_client::title::Title::new(saves.clone(), &self.options.resources)
@@ -2065,8 +2080,13 @@ impl Game<'_> {
                         })
                     });
                     if let Some((address, name, cookies)) = transfer {
-                        self.leave_server(None)?;
-                        self.connect_server_with_cookies(&address, &name, Some(cookies))?;
+                        self.leave_server_for_transfer()?;
+                        if let Err(error) =
+                            self.connect_server_with_cookies(&address, &name, Some(cookies))
+                        {
+                            self.server_packs_disconnect();
+                            return Err(error);
+                        }
                         return Ok(());
                     }
                     let retry = self.reconnect_after(&reason, key.as_deref(), from_server);

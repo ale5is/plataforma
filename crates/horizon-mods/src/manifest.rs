@@ -413,7 +413,16 @@ pub fn find(dir: &Path) -> Vec<PathBuf> {
     let mut found: Vec<PathBuf> = read
         .flatten()
         .map(|e| e.path())
-        .filter(|p| p.extension().is_some_and(|e| e == "hmod") || p.join(MANIFEST).is_file())
+        .filter(|p| {
+            let name = p.file_name().and_then(|name| name.to_str()).unwrap_or("");
+            // Interrupted installs used hidden staging directories such as `.id.part`. Never
+            // expose those partial manifests to the game as installed mods.
+            !(name.starts_with('.')
+                && (name.ends_with(".part")
+                    || name.ends_with(".backup")
+                    || name.starts_with(".staging-")))
+                && (p.extension().is_some_and(|e| e == "hmod") || p.join(MANIFEST).is_file())
+        })
         .collect();
     found.sort();
     found
@@ -521,6 +530,24 @@ capabilities = ["game-read", "hud"]
         let p = Package::read(&path).unwrap();
         assert_eq!(p.manifest.id, "coords_hud");
         assert_eq!(p.wasm.as_deref(), Some(&b"\0asm"[..]));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn find_ignores_interrupted_install_staging_directories() {
+        let dir = std::env::temp_dir().join(format!("horizon-mod-find-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let partial = dir.join(".coords_hud.part");
+        let staging = dir.join(".staging-next");
+        let installed = dir.join("coords_hud");
+        std::fs::create_dir_all(&partial).unwrap();
+        std::fs::create_dir_all(&staging).unwrap();
+        std::fs::create_dir_all(&installed).unwrap();
+        std::fs::write(partial.join(MANIFEST), EXAMPLE).unwrap();
+        std::fs::write(staging.join(MANIFEST), EXAMPLE).unwrap();
+        std::fs::write(installed.join(MANIFEST), EXAMPLE).unwrap();
+
+        assert_eq!(find(&dir), vec![installed]);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

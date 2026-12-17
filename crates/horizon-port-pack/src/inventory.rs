@@ -43,6 +43,13 @@ pub struct Record {
     pub info: Option<JarInfo>,
 }
 
+/// The files that let a classless jar qualify as data-only content.
+fn has_content(info: Option<&JarInfo>) -> bool {
+    info.is_some_and(|i| {
+        i.census.blockstates + i.census.item_models + i.census.recipes + i.census.data_files > 0
+    })
+}
+
 /// The jar of a pack file: the instance's own, or one the user put in
 /// `<work>/jars/`.
 fn jar_of(pack_jar: Option<&PathBuf>, file_name: &str, work: &Path) -> Option<PathBuf> {
@@ -92,7 +99,7 @@ pub fn build(pack: &Pack, cache: &Cache, work: &Path) -> Vec<Record> {
             server: &server,
             categories: &categories,
             classes: census.map(|c| c.classes),
-            has_content: census.is_some_and(|c| c.blockstates + c.item_models + c.recipes > 0),
+            has_content: has_content(info.as_ref()),
         };
         let name = info
             .as_ref()
@@ -226,4 +233,33 @@ pub fn csv(records: &[Record]) -> String {
         out.push_str(&format!("{},{}\n", cells.join(","), r.layer));
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn data_files_make_a_classless_jar_content_for_data_pack_classification() {
+        let info = JarInfo {
+            census: jar::Census {
+                classes: 0,
+                data_files: 1,
+                pack_mcmeta: true,
+                ..jar::Census::default()
+            },
+            ..JarInfo::default()
+        };
+        assert_eq!(
+            classify::rules(&Facts {
+                kind: "mods",
+                client: "required",
+                server: "required",
+                classes: Some(info.census.classes),
+                has_content: has_content(Some(&info)),
+                ..Facts::default()
+            }),
+            ("content", "data", "jar")
+        );
+    }
 }

@@ -45,6 +45,62 @@ fn reads_the_sample_and_keeps_unknown_kinds() {
 }
 
 #[test]
+fn native_fit_fields_are_optional_for_existing_registry_indexes() {
+    let mut old = serde_json::to_value(sample()).unwrap();
+    for project in old["projects"].as_array_mut().unwrap() {
+        for version in project["versions"].as_array_mut().unwrap() {
+            version.as_object_mut().unwrap().remove("hooks");
+            version.as_object_mut().unwrap().remove("broken_on");
+        }
+    }
+    let parsed: Index = serde_json::from_value(old).unwrap();
+    assert!(
+        parsed
+            .projects
+            .iter()
+            .flat_map(|p| &p.versions)
+            .all(|v| { v.hooks.is_none() && v.broken_on.is_empty() })
+    );
+    let mut native = parsed;
+    let version = &mut native.projects[0].versions[0];
+    version.hooks = Some(7);
+    version.broken_on = vec![BrokenOn {
+        horizon: "0123456789abcdef".into(),
+        code: "E_TARGET_NOT_FOUND".into(),
+    }];
+    let expected_broken_on = version.broken_on.clone();
+    let round_trip: Index = serde_json::from_str(&serde_json::to_string(&native).unwrap()).unwrap();
+    assert_eq!(round_trip.projects[0].versions[0].hooks, Some(7));
+    assert_eq!(
+        round_trip.projects[0].versions[0].broken_on,
+        expected_broken_on
+    );
+}
+
+#[test]
+fn a_native_version_checks_its_hook_points_against_the_bundle_manifest() {
+    let mut project = sample().projects[0].clone();
+    project.kind = Kind::NativeMod;
+    project.versions[0].hooks = Some(4);
+    let facts = Facts {
+        api: project.versions[0].api.clone(),
+        hooks: Some(4),
+        ..Facts::default()
+    };
+    assert!(facts.matches(&project, &project.versions[0]).is_ok());
+    let wrong = Facts {
+        hooks: Some(3),
+        ..facts
+    };
+    assert!(
+        wrong
+            .matches(&project, &project.versions[0])
+            .unwrap_err()
+            .contains("isn't what the index lists")
+    );
+}
+
+#[test]
 fn files_pass_against_their_entries() {
     let index = sample();
     let hmod = fixtures().join("coords_hud-0.1.0.hmod");

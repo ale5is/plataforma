@@ -100,6 +100,11 @@ fn stitch_mip_level(sides: &[u32], option: u32) -> u32 {
 }
 
 impl PackAtlas {
+    /// Release the atlas texture before a replacement renderer uploads another copy.
+    pub(super) fn destroy(&self) {
+        self.texture.destroy();
+    }
+
     /// Copies `layers` layers of `arrays` (`split` per array, `sprite` pixels wide, `levels`
     /// mip levels); `None` when the grid is larger than the device allows.
     pub fn new(

@@ -8,7 +8,7 @@ fn upstream_repository_releases_are_neither_game_nor_launcher_updates() {
         date: String::new(),
         time: String::new(),
         asset: Some((
-            "https://github.com/gerdaroot/Horizon-Offline-Launcher/releases/download/v0.2.97/game.zip".into(),
+            "https://github.com/horizon-rust/horizon/releases/download/v0.2.97/game.zip".into(),
             1,
         )),
         asset_sha256: None,
@@ -21,7 +21,7 @@ fn upstream_repository_releases_are_neither_game_nor_launcher_updates() {
         date: String::new(),
         time: String::new(),
         asset: Some((
-            "https://github.com/gerdaroot/Horizon-Offline-Launcher/releases/download/launcher@99.0.0/launcher.zip".into(),
+            "https://github.com/horizon-rust/horizon/releases/download/launcher@99.0.0/launcher.zip".into(),
             1,
         )),
         asset_sha256: None,
@@ -34,16 +34,22 @@ fn upstream_repository_releases_are_neither_game_nor_launcher_updates() {
     assert!(is_upstream_release_url(
         launcher.asset.as_ref().unwrap().0.as_str()
     ));
+    assert!(!is_upstream_release_url(
+        "https://github.com/gerdaroot/Horizon-Offline-Launcher/releases/download/nightly/horizon-windows-x64.zip"
+    ));
     assert!(launcher_update_from(&[launcher], "launcher@1.4.4").is_none());
 }
 
 #[test]
 fn upstream_launcher_game_release_assets_are_never_installable() {
     assert!(is_upstream_release_url(
-        "https://github.com/gerdaroot/Horizon-Offline-Launcher/releases/download/v0.2.97/game.zip"
+        "https://github.com/horizon-rust/horizon/releases/download/v0.2.97/game.zip"
     ));
     assert!(!is_upstream_release_url(
         "https://github.com/ale5is/plataforma/releases/download/client@1.0.13/PavoHorizon-client-windows-x64.zip"
+    ));
+    assert!(!is_upstream_release_url(
+        "https://github.com/gerdaroot/Horizon-Offline-Launcher/releases/download/v0.2.97/game.zip"
     ));
     assert!(!is_upstream_release_url("https://example.test/game.zip"));
 }

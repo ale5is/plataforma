@@ -406,6 +406,13 @@ tool matches on silk touch or shears become `minecraft:tool/can_silk_touch` and
 a bare range as uniform and 26.3 refuses it: 304 of ATM10's carried tables have them (rolls,
 counts, enchantment levels), and before the carry typed them their chests came out empty or short.
 
+A jar classified as content/data with no classes, a `pack.mcmeta` and data files is installed as a
+data pack when the pack targets Minecraft 26.2 or 26.3. A 26.2 pack is upgraded to 26.3 format;
+26.3 packs are copied as they are. They live in `<work>/home/new-world-datapacks/` and the game
+adds them to worlds created in that profile. Existing worlds keep their original data-pack list.
+These jars are excluded from the carried-mod folders, so they load once as data packs. Failed
+installs appear in the coverage report and do not count as available to new worlds.
+
 Blocks and items come from the NeoForge oracle when `<work>/oracle/facts.json` exists (step 6):
 every block the mod registers gets the vanilla template of the same vanilla class and states
 whose shapes, sounds, set type and wood type match best, with the mod's own hardness, blast

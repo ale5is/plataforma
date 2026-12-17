@@ -2703,11 +2703,15 @@ pub fn build(base: &Path, mods: &[ContentMod], out: &Path) -> Result<Vec<String>
 }
 
 /// The root to load: `base` itself with no content, else the mods' overlay
-/// over it, built in `cache/mod-content`.
+/// over it, published below `cache/mod-content` under its content stamp.
 ///
-/// The root is built once and kept: later starts with the same build, base
-/// and mod files reuse it. With ATM10's carried mods a build takes about
-/// 25 s and peaks above 3 GB, more than everything the game keeps.
+/// Each content stamp gets an immutable root. Later starts with the same
+/// build, base and mod files reuse it; another mod set never overwrites a
+/// directory an already-running game may still be reading. Published roots
+/// are intentionally not pruned yet: current readers retain paths, not locks.
+/// Concurrent builds may leave duplicate roots for one stamp, which later
+/// starts reuse. With ATM10's carried mods a build takes about 25 s and peaks
+/// above 3 GB.
 pub fn resource_root(base: &Path, mods: &[ContentMod], cache: &Path) -> Result<PathBuf> {
     if mods
         .iter()
@@ -2715,19 +2719,133 @@ pub fn resource_root(base: &Path, mods: &[ContentMod], cache: &Path) -> Result<P
     {
         return Ok(base.to_owned());
     }
-    let out = cache.join("mod-content");
-    let stamp = stamp(base, mods)?;
-    if fs::read(out.join(STAMP)).is_ok_and(|s| s == stamp.as_bytes()) {
+    let roots = cache.join("mod-content");
+    fs::create_dir_all(&roots)?;
+    let content_stamp = stamp(base, mods)?;
+    // Use the full digest as the directory name; the stamp file is still
+    // checked so a damaged cache entry is never mistaken for this generation.
+    let prefix = content_stamp.as_str();
+    if let Some(out) = existing_root(&roots, prefix, &content_stamp)? {
         // A reused root warns as the build did.
         let warnings = fs::read_to_string(out.join(WARNINGS)).unwrap_or_default();
         warnings.lines().for_each(|w| log::warn!("Horizon: {w}"));
         return Ok(out);
     }
-    for warning in build(base, mods, &out)? {
+    let staging = StagingRoot::new(&roots, prefix);
+    let warnings = build(base, mods, staging.path())?;
+    if stamp(base, mods)? != content_stamp {
+        return Err("mod content changed while its resource root was being built; retry".into());
+    }
+    for warning in warnings {
         log::warn!("Horizon: {warning}");
     }
-    fs::write(out.join(STAMP), stamp)?;
-    Ok(out)
+    fs::write(staging.path().join(STAMP), content_stamp.as_bytes())?;
+    staging.publish(&roots, prefix, &content_stamp)
+}
+
+static MOD_CONTENT_ROOT_SEQUENCE: std::sync::atomic::AtomicU64 =
+    std::sync::atomic::AtomicU64::new(0);
+
+fn unique_root_path(parent: &Path, prefix: &str) -> PathBuf {
+    loop {
+        let sequence = MOD_CONTENT_ROOT_SEQUENCE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let candidate = parent.join(format!("{prefix}-{}-{sequence}", std::process::id()));
+        if fs::symlink_metadata(&candidate).is_err() {
+            return candidate;
+        }
+    }
+}
+
+fn root_matches(root: &Path, stamp: &str) -> bool {
+    fs::symlink_metadata(root).is_ok_and(|meta| meta.file_type().is_dir())
+        && fs::read(root.join(STAMP)).is_ok_and(|saved| saved == stamp.as_bytes())
+}
+
+fn existing_root(roots: &Path, prefix: &str, stamp: &str) -> Result<Option<PathBuf>> {
+    let canonical = roots.join(prefix);
+    if root_matches(&canonical, stamp) {
+        return Ok(Some(canonical));
+    }
+    let suffix = format!("{prefix}-");
+    for entry in fs::read_dir(roots)? {
+        let entry = entry?;
+        if entry.file_type()?.is_dir()
+            && entry.file_name().to_string_lossy().starts_with(&suffix)
+            && root_matches(&entry.path(), stamp)
+        {
+            return Ok(Some(entry.path()));
+        }
+    }
+    Ok(None)
+}
+
+/// Builds away from published roots. An error removes only the staging
+/// directory; a successful rename publishes the complete generation at once.
+struct StagingRoot {
+    path: PathBuf,
+    published: bool,
+}
+
+impl StagingRoot {
+    fn new(roots: &Path, prefix: &str) -> Self {
+        Self {
+            path: unique_root_path(roots, &format!(".staging-{prefix}")),
+            published: false,
+        }
+    }
+
+    fn path(&self) -> &Path {
+        &self.path
+    }
+
+    fn publish(self, roots: &Path, prefix: &str, stamp: &str) -> Result<PathBuf> {
+        self.publish_with_hook(roots, prefix, stamp, || {})
+    }
+
+    #[cfg(test)]
+    fn publish_with_barrier_for_test(
+        self,
+        roots: &Path,
+        prefix: &str,
+        stamp: &str,
+        barrier: &std::sync::Barrier,
+    ) -> Result<PathBuf> {
+        self.publish_with_hook(roots, prefix, stamp, || {
+            barrier.wait();
+        })
+    }
+
+    fn publish_with_hook<F>(
+        mut self,
+        roots: &Path,
+        prefix: &str,
+        stamp: &str,
+        before_publish: F,
+    ) -> Result<PathBuf>
+    where
+        F: FnOnce(),
+    {
+        if let Some(existing) = existing_root(roots, prefix, stamp)? {
+            return Ok(existing);
+        }
+        // Every publisher gets a fresh destination. If two processes build
+        // the same stamp at once, both complete safely; the next start reuses
+        // either immutable generation. This avoids platform-specific rename
+        // replacement semantics entirely.
+        before_publish();
+        let target = unique_root_path(roots, prefix);
+        fs::rename(&self.path, &target)?;
+        self.published = true;
+        Ok(target)
+    }
+}
+
+impl Drop for StagingRoot {
+    fn drop(&mut self) {
+        if !self.published {
+            let _ = fs::remove_dir_all(&self.path);
+        }
+    }
 }
 
 /// In a root built by [`build`]: its warnings, one per line.

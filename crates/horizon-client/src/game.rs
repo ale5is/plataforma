@@ -12571,6 +12571,15 @@ impl Game<'_> {
                 }
             }
         }
+        // A new world opened without Create World (`--world`, the control socket) gets the
+        // data packs this game folder supplies to every new world.
+        if create.is_none() {
+            let game_dir = std::env::current_dir()?;
+            let world = game_dir.join("saves").join(folder);
+            if let Err(e) = horizon_client::datapack::install_new_world_packs(&game_dir, &world) {
+                log::warn!("Horizon: data packs for {folder}: {e}");
+            }
+        }
         // IntegratedServer.initServer's line, which other launchers read in `latest.log` to
         // offer the world again.
         horizon_client::logging::write_as(
@@ -20650,6 +20659,7 @@ fn load_resources(
     // server thread's (horizon_threads::jobs), sized before any world opens.
     horizon_threads::jobs::configure(threads);
     horizon_client::sprites::set_texture_budget(settings.horizon.texture_budget_mib);
+    horizon_client::sprites::set_pbr_budget(settings.horizon.pbr_budget_mib);
     horizon_client::sprites::set_labpbr_maps(shader_packs::picks_material_pack(settings));
     // Stage A: the menu bundle (atlas and panorama). With a loading screen it is
     // published at once so the title screen can appear while the world bundle
@@ -22005,6 +22015,9 @@ fn run_loading(
     started: Instant,
 ) -> Result<()> {
     let progress = Progress::new();
+    // The loader starts before the event loop builds the loading renderer. Let its first sprite
+    // plan wait for the adapter limits, so capable GPUs can use sixteen arrays on the first load.
+    horizon_client::gfx::expect_sprite_adapter();
     let (receiver, loader) =
         startup_menu::spawn_loader(&options, &settings, &vanilla_root, started, &progress)?;
     let menu = startup_menu::StartupMenu::new(&options, pack_error.as_deref())?;

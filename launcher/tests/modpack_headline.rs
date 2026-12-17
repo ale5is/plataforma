@@ -23,6 +23,7 @@ fn row(class: &str, tier: &str, status: Status) -> Row {
         reason: String::new(),
         plain: String::new(),
         waiting: 0,
+        old_layout: false,
     }
 }
 
@@ -38,6 +39,7 @@ fn pack_with(rows: Vec<Row>) -> Imported {
         portable: 0,
         resourcepacks: 0,
         indexed_resources: 0,
+        datapacks: 0,
     }
 }
 
@@ -120,4 +122,22 @@ fn row_explanations_keep_the_coverage_reports_english_and_dependency_counts() {
     .unwrap();
     assert_eq!(row_plain(&old), "An explanation from another build.");
     assert!(row_plain(&row("library", "none", Status::NotNeeded)).is_empty());
+
+    let mut old_layout = row("content", "data", Status::NotYet);
+    old_layout.old_layout = true;
+    old_layout.plain = horizon_port_pack::carry::OLD_LAYOUT.into();
+    assert_eq!(row_plain(&old_layout), horizon_port_pack::carry::OLD_LAYOUT);
+
+    let mut data_pack = row("content", "data", Status::Ported);
+    data_pack.plain = "Installed as a data pack for newly created worlds.".into();
+    assert_eq!(row_plain(&data_pack), data_pack.plain);
+    data_pack.plain = "Installed as a data pack for new worlds, but some content was not preserved; see the technical detail."
+        .into();
+    assert_eq!(row_plain(&data_pack), data_pack.plain);
+    data_pack.plain =
+        "It could not be installed as a data pack for new worlds: no pack.mcmeta.".into();
+    assert_eq!(
+        row_plain(&data_pack),
+        "It could not be installed as a data pack for new worlds: no pack.mcmeta."
+    );
 }

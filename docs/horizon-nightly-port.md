@@ -1,81 +1,58 @@
-# Port de Horizon Nightly a PavoHorizon
+# Port del launcher y cliente oficiales de Horizon Nightly
 
-La workflow `.github/workflows/game.yml` sigue el método de `gerdaroot/Horizon-Offline-Launcher` para Windows x64:
+La fuente de referencia es exclusivamente el proyecto original [`horizon-rust/horizon`](https://github.com/horizon-rust/horizon): su launcher y su cliente. No se usa `gerdaroot/Horizon-Offline-Launcher` como fuente de código, binarios Nightly ni base de empaquetado.
 
-1. Descarga el paquete Windows de la release upstream seleccionada (por defecto, `nightly-2026-11-22`).
-2. Compila `horizon-client.exe` desde el código de este fork.
-3. Sustituye solamente `horizon-client.exe` dentro del paquete upstream.
-4. Publica el paquete resultante como artefacto de GitHub Actions `PavoHorizon-Windows-x64`.
+## Fuente de código del port
 
-## Por qué queda como artefacto y no como release automática
+- Release: `horizon-rust/horizon` → tag `nightly`.
+- Snapshot: `Nightly 2026-12-13`.
+- Commit completo: `7ec3f5b46c2cd06bff377e8080bffef3e7edff19`.
+- Este es el código original del launcher y cliente que se compara y porta a PavoHorizon.
 
-`ale5is/plataforma` es un repositorio privado. El launcher consulta las releases sin credenciales de usuario y descarga los assets desde sus URL públicas; por eso no puede leer una release alojada en este repositorio privado. Tampoco tenemos permisos de escritura en `gerdaroot/Horizon-Offline-Launcher` para publicar allí la build.
+## Referencia de distribución CI
 
-Por esa razón esta rama conserva `REPO = gerdaroot/Horizon-Offline-Launcher` y no cambia el canal público del launcher por una URL privada. No se debe publicar una release aquí y asumir que el launcher podrá descargarla.
+El empaquetado Windows x64 usa el mismo snapshot oficial, fijado para reproducibilidad:
 
-## Ejecutar la compilación
+- Release: `horizon-rust/horizon` → tag `nightly`.
+- Build: `Nightly 2026-12-13 · 7ec3f5b`.
+- Versión: `nightly-2026-12-13-7ec3f5b`.
+- Commit completo: `7ec3f5b46c2cd06bff377e8080bffef3e7edff19`.
+- Distribución Windows x64: `horizon-windows-x64.zip`.
+- SDK firmado: `sdk.json`.
 
-En GitHub:
-1. Abrir **Actions → Build PavoHorizon from a Horizon Nightly**.
-2. Elegir **Run workflow**.
-3. Dejar `upstream = nightly-2026-11-22`.
-4. Mantener `allow_unverified_mixed_client = false` para el flujo normal.
+El commit se fija deliberadamente en `tools/ci/download-reference-client.sh`. Si el canal `nightly` se
+mueve, la compilación falla en vez de empaquetar silenciosamente otra versión. Para actualizar el pin
+hay que cambiar la versión/commit fijados, comprobar las claves upstream y revisar el SDK antes de
+publicar.
 
-La workflow se detiene deliberadamente antes de descargar y compilar si no se confirma el modo experimental. Si se activa `allow_unverified_mixed_client = true`, se permite construir un paquete de diagnóstico no verificado; no debe instalarse como actualización normal.
+## Verificación de la distribución
 
-La workflow no publica una release ni cambia automáticamente la versión que el launcher ofrece.
+`tools/ci/download-reference-client.sh` descarga la distribución fijada de empaquetado, `sdk.json`,
+`SHA256SUMS`, `SHA256SUMS.sig` y `SHA256SUMS.v2.sig`. Comprueba:
 
-## Auditoría de compatibilidad del 22/11
+1. Tag, título, fecha y commit exactos de la release oficial.
+2. URL, tamaño y SHA-256 que GitHub registra para el ZIP y el SDK.
+3. SHA-256 de ambos archivos contra el manifiesto firmado.
+4. Firmas de canal y de build (`nightly-<fecha>-<commit>`) contra las claves oficiales fijadas en `crates/horizon-release-sign/upstream-release-keys.txt`.
+5. `sdk.json`: schema 1, Minecraft 26.3, fecha/commit exactos y `package_format` válido.
 
-Se compararon los manifiestos del workspace y del paquete `horizon-client` de esta rama con los de `horizon-rust/horizon` en `nightly-2026-11-22`. No son la misma base de código:
+Solo después de superar todas las comprobaciones exporta la ruta del ZIP para el empaquetador. `package-pavohorizon-windows.ps1` exige esa procedencia, conserva los archivos de distribución que no reemplaza y comprueba sus hashes antes y después de crear el ZIP. `PavoHorizon-BUILD.json` registra repositorio, tag, versión, commit y hashes del ZIP/SDK upstream.
 
-- El workspace upstream declara Rust `1.95`; esta rama declara `1.85` en el workspace y `1.90` en `horizon-client`.
-- El cliente upstream depende de crates que no están en el workspace de esta rama, entre ellos `horizon-game-discovery`, `horizon-hooks`, `horizon-mod-runtime`, `horizon-mod-vocab`, `horizon-gameplay`, `horizon-client-gameplay`, `horizon-engine-slots` y `horizon-java-properties`.
-- Esta rama conserva una arquitectura anterior con `horizon-mods` y otras dependencias propias.
+## Separación de instalaciones y releases
 
-Por lo tanto, **reemplazar solamente `horizon-client.exe` no equivale a portar la Nightly 22/11**. El binario de esta rama podría no compartir los contratos internos, recursos o expectativas del paquete upstream. El resultado no se considera compatible hasta integrar los cambios necesarios del cliente y sus crates, compilar en Windows x64 y probar el inicio real.
+- El launcher permite importar el Nightly oficial actual como una versión externa independiente. La
+  importación verifica firma v2 y SDK firmado; no reemplaza ni selecciona automáticamente la instalación
+  PavoHorizon. También se pueden importar builds locales mediante el selector de archivos.
+- El paquete publicado sigue siendo el cliente PavoHorizon compilado desde este repositorio. El archivo oficial upstream se usa como distribución base para conservar su layout y archivos auxiliares; se sustituyen los binarios/preparadores que pertenecen a PavoHorizon.
+- Las versiones PavoHorizon se publican con tags inmutables `client@MAJOR.MINOR.PATCH`. Las versiones Nightly importadas quedan separadas.
+- Cambios del cliente activan la compilación del cliente; cambios exclusivos del launcher no deben compilarlo. Los workflows de ambos componentes permanecen aislados.
 
-La workflow ahora es manual y bloquea por defecto la creación del paquete mixto. También registra la fecha y el SHA corto de la release upstream seleccionada, en vez de confundirlos con la fecha y el commit de esta rama.
+## Port selectivo
 
-## Próxima fase del port
+El port no reemplaza archivos completos del upstream ni descarta las correcciones propias de PavoHorizon. Cada corrección se compara con el código Nightly, se adapta al árbol actual y se valida por separado. Los cambios de controles/HUD que el usuario ya corrigió no se reabren; la hotbar y sus texturas se mantienen intactas.
 
-1. Identificar el commit base exacto de esta rama respecto de Horizon.
-2. Comparar los cambios upstream desde esa base hasta `nightly-2026-11-22`, priorizando workspace, cliente, renderizador, hooks/mod runtime y recursos.
-3. Portar los cambios compatibles por grupos pequeños, preservando los cambios PavoHorizon.
-4. Ejecutar pruebas y compilación Windows x64; después validar el arranque y la carga de un mundo.
+Correcciones concretas recuperadas de `Nightly 2026-12-13`:
 
-
-## Primer port selectivo de rendimiento: D3D12 (Windows)
-
-Se portó de forma aislada el arreglo upstream de Horizon commit `f3710195` (22/11, `bug(rendering): DX12 texture uploads stop leaking intermediate buffers`), sin sustituir el cliente ni actualizar el workspace completo.
-
-Cambios aplicados:
-
-- `third_party/wgpu-hal/src/dx12/command.rs`: al reiniciar el encoder, se recuperan las asignaciones de los buffers intermedios de copias de textura mediante `DeviceAllocationContext::free_resource`, en lugar de descartar solo los recursos.
-- `crates/horizon-client-render/src/gfx/upload.rs`: la reserva del offset de staging para copias buffer-a-textura usa alineación de colocación de 512 bytes, manteniendo el padding de filas de wgpu por separado.
-- `Cargo.toml` y `THIRD_PARTY_NOTICES.md`: se documenta el arreglo en el wgpu-hal vendorizado.
-
-**Por qué se eligió primero:** es una corrección localizada en la ruta DX12 y en el código de subida de texturas, no requiere incorporar los nuevos crates de gameplay/mod runtime de la Nightly. Es pertinente para Windows y puede evitar crecimiento de memoria por asignaciones intermedias que no se liberaban correctamente.
-
-**Límites de verificación:** el cambio está portado en el código, pero todavía no se ha ejecutado `cargo check`, la compilación Windows x64, pruebas gráficas ni una sesión de juego en el equipo Ryzen 5 5600G. No se atribuye una mejora de FPS ni una reducción medida de RAM a PavoHorizon hasta realizar benchmarks antes/después. El commit upstream describe la corrección; no es una medición de esta rama.
-
-
-## Optimización selectiva de consultas de oclusión
-
-Se portó de forma acotada una parte del commit upstream `cb213235` (`perf(render): contiguous ColumnSlab and zero-alloc scratch in cave occlusion graph`): `Graph::contains` consulta ahora el bitset compacto `bits` mediante `is_reached`, en vez de leer el byte correspondiente en `directions`. El bitset ya se mantiene sincronizado por `set_reached`; no se cambió el algoritmo de recorrido ni el almacenamiento de columnas.
-
-Se dejó fuera deliberadamente la reestructuración completa de `Columns`/ `ColumnSlab`, la cuadrícula toroidal y los buffers de búsqueda reutilizables. Esa parte modifica muchas rutas de inserción, eliminación, colisiones y búsqueda, y requiere portar sus pruebas diferenciales e invariantes como un bloque independiente.
-
-**Verificación pendiente:** el cambio está guardado en esta rama, pero aún requiere `cargo test --locked -p horizon-client-render --lib` y `cargo check --locked -p horizon-client --bin horizon-client` en Windows antes de considerarse validado. No se atribuye una mejora medida de FPS a PavoHorizon.
-
-## Siguiente orden de integración
-
-1. Ejecutar **Actions → Verify PavoHorizon render port (Windows)**. La workflow nueva comprueba el cliente Windows x64 con `cargo check` y ejecuta los tests de `horizon-client-render`.
-2. Revisar cualquier fallo de compilación antes de portar otro bloque.
-3. Validar el comportamiento de liberación de recursos en D3D12 y comparar memoria/FPS antes y después en el mismo escenario.
-4. Portar después mejoras de HUD y renderizado por separado, midiendo cada grupo y sin mezclar todavía la reestructuración completa de gameplay/mod runtime.
-
-
-## Estado de CI observado
-
-La workflow `Verify PavoHorizon render port (Windows)` se activó en el commit `9e7e4f2`, pero el job terminó en `failure` aproximadamente cuatro segundos después de iniciarse y GitHub no expuso pasos ejecutados ni logs descargables desde la conexión disponible. Por eso el resultado **no permite concluir que el código haya fallado al compilar**; tampoco permite considerar la compilación aprobada. Hay que revisar la anotación del check en GitHub Actions para conocer la causa del fallo de ejecución y, cuando el runner esté disponible, repetir la validación.
+- `crates/horizon-client-render/src/zip.rs`: conserva el recuento autoritativo Zip64 en packs con más de 65.535 entradas; evita truncar el directorio central al normalizar el END de Java. Incluye un fixture con 65.538 entradas y comprobación por apertura desde memoria y archivo.
+- `crates/horizon-client/src/game/remote.rs` y `game/server_packs.rs`: una transferencia entre servidores conserva la pila, la cola de descargas y el consentimiento de los packs; un fallo al conectar el destino vuelve a la limpieza normal.
+- `launcher/src/native_mods.rs`: al sincronizar fuentes cambiadas para compilar mods nativos, fija su mtime a la hora actual. Evita que Cargo reutilice artefactos antiguos cuando el checkout de origen tiene marcas de tiempo anteriores (#10421).

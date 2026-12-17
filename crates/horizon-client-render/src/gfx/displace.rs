@@ -9,6 +9,7 @@
 //! displaced pipeline draws one instance a quad.
 
 use crate::mesher::TerrainVertex;
+use wgpu::util::DeviceExt;
 
 /// The solid quads the grid can draw a frame, and the sections they come from.
 const MAX_QUADS: u64 = 1 << 16;
@@ -27,12 +28,20 @@ pub const RELIEF: &str = "
 override horizon_displace_distance: f32 = 0.0;
 // The mean LabPBR height of a sprite: its normal map's last mip level (1 without one).
 fn horizon_relief_mean(layer: u32) -> f32 {
-    if textureDimensions(horizon_pbr_normals).x <= 1u
-        || layer >= textureNumLayers(horizon_pbr_normals) {
+    let dims = textureDimensions(horizon_pbr_normals);
+    if dims.x <= 1u || layer / textureNumLayers(horizon_pbr_normals) >= dims.y / dims.x {
         return 1.0;
     }
     let top = i32(textureNumLevels(horizon_pbr_normals)) - 1;
-    return textureLoad(horizon_pbr_normals, vec2(0i), i32(layer), top).a;
+    return horizon_relief_load(vec2(0i), layer, top);
+}
+// A height map's texel `i` of mip level `lod`; past the device's layers per array the arrays
+// stand one under the other, a sprite's height each (`gfx.rs` `native_pbr_maps`).
+fn horizon_relief_load(i: vec2<i32>, layer: u32, lod: i32) -> f32 {
+    let per = textureNumLayers(horizon_pbr_normals);
+    let side = i32(textureDimensions(horizon_pbr_normals, lod).x);
+    let row = vec2(0, i32(layer / per) * side);
+    return textureLoad(horizon_pbr_normals, i + row, i32(layer % per), lod).a;
 }
 // The quads the grid redraws near the camera (`PICK`): opaque, on a texture whose height
 // varies.
@@ -87,23 +96,22 @@ fn horizon_displace_corner(quad: u32, i: u32, step: f32) -> HorizonDisplaceCorne
 }
 // The height map at `uv`, filtered between the texels of mip level `lod`.
 fn horizon_displace_height(uv: vec2<f32>, layer: u32, lod: i32) -> f32 {
-    let size = vec2<i32>(textureDimensions(horizon_pbr_normals, lod));
+    let size = vec2<i32>(i32(textureDimensions(horizon_pbr_normals, lod).x));
     let p = clamp(uv, vec2(0.0), vec2(1.0)) * vec2<f32>(size) - 0.5;
     let i = vec2<i32>(floor(p));
     let f = p - floor(p);
     let m = size - 1;
-    let l = i32(layer);
-    let a = textureLoad(horizon_pbr_normals, clamp(i, vec2(0), m), l, lod).a;
-    let b = textureLoad(horizon_pbr_normals, clamp(i + vec2(1, 0), vec2(0), m), l, lod).a;
-    let c = textureLoad(horizon_pbr_normals, clamp(i + vec2(0, 1), vec2(0), m), l, lod).a;
-    let d = textureLoad(horizon_pbr_normals, clamp(i + vec2(1, 1), vec2(0), m), l, lod).a;
+    let a = horizon_relief_load(clamp(i, vec2(0), m), layer, lod);
+    let b = horizon_relief_load(clamp(i + vec2(1, 0), vec2(0), m), layer, lod);
+    let c = horizon_relief_load(clamp(i + vec2(0, 1), vec2(0), m), layer, lod);
+    let d = horizon_relief_load(clamp(i + vec2(1, 1), vec2(0), m), layer, lod);
     return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
 }
 // The height map's texel at `uv` of mip level `lod`.
 fn horizon_displace_texel(uv: vec2<f32>, layer: u32, lod: i32) -> f32 {
-    let size = vec2<i32>(textureDimensions(horizon_pbr_normals, lod));
+    let size = vec2<i32>(i32(textureDimensions(horizon_pbr_normals, lod).x));
     let i = clamp(vec2<i32>(uv * vec2<f32>(size)), vec2(0), size - 1);
-    return textureLoad(horizon_pbr_normals, i, i32(layer), lod).a;
+    return horizon_relief_load(i, layer, lod);
 }
 struct HorizonDisplacePoint {
     // Where it is drawn, and where it lies on the flat face (both camera-relative).
@@ -323,15 +331,18 @@ fn outside(lo: vec3<f32>, hi: vec3<f32>) -> bool {
         return;
     }
     let quad = section.first + id.x;
-    // As `horizon_displaced_layer`: opaque, with a LabPBR height that varies.
+    // As `horizon_displaced_layer`: opaque, with a LabPBR height that varies; past the
+    // device's layers per array the arrays stand one under the other (`horizon_relief_load`).
     let layer = vertices[quad * 24u + 4u] & 0xffffu;
     let l = layer & 0x7fffu;
-    if (layer & 0x8000u) == 0u || textureDimensions(normals).x <= 1u
-        || l >= textureNumLayers(normals) {
+    let dims = textureDimensions(normals);
+    let per = textureNumLayers(normals);
+    if (layer & 0x8000u) == 0u || dims.x <= 1u || l / per >= dims.y / dims.x {
         return;
     }
     let top = i32(textureNumLevels(normals)) - 1;
-    if textureLoad(normals, vec2(0i), i32(l), top).a >= 0.998 {
+    let row = i32((l / per) * textureDimensions(normals, top).x);
+    if textureLoad(normals, vec2(0i, row), i32(l % per), top).a >= 0.998 {
         return;
     }
     let p0 = corner(quad, 0u, section.origin.xyz);
@@ -527,11 +538,12 @@ impl Displacement {
                 U::UNIFORM | U::COPY_DST,
             );
             let picked = buffer("Displacement picks", MAX_QUADS * 8, U::STORAGE);
-            let draw = buffer(
-                "Displacement draw",
-                16,
-                U::STORAGE | U::INDIRECT | U::COPY_DST,
-            );
+            let mut draw_usage = U::STORAGE | U::INDIRECT | U::COPY_DST;
+            #[cfg(test)]
+            {
+                draw_usage |= U::COPY_SRC;
+            }
+            let draw = buffer("Displacement draw", 16, draw_usage);
             let pick_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("Displacement pick"),
                 layout: &pick_layout,
@@ -687,6 +699,8 @@ impl Displacement {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
     #[test]
     fn a_stepped_grid_has_a_top_and_two_walls_a_cell_and_the_first_edges() {
         assert_eq!(super::grid_vertices(16, false), 16 * 16 * 6);
@@ -703,5 +717,100 @@ mod tests {
         )
         .validate(&module)
         .unwrap_or_else(|e| panic!("{}", e.emit_to_string(super::PICK)));
+    }
+
+    /// The pick sees a relief map in the second stacked array, not just the first array's
+    /// layers. A flat layer in array 0 stays on the flat terrain; relief in array 1 is picked.
+    #[test]
+    fn the_pick_reads_heights_past_the_first_array() {
+        use wgpu::util::DeviceExt;
+        let instance = crate::gfx::test_gpu::instance();
+        let Some((device, queue)) =
+            pollster::block_on(instance.request_adapter(&Default::default()))
+                .ok()
+                .and_then(|adapter| {
+                    pollster::block_on(adapter.request_device(&Default::default())).ok()
+                })
+        else {
+            eprintln!("no GPU: skipped");
+            return;
+        };
+        let rows = |alpha: u8| [128, 128, 255, alpha].repeat(4);
+        let stacked_row = [rows(255), rows(128)].concat();
+        let texture = device.create_texture_with_data(
+            &queue,
+            &wgpu::TextureDescriptor {
+                label: Some("two stacked LabPBR arrays"),
+                size: wgpu::Extent3d {
+                    width: 2,
+                    height: 4,
+                    depth_or_array_layers: 2,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba8Unorm,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                view_formats: &[],
+            },
+            wgpu::util::TextureDataOrder::LayerMajor,
+            &stacked_row.repeat(2),
+        );
+        let normals = texture.create_view(&Default::default());
+        let mut displacement = Displacement::new(&device, 12.0, 16, false, &normals, false);
+        for (layer, expected) in [(2, 1), (1, 0)] {
+            let quad = quad_on(&device, [0.0, 0.0], layer);
+            let near = [Near {
+                buffer: &quad,
+                start: 0,
+                quads: 1,
+                origin: [0.0; 3],
+            }];
+            let mut encoder = device.create_command_encoder(&Default::default());
+            displacement.prepare(&queue, &mut encoder, &near, glam::Mat4::IDENTITY);
+            queue.submit([encoder.finish()]);
+            assert_eq!(
+                read(&device, &queue, &displacement.view.draw, 16)[1],
+                expected
+            );
+        }
+    }
+
+    fn read(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        buffer: &wgpu::Buffer,
+        bytes: u64,
+    ) -> Vec<u32> {
+        let (tx, rx) = std::sync::mpsc::channel();
+        wgpu::util::DownloadBuffer::read_buffer(
+            device,
+            queue,
+            &buffer.slice(..bytes),
+            move |result| tx.send(result.unwrap().to_vec()).unwrap(),
+        );
+        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+        bytemuck::pod_collect_to_vec(&rx.recv().unwrap())
+    }
+
+    fn quad_on(device: &wgpu::Device, at: [f32; 2], layer: u16) -> wgpu::Buffer {
+        let corner = |x: f32, y: f32| crate::mesher::TerrainVertex {
+            pos: [at[0] + x, at[1] + y, -1.0],
+            uv: [0; 2],
+            layer: crate::mesher::OPAQUE_LAYER | layer,
+            light: 0,
+            color: u32::MAX,
+        };
+        let vertices = [
+            corner(0.0, 0.0),
+            corner(1.0, 0.0),
+            corner(1.0, 1.0),
+            corner(0.0, 1.0),
+        ];
+        device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("displacement test quad"),
+            contents: bytemuck::cast_slice(&vertices),
+            usage: wgpu::BufferUsages::COPY_SRC,
+        })
     }
 }

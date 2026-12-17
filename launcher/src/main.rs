@@ -459,6 +459,9 @@ struct Launcher {
     packs: Vec<horizon_launcher::modpacks::Imported>,
     /// Modpacks installed from Horizon's registry, each its own profile.
     registry_packs: Vec<horizon_launcher::browser::horizon::pack::Installed>,
+    /// Other launchers' modpacks on this computer, and whether their scan is running.
+    found_packs: Vec<horizon_launcher::other_launchers::Found>,
+    found_scanning: bool,
     packs_loaded: Option<Instant>,
     pack_open: Option<String>,
     pack_filter: Option<horizon_port_pack::report::Status>,
@@ -706,6 +709,8 @@ impl Launcher {
             bench: perf::Bench::from_env(),
             packs: Vec::new(),
             registry_packs: Vec::new(),
+            found_packs: Vec::new(),
+            found_scanning: false,
             packs_loaded: None,
             pack_open: None,
             pack_filter: None,
@@ -1522,6 +1527,10 @@ impl Launcher {
                     }
                 }
                 Msg::PackDone(result) => self.pack_done(result),
+                Msg::FoundPacks(found) => {
+                    self.found_scanning = false;
+                    self.found_packs = found;
+                }
                 // Old versions log their session; it never reaches the window.
                 Msg::Line(_, line) if line.contains("Session ID is") => {}
                 Msg::Line(job, line) => {
@@ -5195,21 +5204,62 @@ impl Launcher {
             .gap(px(32.))
             .child(header)
             .child(self.pavo_build_panel(cx))
-            .child(div().flex().justify_end().child({
-                let import = button(
-                    "import-game-build",
-                    tr("Import a game build…"),
-                    Kind::Ghost,
-                    &t,
-                );
-                if self.can_import_build() {
-                    import.on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                        this.import_build(cx);
-                    }))
-                } else {
-                    disabled(import)
-                }
-            }))
+            .child(
+                div()
+                    .flex()
+                    .justify_end()
+                    .items_center()
+                    .gap(px(8.))
+                    .child({
+                        let import = button(
+                            "import-game-build",
+                            tr("Import a game build…"),
+                            Kind::Ghost,
+                            &t,
+                        );
+                        if self.can_import_build() {
+                            import.on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                                this.import_build(cx);
+                            }))
+                        } else {
+                            disabled(import)
+                        }
+                    })
+                    .child({
+                        if let Some(progress) = self.nightly_import_progress {
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(px(8.))
+                                .w(px(190.))
+                                .child(progress_bar(Some((progress, progress)), &t))
+                                .child(
+                                    text(theme::UI)
+                                        .text_color(t.muted)
+                                        .child(tr("Importing Nightly")),
+                                )
+                                .into_any_element()
+                        } else {
+                            let import = button(
+                                "import-official-nightly",
+                                tr("Import official Nightly"),
+                                Kind::Ghost,
+                                &t,
+                            );
+                            if !cfg!(all(target_os = "windows", target_arch = "x86_64"))
+                                || !self.can_import_build()
+                            {
+                                disabled(import).into_any_element()
+                            } else {
+                                import
+                                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                                        this.import_official_nightly(cx);
+                                    }))
+                                    .into_any_element()
+                            }
+                        }
+                    }),
+            )
             .child(text(theme::UI).text_color(t.muted).when(used > 0, |d| {
                 d.child(trf(
                     "Installed versions use {size}.",

@@ -1,7 +1,11 @@
 //! Shared nearest-sampled sprite array for block and item textures.
 use crate::Result;
 use horizon_assets::animation::{AnimationClip, AnimationMetadata};
-use std::{collections::BTreeMap, path::Path, sync::Arc};
+use std::{
+    collections::{BTreeMap, HashSet},
+    path::Path,
+    sync::Arc,
+};
 
 #[derive(Clone)]
 pub struct SpriteAnimation {
@@ -27,6 +31,10 @@ impl SpriteAnimation {
         let frames = self.materials[kind].as_ref()?;
         Some(&frames[self.frame(tick) % frames.len()])
     }
+    /// Polytone's `mode` on this animation, when it has one.
+    pub fn mode(&self) -> Option<&horizon_assets::animation::ClipMode> {
+        self.clip.mode()
+    }
     pub fn frame(&self, tick: u64) -> usize {
         self.clip.sample(tick).frame as usize
     }
@@ -34,7 +42,20 @@ impl SpriteAnimation {
     /// `interpolate` mixes the frame with the next one by
     /// `(int)(subFrame / time * 1000)` thousandths; others show the frame.
     pub fn blend(&self, tick: u64) -> FrameBlend {
-        let sample = self.clip.sample(tick);
+        self.blend_sample(self.clip.sample(tick))
+    }
+    /// [`Self::blend`], or what a Polytone mode selects from the supplied frame inputs.
+    pub fn blend_with(
+        &self,
+        tick: u64,
+        inputs: Option<&horizon_assets::animation::ModeInputs<'_>>,
+    ) -> FrameBlend {
+        match inputs.and_then(|inputs| self.clip.sample_mode(inputs)) {
+            Some(sample) => self.blend_sample(sample),
+            None => self.blend(tick),
+        }
+    }
+    fn blend_sample(&self, sample: horizon_assets::animation::AnimationSample) -> FrameBlend {
         let frame = sample.frame as usize;
         let next = sample.next_frame as usize;
         if self.clip.interpolates() && sample.interpolation_millis > 0 && next != frame {
@@ -109,17 +130,30 @@ pub struct Sprites {
     /// textures under their own names, and one layer serves them all (the GPU's array may
     /// hold as few as 2048).
     still: std::collections::HashMap<StillKey, u32>,
+    /// CTM match names must retain their own layer even when their pixels match another sprite.
+    apart: HashSet<String>,
     /// Decoded textures kept on disk between launches ([`Sprites::with_disk_cache`]).
     disk: Option<crate::sprite_cache::SpriteCache>,
     /// Textures [`Sprites::prefetch`] decoded ahead of their insert, by sprite name or
     /// resource path.
     ready: std::collections::HashMap<String, crate::sprite_cache::Decoded>,
+    /// Model textures left out when the adapter's sprite-array capacity is reached.
+    dropped: HashSet<String>,
+    /// The shared missing-texture layer used by textures left out of the atlas.
+    overflow_layer: Option<u32>,
+    #[cfg(test)]
+    max_layers_override: Option<usize>,
 }
 /// Edge length of vanilla's block textures: the smallest array layer.
 pub const SPRITE_SIZE: u32 = 16;
+/// Maximum frames one animated sprite may be split into. Real sheets have a few hundred;
+/// this bounds the number of per-frame allocations from a tiny `.mcmeta` frame size.
+pub(crate) const MAX_SPRITE_FRAMES: u32 = 1 << 17;
 /// The largest sprite array (all layers of the top mip level) when the settings leave it to
 /// Horizon: resource packs with bigger textures are sampled down to fit.
 pub const DEFAULT_TEXTURE_BUDGET: u64 = 256 << 20;
+/// Layers kept available for later loaders such as CIT, connected textures and Fusion.
+const LATE_LAYERS: usize = 512;
 /// The budget in bytes the next resource load keeps to (`set_texture_budget`).
 static TEXTURE_BUDGET: std::sync::atomic::AtomicU64 =
     std::sync::atomic::AtomicU64::new(DEFAULT_TEXTURE_BUDGET);
@@ -131,6 +165,12 @@ pub fn set_texture_budget(mib: u32) {
         mib => u64::from(mib) << 20,
     };
     TEXTURE_BUDGET.store(bytes, std::sync::atomic::Ordering::Relaxed);
+}
+/// The LabPBR maps' budget in bytes from `pbrBudgetMiB` (0 follows the block texture budget),
+/// for resources loaded from now on.
+static PBR_BUDGET: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+pub fn set_pbr_budget(mib: u32) {
+    PBR_BUDGET.store(u64::from(mib) << 20, std::sync::atomic::Ordering::Relaxed);
 }
 /// Whether resource loads read the resource packs' LabPBR maps (`set_labpbr_maps`).
 static LABPBR_MAPS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -151,7 +191,34 @@ fn map_bytes(texture_budget: u64) -> u64 {
 }
 /// [`map_bytes`] for the budget the next resource load keeps to.
 fn max_map_bytes() -> u64 {
-    map_bytes(TEXTURE_BUDGET.load(std::sync::atomic::Ordering::Relaxed))
+    map_budget(
+        TEXTURE_BUDGET.load(std::sync::atomic::Ordering::Relaxed),
+        PBR_BUDGET.load(std::sync::atomic::Ordering::Relaxed),
+    )
+}
+/// The LabPBR map budget: `pbr_budget` in bytes, 0 for a quarter of the block texture budget.
+fn map_budget(texture_budget: u64, pbr_budget: u64) -> u64 {
+    if pbr_budget == 0 {
+        map_bytes(texture_budget)
+    } else {
+        pbr_budget
+    }
+}
+/// The side a sheet's LabPBR maps are laid out at, from its largest map and colour side, for
+/// given budgets. Without an explicit PBR budget, maps never exceed the colour resolution.
+fn pbr_side(
+    largest_map: u32,
+    colour_side: u32,
+    layers: u64,
+    texture_budget: u64,
+    pbr_budget: u64,
+) -> u32 {
+    let cap = if pbr_budget == 0 {
+        largest_map.min(colour_side)
+    } else {
+        largest_map
+    };
+    side_within(cap, layers, map_budget(texture_budget, pbr_budget))
 }
 /// Fewer layers than any game has (vanilla's are about 1300): what a map is kept at while
 /// loading assumes at least these many share the array.
@@ -209,6 +276,10 @@ impl Sprites {
     /// How many array layers the textures take.
     pub fn count(&self) -> usize {
         self.native.len()
+    }
+    /// Keep these sprite names on distinct layers for connected-texture matching.
+    pub fn keep_apart(&mut self, names: impl IntoIterator<Item = String>) {
+        self.apart.extend(names);
     }
     /// `SpriteContents.computeTransparency(u0, v0, u1, v1)` is NONE: every texel under
     /// the quad's UV box is fully opaque in every frame, so the quad needs no alpha test.
@@ -282,7 +353,13 @@ impl Sprites {
         self.specular.clear();
         let largest_map = self.pbr.iter().flatten().flatten().map(|m| m.0).max();
         self.pbr_size = largest_map.map_or(SPRITE_SIZE, |l| {
-            side_within(l.min(size), layers, max_map_bytes())
+            pbr_side(
+                l,
+                size,
+                layers,
+                TEXTURE_BUDGET.load(std::sync::atomic::Ordering::Relaxed),
+                PBR_BUDGET.load(std::sync::atomic::Ordering::Relaxed),
+            )
         });
         if largest_map.is_some() {
             let pbr_size = self.pbr_size;
@@ -332,7 +409,14 @@ impl Sprites {
         if let Some(layer) = self.layers.get(name) {
             return Ok(*layer);
         }
-        match self.load(root, name) {
+        if self.dropped.contains(name) {
+            let layer = self.overflow_layer();
+            self.dropped.insert(name.to_owned());
+            self.layers.insert(name.to_owned(), layer);
+            return Ok(layer);
+        }
+        let loaded = self.load(root, name);
+        match loaded {
             Ok(layer) => Ok(layer),
             Err(e) => {
                 // `MissingTextureAtlasSprite.getLocation()`: vanilla models name the
@@ -340,41 +424,58 @@ impl Sprites {
                 if name != "minecraft:missingno" {
                     log::warn!("Horizon: using the missing texture for {name}: {e}");
                 }
-                // MissingTextureAtlasSprite.generateMissingImage: 16x16,
-                // magenta and black quarters.
-                let frame: Vec<u8> = (0..SPRITE_SIZE * SPRITE_SIZE)
-                    .flat_map(|i| {
-                        let (x, y) = (i % SPRITE_SIZE, i / SPRITE_SIZE);
-                        if (y < SPRITE_SIZE / 2) ^ (x < SPRITE_SIZE / 2) {
-                            [248, 0, 248, 255]
-                        } else {
-                            [0, 0, 0, 255]
-                        }
-                    })
-                    .collect();
-                let layer = u32::try_from(self.native.len())?;
-                self.opaque.push(true);
-                self.pbr.push([None, None]);
-                self.translucent.push(false);
-                self.mips.push(crate::mipmap::Settings::default());
+                let layer = if self.full() {
+                    self.overflow_layer()
+                } else {
+                    self.push_missing()?
+                };
                 self.layers.insert(name.to_owned(), layer);
-                self.native.push((SPRITE_SIZE, Arc::new(vec![frame]), 0));
                 Ok(layer)
             }
         }
     }
+    /// `MissingTextureAtlasSprite.generateMissingImage`: a checkerboard layer for one broken
+    /// file while there is still room in the atlas.
+    fn push_missing(&mut self) -> Result<u32> {
+        let frame: Vec<u8> = (0..SPRITE_SIZE * SPRITE_SIZE)
+            .flat_map(|i| {
+                let (x, y) = (i % SPRITE_SIZE, i / SPRITE_SIZE);
+                if (y < SPRITE_SIZE / 2) ^ (x < SPRITE_SIZE / 2) {
+                    [248, 0, 248, 255]
+                } else {
+                    [0, 0, 0, 255]
+                }
+            })
+            .collect();
+        let layer = u32::try_from(self.native.len())?;
+        self.opaque.push(true);
+        self.pbr.push([None, None]);
+        self.translucent.push(false);
+        self.mips.push(crate::mipmap::Settings::default());
+        self.native.push((SPRITE_SIZE, Arc::new(vec![frame]), 0));
+        Ok(layer)
+    }
+    /// The single checkerboard layer shared by every texture omitted at the array-capacity limit.
+    fn overflow_layer(&mut self) -> u32 {
+        if let Some(layer) = self.overflow_layer {
+            return layer;
+        }
+        let layer = self.push_missing().unwrap_or(0);
+        self.overflow_layer = Some(layer);
+        layer
+    }
     /// Decode on every thread the textures about to be inserted: sprite names, or resource
     /// paths outside `textures/` (as [`Sprites::insert_file`] takes them). A loader that adds
-    /// many (the block models, an OptiFine pack's tiles) calls this first and then inserts
-    /// them in its own order, so the layers are the same as without it. What is already a
-    /// layer or in the disk cache is skipped; what fails to decode is left for the insert,
-    /// which reports it.
+    /// many model textures plans capacity first, then calls this and inserts in its own order,
+    /// so the layers are the same as without it. What is already a layer or in the disk cache is
+    /// skipped; what fails to decode is left for the insert, which reports it.
     pub fn prefetch<'a>(&mut self, root: &Path, names: impl IntoIterator<Item = &'a str>) {
         let names: Vec<&str> = names
             .into_iter()
             .filter(|name| {
                 !self.layers.contains_key(*name)
                     && !self.ready.contains_key(*name)
+                    && !self.dropped.contains(*name)
                     && self.disk.as_ref().is_none_or(|d| d.get(name).is_none())
             })
             .collect::<std::collections::BTreeSet<_>>()
@@ -392,6 +493,75 @@ impl Sprites {
                 self.ready.insert(name.to_owned(), decoded);
             }
         }
+    }
+    /// The layers this adapter can draw from, across all its sprite arrays.
+    #[allow(unused_variables)]
+    fn max_layers(&self) -> usize {
+        #[cfg(test)]
+        if let Some(capacity) = self.max_layers_override {
+            return capacity;
+        }
+        crate::gfx::max_sprite_layers()
+    }
+    /// Whether adding a new layer would leave no room for the shared missing texture.
+    fn full(&self) -> bool {
+        self.native.len() + usize::from(self.overflow_layer.is_none()) >= self.max_layers()
+    }
+    /// Fit the model library's new textures within the arrays the renderer can draw from,
+    /// leaving room for later loaders (CTM, Fusion, emissive and runtime sprites).
+    pub(crate) fn plan_within_capacity<'a>(&mut self, names: impl IntoIterator<Item = &'a str>) {
+        // The loading renderer starts beside this resource load. Wait once for its adapter even
+        // when the provisional eight-array budget looks sufficient: Metal and lower-layer GPUs
+        // can have a smaller split than the default before their limits are known.
+        crate::gfx::await_sprite_adapter();
+        let names: Vec<&str> = names.into_iter().collect();
+        self.plan_within(names, self.max_layers().saturating_sub(LATE_LAYERS));
+    }
+    fn plan_within<'a>(&mut self, names: impl IntoIterator<Item = &'a str>, capacity: usize) {
+        let new: std::collections::BTreeSet<&str> = names
+            .into_iter()
+            .filter(|name| !self.layers.contains_key(*name) && !self.dropped.contains(*name))
+            .collect();
+        let mut over = (self.native.len() + new.len()).saturating_sub(capacity);
+        if over == 0 {
+            return;
+        }
+        // Reserve the shared missing texture's own layer before mapping omitted names to it.
+        over += usize::from(self.overflow_layer.is_none());
+        let mut by_namespace: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+        for name in &new {
+            match name.split_once(':') {
+                Some((namespace, _)) if namespace != "minecraft" => {
+                    by_namespace.entry(namespace).or_default().push(name)
+                }
+                _ => {}
+            }
+        }
+        let mut namespaces: Vec<_> = by_namespace.into_iter().collect();
+        namespaces.sort_by(|a, b| match (a.0 == "horizon", b.0 == "horizon") {
+            (true, false) => std::cmp::Ordering::Greater,
+            (false, true) => std::cmp::Ordering::Less,
+            _ => b.1.len().cmp(&a.1.len()).then(a.0.cmp(b.0)),
+        });
+        let mut given_up = Vec::new();
+        let missing = self.overflow_layer();
+        for (namespace, names) in namespaces {
+            if over == 0 {
+                break;
+            }
+            let take = names.len().min(over);
+            for name in names.iter().rev().take(take) {
+                self.dropped.insert((*name).to_owned());
+                self.layers.insert((*name).to_owned(), missing);
+            }
+            over -= take;
+            given_up.push(format!("{namespace} ({take})"));
+        }
+        log::warn!(
+            "Horizon: block textures past the {} layers the renderer draws from; the missing texture stands in for {}",
+            self.max_layers(),
+            given_up.join(", ")
+        );
     }
     fn load(&mut self, root: &Path, name: &str) -> Result<u32> {
         // Custom Item Textures' files are outside `textures/`, which the disk cache's
@@ -422,6 +592,11 @@ impl Sprites {
         if let Some(layer) = self.layers.get(resource) {
             return Ok(*layer);
         }
+        if self.dropped.contains(resource) {
+            return Err(
+                format!("sprite {resource} was left out of the texture-array capacity").into(),
+            );
+        }
         let decoded = match self.ready.remove(resource) {
             Some(decoded) => decoded,
             None => Self::decode_file(&root.join(resource), resource)?,
@@ -445,9 +620,9 @@ impl Sprites {
         let metadata = match horizon_core::prepared_files::read_to_string(
             &path.with_extension("png.mcmeta"),
         ) {
-            Ok(text) => Some(serde_json::from_str::<
+            Ok(text) => Some(first_json::<
                 BTreeMap<String, Box<serde_json::value::RawValue>>,
-            >(&text)?),
+            >(text.as_bytes())?),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
             Err(error) => return Err(error.into()),
         };
@@ -527,6 +702,9 @@ impl Sprites {
     }
     /// Layer `layer` shows what `source` does, and is no longer the layer of its old pixels.
     fn show_as(&mut self, layer: u32, source: u32) {
+        if self.overflow_layer == Some(layer) {
+            return;
+        }
         self.still.retain(|_, l| *l != layer);
         let (l, s) = (layer as usize, source as usize);
         self.native[l] = self.native[s].clone();
@@ -556,9 +734,9 @@ impl Sprites {
         let metadata = match horizon_core::prepared_files::read_to_string(
             &path.with_extension("png.mcmeta"),
         ) {
-            Ok(text) => Some(serde_json::from_str::<
+            Ok(text) => Some(first_json::<
                 BTreeMap<String, Box<serde_json::value::RawValue>>,
-            >(&text)?),
+            >(text.as_bytes())?),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
             Err(error) => return Err(error.into()),
         };
@@ -582,7 +760,15 @@ impl Sprites {
             return Err(format!("sprite {name} has invalid frame dimensions").into());
         }
         let columns = png_width / width;
-        let count = columns * (png_height / height);
+        let Some(count) = columns.checked_mul(png_height / height) else {
+            return Err(format!("sprite {name} frame count overflows").into());
+        };
+        if count > MAX_SPRITE_FRAMES {
+            return Err(format!(
+                "sprite {name} has {count} frames, more than the {MAX_SPRITE_FRAMES} allowed"
+            )
+            .into());
+        }
         // Layers are square; a frame of another shape is nearest-resampled to
         // its longer side so UVs (normalized per layer) are unchanged.
         let side = width.max(height);
@@ -631,6 +817,9 @@ impl Sprites {
         name: &str,
         decoded: crate::sprite_cache::Decoded,
     ) -> Result<u32> {
+        if let Some(&layer) = self.layers.get(name) {
+            return Ok(layer);
+        }
         let crate::sprite_cache::Decoded {
             side,
             frames,
@@ -668,26 +857,33 @@ impl Sprites {
                     .is_some_and(|(_, p)| p.starts_with("item/")),
             dither_cutouts: crate::mipmap::dither_cutouts(),
         };
-        let still = (animation.is_none() && frames.len() == 1).then(|| {
-            use std::hash::{Hash, Hasher};
-            let mut frame = std::collections::hash_map::DefaultHasher::new();
-            frames[0].hash(&mut frame);
-            let mut maps = std::collections::hash_map::DefaultHasher::new();
-            pbr.hash(&mut maps);
-            StillKey {
-                frame: frame.finish(),
-                pbr: maps.finish(),
-                side,
-                settings: [
-                    settings.strategy as u32,
-                    settings.alpha_cutoff_bias.to_bits(),
-                ],
-                flags: [settings.has_transparent, settings.item, opaque, translucent],
-            }
-        });
+        let still =
+            (animation.is_none() && frames.len() == 1 && !self.apart.contains(name)).then(|| {
+                use std::hash::{Hash, Hasher};
+                let mut frame = std::collections::hash_map::DefaultHasher::new();
+                frames[0].hash(&mut frame);
+                let mut maps = std::collections::hash_map::DefaultHasher::new();
+                pbr.hash(&mut maps);
+                StillKey {
+                    frame: frame.finish(),
+                    pbr: maps.finish(),
+                    side,
+                    settings: [
+                        settings.strategy as u32,
+                        settings.alpha_cutoff_bias.to_bits(),
+                    ],
+                    flags: [settings.has_transparent, settings.item, opaque, translucent],
+                }
+            });
         if let Some(&same) = still.as_ref().and_then(|k| self.still.get(k)) {
             self.layers.insert(name.to_owned(), same);
             return Ok(same);
+        }
+        if self.full() {
+            let layer = self.overflow_layer();
+            self.layers.insert(name.to_owned(), layer);
+            self.dropped.insert(name.to_owned());
+            return Ok(layer);
         }
         if let Some(key) = still {
             self.still.insert(key, layer);
@@ -817,6 +1013,19 @@ fn texture_section(
         .and_then(|v| serde_json::from_str(v.get()).ok())
 }
 
+/// Read the first JSON value in a `.mcmeta`. Minecraft's metadata reader ignores trailing text
+/// (resource packs commonly put comments there) and accepts a UTF-8 BOM.
+fn first_json<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> serde_json::Result<T> {
+    let bytes = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes);
+    match serde_json::Deserializer::from_slice(bytes)
+        .into_iter()
+        .next()
+    {
+        Some(value) => value,
+        None => Err(serde::de::Error::custom("empty metadata")),
+    }
+}
+
 #[cfg(test)]
 pub(crate) fn test_animation(size: u32, layer: u32) -> SpriteAnimation {
     test_clip(size, layer, r#"{"frametime":1,"frames":[0,1]}"#)
@@ -852,6 +1061,69 @@ pub(crate) fn sprite_mipmap_limit(requested: u32, size: u32, minimum: u32, avail
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mcmeta_reads_the_first_json_value_after_a_bom() {
+        let parsed: BTreeMap<String, u32> =
+            first_json(b"\xEF\xBB\xBF{\"animation\":1} // pack note").unwrap();
+        assert_eq!(parsed.get("animation"), Some(&1));
+    }
+
+    fn decoded(pixel: [u8; 4]) -> crate::sprite_cache::Decoded {
+        let mut frame = Vec::with_capacity((SPRITE_SIZE * SPRITE_SIZE * 4) as usize);
+        for _ in 0..SPRITE_SIZE * SPRITE_SIZE {
+            frame.extend_from_slice(&pixel);
+        }
+        crate::sprite_cache::Decoded {
+            side: SPRITE_SIZE,
+            frames: vec![frame],
+            animation: None,
+            strategy: crate::mipmap::Strategy::default(),
+            alpha_cutoff_bias: 0.0,
+            has_transparent: false,
+            opaque: true,
+            translucent: false,
+        }
+    }
+
+    fn write_test_png_grid(path: &Path, columns: u32, rows: u32, colors: &[[u8; 4]]) {
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).unwrap();
+        }
+        let file = std::fs::File::create(path).unwrap();
+        let (width, height) = (SPRITE_SIZE * columns, SPRITE_SIZE * rows);
+        let mut encoder = png::Encoder::new(file, width, height);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_depth(png::BitDepth::Eight);
+        let mut writer = encoder.write_header().unwrap();
+        let mut pixels = Vec::with_capacity((width * height * 4) as usize);
+        for y in 0..height {
+            for x in 0..width {
+                let tile = ((y / SPRITE_SIZE) * columns + x / SPRITE_SIZE) as usize;
+                pixels.extend_from_slice(&colors[tile]);
+            }
+        }
+        writer.write_image_data(&pixels).unwrap();
+    }
+
+    fn write_test_png(path: &Path, pixel: [u8; 4]) {
+        write_test_png_grid(path, 1, 1, &[pixel]);
+    }
+    fn write_test_png_dimensions(path: &Path, width: u32, height: u32) {
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).unwrap();
+        }
+        let file = File::create(path).unwrap();
+        let mut encoder = png::Encoder::new(file, width, height);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_depth(png::BitDepth::Eight);
+        let pixels = vec![128; width as usize * height as usize * 4];
+        encoder
+            .write_header()
+            .unwrap()
+            .write_image_data(&pixels)
+            .unwrap();
+    }
     use std::fs::{self, File};
     #[test]
     fn the_texture_budget_picks_the_largest_side_that_fits() {
@@ -863,6 +1135,230 @@ mod tests {
         assert_eq!(side_within(512, 1300, 1), SPRITE_SIZE);
     }
     #[test]
+    fn an_animation_frame_size_cannot_split_a_texture_into_too_many_frames() {
+        let root = std::env::temp_dir().join(format!(
+            "pavo-sprite-frame-limit-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let png = root.join("assets/minecraft/textures/block/test.png");
+        let metadata = png.with_extension("png.mcmeta");
+        write_test_png_dimensions(&png, 1024, 1024);
+        fs::write(&metadata, r#"{"animation":{"width":1,"height":1}}"#).unwrap();
+        let Err(error) = Sprites::decode_file(&png, "minecraft:block/test") else {
+            panic!("a million 1x1 frames must be refused before allocation");
+        };
+        assert!(error.to_string().contains("frames"), "{error}");
+
+        write_test_png_dimensions(&png, 256, 256);
+        let decoded = Sprites::decode_file(&png, "minecraft:block/test").unwrap();
+        assert_eq!(decoded.frames.len(), 256 * 256);
+        fs::remove_dir_all(&root).unwrap();
+    }
+    #[test]
+    fn sprite_array_overflow_keeps_core_textures_and_aliases_mods_to_one_missing_layer() {
+        let _guard = crate::gfx::ADAPTER_TEST_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        crate::gfx::set_adapter_notice_for_test(false, false);
+        let mut sprites = Sprites::default();
+        sprites.max_layers_override = Some(LATE_LAYERS + 4);
+        let names = [
+            "minecraft:block/stone",
+            "horizon:block/pavo",
+            "mod_a:block/a",
+            "mod_a:block/b",
+            "mod_a:block/c",
+            "mod_b:block/a",
+            "mod_b:block/b",
+        ];
+        // Four layers total: one shared missing layer plus three retained textures.
+        sprites.plan_within_capacity(names);
+        let missing = sprites.overflow_layer.expect("overflow layer was created");
+        assert_eq!(sprites.native.len(), 1);
+        assert!(!sprites.dropped.contains("minecraft:block/stone"));
+        assert!(!sprites.dropped.contains("horizon:block/pavo"));
+        assert_eq!(sprites.dropped.len(), 4);
+        assert!(
+            names
+                .iter()
+                .filter(|name| sprites.dropped.contains(**name))
+                .all(|name| sprites.layers.get(*name) == Some(&missing))
+        );
+        assert_eq!(
+            sprites.insert(Path::new(""), "mod_a:block/c").unwrap(),
+            missing
+        );
+        assert_eq!(
+            sprites.try_insert(Path::new(""), "mod_a:block/c").unwrap(),
+            missing
+        );
+        assert!(
+            sprites
+                .try_insert(Path::new(""), "mod_a:missing-file")
+                .is_err()
+        );
+        sprites.prefetch(Path::new(""), ["mod_a:block/c"]);
+        assert!(!sprites.ready.contains_key("mod_a:block/c"));
+        let before = sprites.native[missing as usize].1.clone();
+        sprites.show_as(missing, missing);
+        assert!(Arc::ptr_eq(&before, &sprites.native[missing as usize].1));
+        crate::gfx::set_adapter_notice_for_test(false, false);
+    }
+    #[test]
+    fn horizon_textures_are_the_last_namespace_dropped_after_vanilla() {
+        let _guard = crate::gfx::ADAPTER_TEST_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        crate::gfx::set_adapter_notice_for_test(false, false);
+        let mut sprites = Sprites::default();
+        sprites.max_layers_override = Some(LATE_LAYERS + 3);
+        let names = [
+            "minecraft:block/stone",
+            "horizon:block/a",
+            "horizon:block/b",
+            "horizon:block/c",
+            "horizon:block/d",
+        ];
+        sprites.plan_within_capacity(names);
+        let missing = sprites.overflow_layer.expect("overflow layer was created");
+        assert!(!sprites.dropped.contains("minecraft:block/stone"));
+        assert!(sprites.dropped.contains("horizon:block/b"));
+        assert!(sprites.dropped.contains("horizon:block/c"));
+        assert!(sprites.dropped.contains("horizon:block/d"));
+        assert!(!sprites.dropped.contains("horizon:block/a"));
+        assert!(
+            sprites
+                .dropped
+                .iter()
+                .all(|name| sprites.layers.get(name) == Some(&missing))
+        );
+        assert_eq!(sprites.native.len(), 1);
+        crate::gfx::set_adapter_notice_for_test(false, false);
+    }
+    #[test]
+    fn missing_files_get_separate_missing_layers_while_space_remains() {
+        let mut sprites = Sprites::default();
+        sprites.max_layers_override = Some(8);
+        let first = sprites.insert(Path::new(""), "mod_a:missing").unwrap();
+        let second = sprites.insert(Path::new(""), "mod_b:missing").unwrap();
+        assert_ne!(first, second);
+        assert_eq!(sprites.native.len(), 2);
+        assert_eq!(sprites.overflow_layer, None);
+    }
+    #[test]
+    fn identical_sprites_reuse_a_layer_before_the_full_atlas_overflows() {
+        let mut sprites = Sprites::default();
+        sprites.max_layers_override = Some(2);
+        let root = Path::new("");
+        let first = sprites
+            .register(root, "mod_a:block/first", decoded([10, 20, 30, 255]))
+            .unwrap();
+        let duplicate = sprites
+            .register(root, "mod_b:block/duplicate", decoded([10, 20, 30, 255]))
+            .unwrap();
+        assert_eq!(first, duplicate);
+        let overflow = sprites
+            .register(root, "mod_c:block/overflow", decoded([30, 20, 10, 255]))
+            .unwrap();
+        assert_eq!(overflow, sprites.overflow_layer.unwrap());
+        assert!(sprites.dropped.contains("mod_c:block/overflow"));
+        assert_eq!(sprites.native.len(), 2);
+    }
+    #[test]
+    fn fusion_tiles_share_overflow_without_rewriting_the_missing_layer() {
+        let root = std::env::temp_dir().join(format!(
+            "pavo-fusion-overflow-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        write_test_png_grid(
+            &root.join("assets/fusion/textures/connecting/test.png"),
+            2,
+            1,
+            &[[10, 20, 30, 255], [30, 20, 10, 255]],
+        );
+        let mut sprites = Sprites::default();
+        sprites.max_layers_override = Some(2);
+        let layers = sprites
+            .insert_tiles(&root, "fusion:connecting/test", (2, 1), false)
+            .unwrap();
+        let overflow = sprites.overflow_layer.unwrap();
+        assert_eq!(layers, vec![Some(0), Some(overflow)]);
+        let before = sprites.native[overflow as usize].1.clone();
+        sprites.show_as(overflow, 0);
+        assert!(Arc::ptr_eq(&before, &sprites.native[overflow as usize].1));
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+    #[test]
+    fn fusion_sheet_that_is_already_overflow_does_not_get_replaced_by_its_first_tile() {
+        let root = std::env::temp_dir().join(format!(
+            "pavo-fusion-sheet-overflow-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        write_test_png_grid(
+            &root.join("assets/fusion/textures/connecting/test.png"),
+            2,
+            1,
+            &[[10, 20, 30, 255], [30, 20, 10, 255]],
+        );
+        let mut sprites = Sprites::default();
+        sprites.max_layers_override = Some(1);
+        let sheet = "fusion:connecting/test";
+        let overflow = sprites.insert(&root, sheet).unwrap();
+        assert_eq!(overflow, sprites.overflow_layer.unwrap());
+        let before = sprites.native[overflow as usize].1.clone();
+        let tiles = sprites.insert_tiles(&root, sheet, (2, 1), false).unwrap();
+        assert_eq!(tiles, vec![Some(overflow), Some(overflow)]);
+        assert!(Arc::ptr_eq(&before, &sprites.native[overflow as usize].1));
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+    #[test]
+    fn connected_and_emissive_file_loaders_map_late_textures_to_overflow() {
+        let root = std::env::temp_dir().join(format!(
+            "pavo-sprite-overflow-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let ctm = "textures/ctm/test.png";
+        let emissive = "textures/block/test_e.png";
+        write_test_png(&root.join(ctm), [255, 0, 0, 255]);
+        write_test_png(&root.join(emissive), [0, 255, 0, 255]);
+        let mut sprites = Sprites::default();
+        sprites.max_layers_override = Some(1);
+        assert!(
+            sprites
+                .insert_file(&root, "textures/ctm/missing.png")
+                .is_err()
+        );
+        let corrupt = "textures/ctm/corrupt.png";
+        std::fs::write(root.join(corrupt), b"not a PNG").unwrap();
+        assert!(sprites.insert_file(&root, corrupt).is_err());
+        assert!(!sprites.layers.contains_key(corrupt));
+        assert!(!sprites.dropped.contains(corrupt));
+        assert!(sprites.native.is_empty());
+        let first = sprites.insert_file(&root, ctm).unwrap();
+        let second = sprites.insert_file(&root, emissive).unwrap();
+        assert_eq!(first, second);
+        assert_eq!(first, sprites.overflow_layer.unwrap());
+        assert!(sprites.dropped.contains(ctm));
+        assert!(sprites.dropped.contains(emissive));
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+    #[test]
     fn labpbr_maps_follow_the_texture_budget() {
         // 1300 layers of 1024 px maps: 64 px at the default budget, 256 px at 1536 MiB.
         assert_eq!(
@@ -870,6 +1366,19 @@ mod tests {
             64
         );
         assert_eq!(side_within(1024, 1300, map_bytes(1536 << 20)), 256);
+    }
+    #[test]
+    fn a_separate_pbr_budget_can_keep_maps_sharper_than_the_colours() {
+        assert_eq!(
+            map_budget(DEFAULT_TEXTURE_BUDGET, 0),
+            map_bytes(DEFAULT_TEXTURE_BUDGET)
+        );
+        assert_eq!(map_budget(1536 << 20, 4 << 20), 4 << 20);
+        // Unset, the maps follow the colour side and receive a quarter of its budget.
+        assert_eq!(pbr_side(1024, 128, 1300, DEFAULT_TEXTURE_BUDGET, 0), 64);
+        // Explicit, they may keep a higher resolution than the colour atlas.
+        assert_eq!(pbr_side(1024, 128, 1300, 1536 << 20, 384 << 20), 256);
+        assert_eq!(pbr_side(1024, 128, 1300, 1536 << 20, 4 << 20), 16);
     }
     #[test]
     fn a_labpbr_map_selects_whole_texels_and_missing_layers_get_defaults() {
@@ -1256,8 +1765,13 @@ mod tests {
         )
         .unwrap();
         let item = sprites.insert(&root, "a:item/one").unwrap();
+        let mut reserved = Sprites::default();
+        reserved.keep_apart(["a:block/one".to_owned()]);
+        let reserved_one = reserved.insert(&root, "a:block/one").unwrap();
+        let reserved_copy = reserved.insert(&root, "a:block/copy").unwrap();
         fs::remove_dir_all(&root).unwrap();
         assert_eq!((one, copy, other, item), (0, 0, 1, 2));
+        assert_ne!(reserved_one, reserved_copy);
         assert_eq!((sprites.count(), sprites.layers.len()), (3, 4));
         assert_eq!((sprites.opaque.len(), sprites.mips.len()), (3, 3));
         sprites.finish();
@@ -1426,5 +1940,26 @@ mod tests {
         let stepped = test_clip(16, 0, r#"{"frametime":4}"#);
         assert_eq!(stepped.blend(1), blend(0, 0, 0));
         assert_eq!(stepped.blend(5), blend(1, 1, 0));
+    }
+
+    #[test]
+    fn polytone_mode_is_exposed_and_selects_the_sprite_blend() {
+        let animation = test_frames(
+            0,
+            vec![vec![0; 4]; 4],
+            r#"{"frametime":1,"mode":"day_time"}"#,
+        );
+        assert!(matches!(
+            animation.mode(),
+            Some(horizon_assets::animation::ClipMode::DayTime { .. })
+        ));
+        let expression = |_: &str| None;
+        let inputs = horizon_assets::animation::ModeInputs {
+            day_time: 12_000,
+            screen_time: 0,
+            weather: 0.0,
+            expression: &expression,
+        };
+        assert_eq!(animation.blend_with(0, Some(&inputs)).frame, 2);
     }
 }

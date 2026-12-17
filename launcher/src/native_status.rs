@@ -15,7 +15,9 @@ pub type Mod = (String, String, Option<String>);
 /// Whether an installed file (`installed::Entry::file`) is a native mod.
 pub fn is_native_file(file: &str) -> bool {
     file.strip_prefix(native_mods::INSTALLED)
-        .is_some_and(|rest| rest.starts_with('/') && rest.ends_with(".hnmod"))
+        .is_some_and(|rest| {
+            rest.starts_with('/') && (rest.ends_with(".hnmod") || rest.ends_with(".hmod"))
+        })
 }
 
 /// Where an instance's native mods stand.
@@ -113,7 +115,7 @@ pub fn horizon_label(version: &str) -> String {
     }
 }
 
-/// The native mods turned on in game folder `home`, read from their `.hnmod`s. One that can't be
+/// The native mods turned on in game folder `home`, read from their `.hnmod`s and combined `.hmod`s. One that can't be
 /// read always counts, with its file name and no version, so it needs a build (which says why):
 /// the on/off list is keyed by the manifest id, which an unreadable file can't give.
 pub fn enabled(home: &Path) -> Vec<Mod> {
@@ -122,9 +124,7 @@ pub fn enabled(home: &Path) -> Vec<Mod> {
         match horizon_mods::index::native::Bundle::read(&path) {
             Ok(b) => {
                 if java::is_enabled(home, &b.manifest.id) {
-                    let digest = native_mods::digest(
-                        b.files.iter().map(|(n, d)| (n.as_str(), d.as_slice())),
-                    );
+                    let digest = native_mods::digest(b.source_files().into_iter());
                     out.push((b.manifest.id, b.manifest.version, Some(digest)));
                 }
             }
@@ -206,7 +206,7 @@ fn parse_built(about: &serde_json::Value) -> Vec<Mod> {
 }
 
 /// What [`state`] depends on, cheap to read on every frame: the folder, the version, the on/off
-/// list and each `.hnmod`'s size and time. The Mods page reads the mods again when it changes.
+/// list and each native bundle's size and time. The Mods page reads the mods again when it changes.
 pub fn fingerprint(home: &Path, version: Option<&str>) -> String {
     let mut out = format!("{}\n{version:?}\n", home.display());
     // The on/off list (`browser::java::is_enabled`).
@@ -227,7 +227,12 @@ fn hnmods(home: &Path) -> Vec<std::path::PathBuf> {
     let mut paths: Vec<_> = fs::read_dir(home.join(native_mods::INSTALLED))
         .map(|dir| dir.flatten().map(|e| e.path()).collect())
         .unwrap_or_default();
-    paths.retain(|p| p.extension().is_some_and(|e| e == "hnmod"));
+    paths.retain(|path| {
+        path.extension().is_some_and(|extension| {
+            extension == "hnmod"
+                || (extension == "hmod" && horizon_mods::index::native::holds(path))
+        })
+    });
     paths.sort();
     paths
 }
@@ -279,6 +284,39 @@ mod tests {
             }
             zip.finish().unwrap();
         }
+        let combined_path = home.join(native_mods::INSTALLED).join("combined.hmod");
+        let mut combined = zip::ZipWriter::new(fs::File::create(&combined_path).unwrap());
+        let combined_manifest = serde_json::json!({
+            "schema": 1,
+            "id": "combined",
+            "version": "1.2",
+            "game": "26.3",
+            "horizon": pin,
+            "mixins": pin
+        });
+        let combined_mixin = format!(
+            "[mod]\nid = \"combined\"\nversion = \"1.2\"\n[compatibility]\nhorizon_revision = \"{pin}\"\n"
+        );
+        for (name, bytes) in [
+            ("horizon-native.json", combined_manifest.to_string()),
+            ("mixins/combined/horizon-mixin.toml", combined_mixin),
+            (
+                "horizon-mod.toml",
+                "id = \"combined\"\nname = \"Combined\"\nversion = \"1.2\"\napi = \"0.2\"\ncapabilities = [\"registries\"]\n".into(),
+            ),
+            ("assets/combined/lang/en_us.json", "{}".into()),
+        ] {
+            combined
+                .start_file(name, zip::write::SimpleFileOptions::default())
+                .unwrap();
+            combined.write_all(bytes.as_bytes()).unwrap();
+        }
+        combined.finish().unwrap();
+        fs::write(
+            home.join(native_mods::INSTALLED).join("content-only.hmod"),
+            b"not a native bundle",
+        )
+        .unwrap();
         let record = crate::github_mods::Origin {
             id: "github".into(),
             version: "1.2".into(),
@@ -319,18 +357,25 @@ mod tests {
             .iter()
             .map(|m| (m.id.as_str(), m.version.as_str(), m.origin.is_some()))
             .collect();
-        assert_eq!(seen, [("github", "1.2", true), ("local", "1.2", false)]);
-        for id in ["registry", "github", "local"] {
+        assert_eq!(
+            seen,
+            [
+                ("combined", "1.2", false),
+                ("github", "1.2", true),
+                ("local", "1.2", false)
+            ]
+        );
+        for id in ["registry", "github", "local", "combined"] {
             java::set_enabled(&home, id, true).unwrap();
         }
         assert_eq!(state(&enabled(&home), None), State::NotBuilt);
-        for id in ["registry", "github", "local"] {
+        for id in ["registry", "github", "local", "combined"] {
             java::set_enabled(&home, id, false).unwrap();
         }
         assert_eq!(state(&enabled(&home), None), State::NoMods);
         assert_eq!(
             untracked(&home).len(),
-            2,
+            3,
             "disabled mods remain in the list"
         );
         let before = fingerprint(&home, None);
@@ -338,7 +383,7 @@ mod tests {
         assert_ne!(before, fingerprint(&home, None));
         assert_eq!(
             untracked(&home).len(),
-            1,
+            2,
             "a stale origin is not an installed mod"
         );
         fs::write(
@@ -455,11 +500,23 @@ mod tests {
     }
 
     #[test]
-    fn only_hnmods_in_the_native_folder_are_native() {
+    fn only_native_bundles_in_the_native_folder_are_native() {
         assert!(is_native_file("horizon-native-mods/veinminer.hnmod"));
+        assert!(is_native_file("horizon-native-mods/veinminer.hmod"));
         assert!(!is_native_file("horizon-native-mods-old/x.hnmod"));
         assert!(!is_native_file("horizon-mods/zoom.hmod"));
         assert!(!is_native_file("resourcepacks/x.zip"));
+    }
+
+    #[test]
+    fn content_only_hmods_are_not_native_bundles() {
+        let home = std::env::temp_dir().join(format!("native-content-only-{}", std::process::id()));
+        let folder = home.join(native_mods::INSTALLED);
+        let _ = fs::remove_dir_all(&home);
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(folder.join("content-only.hmod"), b"not a native bundle").unwrap();
+        assert!(hnmods(&home).is_empty());
+        fs::remove_dir_all(home).unwrap();
     }
 
     /// Settings files from before native mods were on by default still read; their

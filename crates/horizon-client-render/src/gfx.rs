@@ -1215,17 +1215,21 @@ pub struct Renderer {
     globals: wgpu::Buffer,
     /// Resource-pack normal/specular maps, split like the colour sprite arrays.
     pbr_maps: Option<Vec<[wgpu::Texture; 2]>>,
+    /// LabPBR maps stacked vertically for native shader packs when multiple arrays are needed.
+    native_pbr_maps: Option<[wgpu::Texture; 2]>,
     lightmap: wgpu::Texture,
     /// The block sprites, `sprite_split` layers per array (the first is
     /// `sprites` in terrain.wgsl, the others `sprites_1`...).
     sprite_textures: Vec<wgpu::Texture>,
     /// Block sprite layers per array on this device ([`layer_split`]).
     sprite_split: u32,
+    /// Number of sprite arrays this device's terrain layout binds (8 or 16).
+    bound_sprite_arrays: u32,
     /// A 1-layer array bound where a pack needs fewer arrays.
     sprite_unused: wgpu::TextureView,
-    /// The sprite arrays as the terrain samples them (`SPRITE_ARRAYS` views, `sprite_unused`
-    /// past the ones in use, the Mipmap Levels option's levels), for native mods
-    /// (`WorldDrawn::block_sprites`).
+    /// The sprite arrays bound by the base terrain pipeline (8 or 16 views, `sprite_unused`
+    /// past the ones in use, the Mipmap Levels option's levels). Native mods still receive the
+    /// first eight, which their shader interface declares.
     sprite_views: Vec<wgpu::TextureView>,
     /// Nearest, repeating, nearest mip level: for drawing a sprite's texels sharp elsewhere.
     sprite_nearest: wgpu::Sampler,
@@ -1480,9 +1484,17 @@ fn requested_split() -> Option<u32> {
         .and_then(|v| v.parse().ok())
         .filter(|&n| (1..=SPRITE_SPLIT).contains(&n))
 }
-fn adapter_requested_split(info: &wgpu::AdapterInfo, requested: Option<u32>) -> Option<u32> {
-    // Metal can fail to sample large mipmapped array textures despite advertising the layer limit.
-    requested.or_else(|| (info.backend == wgpu::Backend::Metal).then_some(512))
+fn adapter_requested_split(
+    info: &wgpu::AdapterInfo,
+    requested: Option<u32>,
+    layers: u32,
+    arrays: u32,
+) -> Option<u32> {
+    // Metal can fail on large mipmapped arrays. Spread the required layers across the arrays
+    // this adapter can actually bind, with 512 as the conservative minimum per array.
+    requested.or_else(|| {
+        (info.backend == wgpu::Backend::Metal).then(|| layers.div_ceil(arrays).max(512))
+    })
 }
 /// The split the CPU mip chains are cut by before the adapter is known.
 fn sprite_split() -> u32 {
@@ -1499,20 +1511,213 @@ fn layer_split(
     requested: Option<u32>,
     layers: u32,
 ) -> std::result::Result<u32, String> {
+    layer_split_in(max_layers, gl, requested, layers, SPRITE_ARRAYS)
+}
+/// The split when terrain.wgsl can bind `arrays` sprite arrays.
+fn layer_split_in(
+    max_layers: u32,
+    gl: bool,
+    requested: Option<u32>,
+    layers: u32,
+    arrays: u32,
+) -> std::result::Result<u32, String> {
     let mut split = requested.unwrap_or(SPRITE_SPLIT).min(max_layers).max(1);
     if split > 1 && array_layers(split, gl) > max_layers {
         split -= 1;
     }
-    if layers > split * SPRITE_ARRAYS {
+    if layers > split * arrays {
         return Err(format!(
             "GPU supports {max_layers} texture layers per array; {layers} block textures need \
-             more than the {SPRITE_ARRAYS} arrays of {split} Horizon draws from"
+             more than the {arrays} arrays of {split} Horizon draws from"
         ));
     }
     Ok(split)
 }
+/// Prefer the original eight arrays; bind sixteen only when a pack needs the extra capacity.
+fn layer_split_for(
+    max_layers: u32,
+    gl: bool,
+    requested: Option<u32>,
+    layers: u32,
+    supported_arrays: u32,
+) -> std::result::Result<(u32, u32), String> {
+    match layer_split_in(max_layers, gl, requested, layers, SPRITE_ARRAYS) {
+        Ok(split) => Ok((SPRITE_ARRAYS, split)),
+        Err(_) if supported_arrays > SPRITE_ARRAYS => {
+            layer_split_in(max_layers, gl, requested, layers, supported_arrays)
+                .map(|split| (supported_arrays, split))
+        }
+        Err(e) => Err(e),
+    }
+}
 /// Sprite arrays terrain.wgsl binds (`sprites`, `sprites_1`...).
 const SPRITE_ARRAYS: u32 = 8;
+/// More arrays for adapters that can sample at least 32 textures per shader stage.
+const MORE_SPRITE_ARRAYS: u32 = 16;
+const MORE_ARRAYS_TEXTURES: u32 = 32;
+const MORE_ARRAYS_BINDING: u32 = 13;
+static ADAPTER_SPRITE_CAPACITY: std::sync::atomic::AtomicU32 =
+    std::sync::atomic::AtomicU32::new(SPRITE_ARRAYS * SPRITE_SPLIT);
+#[derive(Default)]
+struct AdapterNotice {
+    expected: bool,
+    noted: bool,
+}
+static ADAPTER_NOTICE: std::sync::OnceLock<(std::sync::Mutex<AdapterNotice>, std::sync::Condvar)> =
+    std::sync::OnceLock::new();
+
+fn adapter_notice() -> &'static (std::sync::Mutex<AdapterNotice>, std::sync::Condvar) {
+    ADAPTER_NOTICE.get_or_init(|| {
+        (
+            std::sync::Mutex::new(AdapterNotice::default()),
+            std::sync::Condvar::new(),
+        )
+    })
+}
+
+/// The initial resource load can start beside the loading renderer. Tell its sprite planner to
+/// wait for that renderer's adapter limits before deciding how many block textures can fit.
+pub fn expect_sprite_adapter() {
+    let (lock, _) = adapter_notice();
+    let mut notice = lock.lock().unwrap_or_else(|e| e.into_inner());
+    notice.expected = true;
+    if !notice.noted {
+        let split = requested_split().unwrap_or(SPRITE_SPLIT);
+        ADAPTER_SPRITE_CAPACITY.store(
+            SPRITE_ARRAYS.saturating_mul(split),
+            std::sync::atomic::Ordering::Release,
+        );
+    }
+}
+
+pub(crate) fn await_sprite_adapter() {
+    await_sprite_adapter_timeout(std::time::Duration::from_secs(20));
+}
+
+fn await_sprite_adapter_timeout(timeout: std::time::Duration) {
+    let (lock, ready) = adapter_notice();
+    let mut notice = lock.lock().unwrap_or_else(|e| e.into_inner());
+    if !notice.expected || notice.noted {
+        return;
+    }
+    #[cfg(test)]
+    if let Some(signal) = ADAPTER_WAIT_SIGNAL.get() {
+        if let Some(sender) = signal.lock().unwrap_or_else(|e| e.into_inner()).take() {
+            let _ = sender.send(());
+        }
+    }
+    let deadline = std::time::Instant::now() + timeout;
+    while !notice.noted {
+        let now = std::time::Instant::now();
+        if now >= deadline {
+            notice.expected = false;
+            break;
+        }
+        let (next, timeout) = ready
+            .wait_timeout(notice, deadline.saturating_duration_since(now))
+            .unwrap_or_else(|e| e.into_inner());
+        notice = next;
+        if timeout.timed_out() {
+            notice.expected = false;
+            break;
+        }
+    }
+}
+
+fn note_sprite_adapter(limits: &wgpu::Limits, info: &wgpu::AdapterInfo) {
+    let arrays = sprite_arrays_for(limits);
+    let split = layer_split_in(
+        limits.max_texture_array_layers,
+        info.backend == wgpu::Backend::Gl,
+        adapter_requested_split(
+            info,
+            requested_split(),
+            arrays.saturating_mul(limits.max_texture_array_layers),
+            arrays,
+        ),
+        0,
+        arrays,
+    )
+    .unwrap_or(SPRITE_SPLIT);
+    ADAPTER_SPRITE_CAPACITY.store(
+        arrays.saturating_mul(split),
+        std::sync::atomic::Ordering::Release,
+    );
+    let (lock, ready) = adapter_notice();
+    lock.lock().unwrap_or_else(|e| e.into_inner()).noted = true;
+    ready.notify_all();
+}
+
+pub(crate) fn max_sprite_layers() -> usize {
+    ADAPTER_SPRITE_CAPACITY.load(std::sync::atomic::Ordering::Acquire) as usize
+}
+
+#[cfg(test)]
+pub(crate) static ADAPTER_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+#[cfg(test)]
+static ADAPTER_WAIT_SIGNAL: std::sync::OnceLock<
+    std::sync::Mutex<Option<std::sync::mpsc::Sender<()>>>,
+> = std::sync::OnceLock::new();
+
+#[cfg(test)]
+pub(crate) fn set_sprite_capacity_for_test(capacity: u32) -> u32 {
+    ADAPTER_SPRITE_CAPACITY.swap(capacity, std::sync::atomic::Ordering::AcqRel)
+}
+
+#[cfg(test)]
+pub(crate) fn set_adapter_notice_for_test(expected: bool, noted: bool) {
+    let (lock, _) = adapter_notice();
+    let mut notice = lock.lock().unwrap_or_else(|e| e.into_inner());
+    notice.expected = expected;
+    notice.noted = noted;
+}
+
+#[cfg(test)]
+pub(crate) fn set_adapter_wait_signal_for_test(sender: std::sync::mpsc::Sender<()>) {
+    let signal = ADAPTER_WAIT_SIGNAL.get_or_init(|| std::sync::Mutex::new(None));
+    *signal.lock().unwrap_or_else(|e| e.into_inner()) = Some(sender);
+}
+
+fn sprite_arrays_for(limits: &wgpu::Limits) -> u32 {
+    if limits.max_sampled_textures_per_shader_stage >= MORE_ARRAYS_TEXTURES {
+        MORE_SPRITE_ARRAYS
+    } else {
+        SPRITE_ARRAYS
+    }
+}
+/// terrain.wgsl with its additional sprite arrays and sampling cases, when the adapter binds 16.
+fn terrain_shader(arrays: u32) -> String {
+    let terrain = include_str!("terrain.wgsl");
+    if arrays <= SPRITE_ARRAYS {
+        return terrain.to_owned();
+    }
+    let last = "@group(0) @binding(11) var sprites_7: texture_2d_array<f32>;";
+    let more: String = (SPRITE_ARRAYS..MORE_SPRITE_ARRAYS)
+        .map(|i| {
+            format!(
+                "\n@group(0) @binding({}) var sprites_{i}: texture_2d_array<f32>;",
+                MORE_ARRAYS_BINDING + i - SPRITE_ARRAYS
+            )
+        })
+        .collect();
+    let mut out = terrain.replacen(last, &format!("{last}{more}"), 1);
+    for (call, args) in [
+        ("textureSampleGrad", "sprite_sampler, uv, l, dx, dy"),
+        ("textureSampleLevel", "sprite_sampler, uv, l, lod"),
+    ] {
+        let default = format!("default: {{ return {call}(sprites_7, {args}); }}");
+        let cases: String = (SPRITE_ARRAYS - 1..MORE_SPRITE_ARRAYS - 1)
+            .map(|i| format!("case {i}u: {{ return {call}(sprites_{i}, {args}); }}\n        "))
+            .collect();
+        let new_default = format!(
+            "default: {{ return {call}(sprites_{}, {args}); }}",
+            MORE_SPRITE_ARRAYS - 1
+        );
+        out = out.replacen(&default, &format!("{cases}{new_default}"), 1);
+    }
+    out
+}
 /// The layers to give a square texture of `count` layers viewed as a 2D
 /// array. wgpu's OpenGL backend picks a texture's target from its layer
 /// count when it is created: one layer makes a 2D texture and a multiple of
@@ -1531,8 +1736,9 @@ fn sprite_views(
     textures: &[wgpu::Texture],
     unused: &wgpu::TextureView,
     mips: Option<u32>,
+    arrays: u32,
 ) -> Vec<wgpu::TextureView> {
-    (0..SPRITE_ARRAYS as usize)
+    (0..arrays as usize)
         .map(|i| match textures.get(i) {
             Some(t) => t.create_view(&wgpu::TextureViewDescriptor {
                 dimension: Some(wgpu::TextureViewDimension::D2Array),
@@ -1595,33 +1801,41 @@ fn terrain_group(
         binding,
         resource: wgpu::BindingResource::TextureView(view),
     };
+    let mut entries = vec![
+        wgpu::BindGroupEntry {
+            binding: 0,
+            resource: globals.as_entire_binding(),
+        },
+        view(1, &sprites[0]),
+        wgpu::BindGroupEntry {
+            binding: 2,
+            resource: wgpu::BindingResource::Sampler(sprite_sampler),
+        },
+        view(3, lightmap),
+        wgpu::BindGroupEntry {
+            binding: 4,
+            resource: wgpu::BindingResource::Sampler(lightmap_sampler),
+        },
+        view(5, &sprites[1]),
+        view(6, &sprites[2]),
+        view(7, &sprites[3]),
+        view(8, &sprites[4]),
+        view(9, &sprites[5]),
+        view(10, &sprites[6]),
+        view(11, &sprites[7]),
+        view(12, emission_thresholds),
+    ];
+    entries.extend(
+        sprites
+            .iter()
+            .enumerate()
+            .skip(SPRITE_ARRAYS as usize)
+            .map(|(i, sprite)| view(MORE_ARRAYS_BINDING + i as u32 - SPRITE_ARRAYS, sprite)),
+    );
     device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some(label),
         layout,
-        entries: &[
-            wgpu::BindGroupEntry {
-                binding: 0,
-                resource: globals.as_entire_binding(),
-            },
-            view(1, &sprites[0]),
-            wgpu::BindGroupEntry {
-                binding: 2,
-                resource: wgpu::BindingResource::Sampler(sprite_sampler),
-            },
-            view(3, lightmap),
-            wgpu::BindGroupEntry {
-                binding: 4,
-                resource: wgpu::BindingResource::Sampler(lightmap_sampler),
-            },
-            view(5, &sprites[1]),
-            view(6, &sprites[2]),
-            view(7, &sprites[3]),
-            view(8, &sprites[4]),
-            view(9, &sprites[5]),
-            view(10, &sprites[6]),
-            view(11, &sprites[7]),
-            view(12, emission_thresholds),
-        ],
+        entries: &entries,
     })
 }
 /// CPU texture uploads prepared by the resource worker. Consumed by renderer
@@ -1749,6 +1963,43 @@ fn mip_chain(
     // Exactly the chain's size: cached animation frames count their capacity.
     let chain_bytes: usize = (0..levels).map(|l| layer_bytes >> (2 * l)).sum();
     let mut out = Vec::with_capacity(chain_bytes * layers as usize);
+    // A pack can have thousands of layers. Build independent layer chunks on the worker pool,
+    // then append in order so the GPU buffer remains layer-major.
+    const LAYERS_PER_CHUNK: u32 = 16;
+    let chunks: Vec<(u32, u32)> = (0..layers)
+        .step_by(LAYERS_PER_CHUNK as usize)
+        .map(|start| (start, (layers - start).min(LAYERS_PER_CHUNK)))
+        .collect();
+    let parts = crate::par::par_map(&chunks, |&(start, count)| {
+        mip_chain_layers(
+            &pixels[start as usize * layer_bytes..],
+            size,
+            settings,
+            first + start,
+            count,
+            levels - 1,
+            layer_bytes,
+        )
+    });
+    for part in parts {
+        out.extend_from_slice(&part);
+    }
+    debug_assert_eq!(out.len(), chain_bytes * layers as usize);
+    (out, levels)
+}
+
+/// Mip chains for a contiguous chunk of layers, preserving their source order.
+fn mip_chain_layers(
+    pixels: &[u8],
+    size: u32,
+    settings: &[crate::mipmap::Settings],
+    first: u32,
+    layers: u32,
+    reductions: u32,
+    layer_bytes: usize,
+) -> Vec<u8> {
+    let chain_bytes: usize = (0..=reductions).map(|l| layer_bytes >> (2 * l)).sum();
+    let mut out = Vec::with_capacity(chain_bytes * layers as usize);
     for layer in 0..layers as usize {
         let base = crate::mipmap::Image {
             width: size,
@@ -1765,7 +2016,7 @@ fn mip_chain(
         let has_transparent = s.has_transparent || base.pixels.iter().any(|p| p[3] == 0);
         for image in crate::mipmap::generate(
             base,
-            levels - 1,
+            reductions,
             crate::mipmap::Settings {
                 has_transparent,
                 ..s
@@ -1775,7 +2026,7 @@ fn mip_chain(
         }
     }
     debug_assert_eq!(out.len(), chain_bytes * layers as usize);
-    (out, levels)
+    out
 }
 /// The wgpu instance options, without wgpu's validation of indirect draws
 /// in release builds. That validation (meant for untrusted WebGPU content)
@@ -1919,14 +2170,18 @@ fn describe_adapter(adapter: &wgpu::Adapter) {
 }
 /// Whether an adapter's texture arrays hold the block textures Horizon puts
 /// in one array.
-fn check_layers(adapter: &wgpu::Adapter, layers: u32) -> Result<u32> {
+fn check_layers(adapter: &wgpu::Adapter, layers: u32) -> Result<(u32, u32)> {
     let info = adapter.get_info();
-    Ok(layer_split(
-        adapter.limits().max_texture_array_layers,
+    let limits = adapter.limits();
+    let arrays = sprite_arrays_for(&limits);
+    let (arrays, split) = layer_split_for(
+        limits.max_texture_array_layers,
         info.backend == wgpu::Backend::Gl,
-        adapter_requested_split(&info, requested_split()),
+        adapter_requested_split(&info, requested_split(), layers, arrays),
         layers,
-    )?)
+        arrays,
+    )?;
+    Ok((arrays, split))
 }
 /// Whether the swapchain can take a window of `width` x `height`: each side from 1 to the
 /// device's `max_texture_dimension_2d` (`max`), else `Surface::configure` panics. 0 is a
@@ -2209,7 +2464,7 @@ async fn open_backend(
     let desc = wgpu::DeviceDescriptor {
         label: Some("Horizon device"),
         required_features: features,
-        required_limits: limits,
+        required_limits: limits.clone(),
         // Video memory in blocks of 8-64 MiB instead of 128-256 MiB (Vulkan and DirectX 12):
         // with the larger blocks a few small buffers kept whole blocks the arena's pages had
         // left, and over half the video memory reserved was unused (1,344 MiB for 500).
@@ -2229,6 +2484,10 @@ async fn open_backend(
     };
     match opened {
         Ok((device, queue)) => {
+            // Publish capacity only after this adapter passed layer validation
+            // and successfully created a device. A rejected adapter must not
+            // wake the resource loader before a later fallback is selected.
+            note_sprite_adapter(&limits, &info);
             let device_lost = Arc::new(std::sync::atomic::AtomicBool::new(false));
             let lost = device_lost.clone();
             device.set_device_lost_callback(move |reason, message| {
@@ -2324,8 +2583,9 @@ impl Renderer {
     }
     /// Bytes of the renderer's largest GPU resources, by name (`scene_replay --memory`):
     /// the terrain arenas (their pages, and what resident sections and far tiles use of
-    /// them), the quad indices, the block sprites with their mips, the LabPBR maps, flat
-    /// draws' buffers and the visibility buffer's.
+    /// them), the quad indices, the block sprites with their mips, the LabPBR maps (including
+    /// the native shader pack's vertically stacked copy), flat draws' buffers and the visibility
+    /// buffer's.
     pub fn gpu_census(&self) -> Vec<(&'static str, u64)> {
         let stride = std::mem::size_of::<TerrainVertex>() as u64;
         let used = |s: &SectionGpu| (s.solid_slots + u64::from(s.translucent) * 4) * stride;
@@ -2353,6 +2613,12 @@ impl Renderer {
                 self.pbr_maps
                     .as_ref()
                     .map_or(0, |maps| maps.iter().flatten().map(texture_bytes).sum()),
+            ),
+            (
+                "native_pbr_maps_stacked",
+                self.native_pbr_maps
+                    .as_ref()
+                    .map_or(0, |maps| maps.iter().map(texture_bytes).sum()),
             ),
             (
                 "flat_draws",
@@ -2442,6 +2708,19 @@ impl Renderer {
                 }
             }
         }
+        if let Some(maps) = &self.native_pbr_maps {
+            for texture in maps {
+                texture.destroy();
+            }
+        }
+        if let Some(atlas) = &self.pack_atlas {
+            atlas.destroy();
+        }
+        if let Some(atlases) = &self.pack_material_atlases {
+            for atlas in atlases {
+                atlas.destroy();
+            }
+        }
         Ok(())
     }
 
@@ -2508,7 +2787,7 @@ impl Renderer {
         };
         // Computed once: the sprite arrays, the shaders' constants and the
         // shader pack atlas all cut the sprites by it.
-        let split = check_layers(&adapter, layers)?;
+        let (bound_arrays, split) = check_layers(&adapter, layers)?;
         if split < sprite_split() {
             log::info!("Horizon: {split} block textures per array (the GPU's limit)");
         }
@@ -2613,9 +2892,10 @@ impl Renderer {
         let pipelines_step = crate::spans::startup::step("renderer.pipelines_textures");
         let terrain_step = crate::spans::startup::step("renderer.terrain_pipelines");
         let gpu_timer = timing::GpuTimer::new(&device, &queue);
+        let terrain = terrain_shader(bound_arrays);
         let shader = kept.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("Horizon terrain"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("terrain.wgsl").into()),
+            source: wgpu::ShaderSource::Wgsl(terrain.into()),
         });
         let entry = |binding, visibility, ty| wgpu::BindGroupLayoutEntry {
             binding,
@@ -2637,63 +2917,60 @@ impl Renderer {
             ("SPRITE_ARRAYS", f64::from(sprite_arrays)),
             ("SPRITE_SPLIT", f64::from(split)),
         ];
+        let mut terrain_entries = vec![
+            entry(
+                0,
+                vf,
+                wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+            ),
+            entry(1, vf, sprite_array),
+            entry(
+                2,
+                vf,
+                wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+            ),
+            entry(
+                3,
+                vf,
+                wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: false,
+                },
+            ),
+            entry(
+                4,
+                vf,
+                wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+            ),
+            entry(5, vf, sprite_array),
+            entry(6, vf, sprite_array),
+            entry(7, vf, sprite_array),
+            entry(8, vf, sprite_array),
+            entry(9, vf, sprite_array),
+            entry(10, vf, sprite_array),
+            entry(11, vf, sprite_array),
+            entry(
+                12,
+                vf,
+                wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: false,
+                },
+            ),
+        ];
+        terrain_entries.extend(
+            (SPRITE_ARRAYS..bound_arrays)
+                .map(|i| entry(MORE_ARRAYS_BINDING + i - SPRITE_ARRAYS, vf, sprite_array)),
+        );
         let bindings = kept.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("Horizon terrain bindings"),
-            entries: &[
-                entry(
-                    0,
-                    vf,
-                    wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
-                    },
-                ),
-                entry(
-                    1,
-                    vf,
-                    wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        view_dimension: wgpu::TextureViewDimension::D2Array,
-                        multisampled: false,
-                    },
-                ),
-                entry(
-                    1 + 1,
-                    vf,
-                    wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                ),
-                entry(
-                    3,
-                    vf,
-                    wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    },
-                ),
-                entry(
-                    4,
-                    vf,
-                    wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                ),
-                entry(5, vf, sprite_array),
-                entry(6, vf, sprite_array),
-                entry(7, vf, sprite_array),
-                entry(8, vf, sprite_array),
-                entry(9, vf, sprite_array),
-                entry(10, vf, sprite_array),
-                entry(11, vf, sprite_array),
-                entry(
-                    12,
-                    vf,
-                    wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    },
-                ),
-            ],
+            entries: &terrain_entries,
         });
         let layout = kept.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("Horizon terrain layout"),
@@ -3080,7 +3357,7 @@ impl Renderer {
         let mut mip_levels = 1;
         let gl = adapter.get_info().backend == wgpu::Backend::Gl;
         // Keep every colour layer's companion, split by the same device limit. Native
-        // material stages read the first array; terrain packs stitch all of them.
+        // shader packs stack these arrays on demand; terrain packs stitch all of them.
         let pbr_maps = prepared
             .pbr
             .map(|(normals, specular, levels, map_layers, size)| {
@@ -3192,7 +3469,7 @@ impl Renderer {
                 dimension: Some(wgpu::TextureViewDimension::D2Array),
                 ..Default::default()
             });
-        let sprite_views = sprite_views(&sprite_textures, &sprite_unused, None);
+        let sprite_views = sprite_views(&sprite_textures, &sprite_unused, None, bound_arrays);
         let sprite_sampler = device.create_sampler(&sprite_sampler_descriptor(1));
         let sprite_nearest = device.create_sampler(&SPRITE_NEAREST);
         let lightmap = device.create_texture(&wgpu::TextureDescriptor {
@@ -4725,14 +5002,20 @@ impl Renderer {
             group,
             globals,
             pbr_maps,
+            native_pbr_maps: None,
             lightmap,
             sprite_textures,
             sprite_unused,
             sprite_views,
+            bound_sprite_arrays: bound_arrays,
             mip_levels,
             mipmaps: mip_levels - 1,
             terrain_layout: bindings,
-            terrain_sprites: sprite_constants.map(|(_, v)| v),
+            // Shader packs and native materials still declare the first eight arrays only.
+            terrain_sprites: [
+                f64::from(sprite_arrays.min(SPRITE_ARRAYS)),
+                f64::from(split),
+            ],
             sprite_split: split,
             sprite_sampler,
             sprite_nearest,
@@ -6404,7 +6687,14 @@ impl Renderer {
     /// masks. Only with HDR output on: without it the frame's alpha is never read.
     pub fn measure_emission(&mut self) {
         if let Some(hdr) = &self.hdr {
-            let views = sprite_views(&self.sprite_textures, &self.sprite_unused, None);
+            // The HDR threshold pass binds the first eight arrays; any later arrays keep zero
+            // thresholds, so their light-source pixels shine as they do with HDR off.
+            let views = sprite_views(
+                &self.sprite_textures,
+                &self.sprite_unused,
+                None,
+                SPRITE_ARRAYS,
+            );
             self.emission_stats
                 .measure(&self.device, &self.queue, &views, hdr.masks);
         }
@@ -6570,6 +6860,7 @@ impl Renderer {
         self.pack_post = None;
         self.native = None;
         self.pack_atlas = None;
+        self.pack_material_atlases = None;
         self.separate_ao = false;
     }
     /// Sets whether shader pack terrain inputs pass vertex alpha to `hz_Color.a` (`separateAo=true`).
@@ -6602,6 +6893,7 @@ impl Renderer {
             self.native = None;
             return Ok(Vec::new());
         };
+        let native_pbr = self.native_pbr_maps();
         let terrain = native_material::TerrainShape {
             globals: &self.terrain_layout,
             flat: self.flat.as_ref().map(|f| &f.draw_layout),
@@ -6611,7 +6903,7 @@ impl Renderer {
             sprite_materials: &sprite_materials,
             entities: &self.entity_bindings,
             weather_groups: [&self.weather.entity_layout, &self.weather.time_layout],
-            pbr: self.pbr_maps.as_ref().and_then(|arrays| arrays.first()),
+            pbr: native_pbr.as_ref(),
         };
         let (pack, labels) = native_pack::NativePack::new(
             &self.device,
@@ -6827,6 +7119,7 @@ impl Renderer {
             &self.sprite_textures,
             &self.sprite_unused,
             Some(self.mipmaps + 1),
+            self.bound_sprite_arrays,
         );
         self.group = terrain_group(
             &self.device,
@@ -6954,6 +7247,103 @@ impl Renderer {
         self.lightmap_pixels = pixels;
         self.lightmap_uploaded = true;
     }
+    /// LabPBR maps for native shader packs: one array when it fits, otherwise all arrays
+    /// stacked vertically, one sprite's height per array. The shader derives the array row
+    /// from the global sprite layer. The original arrays remain intact for terrain packs.
+    fn native_pbr_maps(&mut self) -> Option<[wgpu::Texture; 2]> {
+        let arrays = self.pbr_maps.as_ref()?;
+        let first = arrays.first()?;
+        if arrays.len() == 1 {
+            return Some(first.clone());
+        }
+        if let Some(stacked) = &self.native_pbr_maps {
+            return Some(stacked.clone());
+        }
+        let (size, levels, layers) = (
+            first[0].width(),
+            first[0].mip_level_count(),
+            first[0].depth_or_array_layers(),
+        );
+        let n = u32::try_from(arrays.len()).ok()?;
+        let Some(height) = size
+            .checked_mul(n)
+            .filter(|height| *height <= self.device.limits().max_texture_dimension_2d)
+            .filter(|_| layers == self.sprite_split)
+        else {
+            log::warn!(
+                "Horizon: the LabPBR maps' {} arrays of {size} px don't stack on this device; native shader packs see the first {layers} layers' maps",
+                arrays.len()
+            );
+            return Some(first.clone());
+        };
+        // Stacking is an optional native-pack convenience. If the device is out of memory,
+        // keep the original first array rather than failing the resource-pack load.
+        let checks = GpuChecks::push(&self.device);
+        let mut encoder = self
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("LabPBR maps, stacked"),
+            });
+        let stacked = [0, 1].map(|kind| {
+            let texture = self.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some(["LabPBR normals, stacked", "LabPBR specular, stacked"][kind]),
+                size: wgpu::Extent3d {
+                    width: size,
+                    height,
+                    depth_or_array_layers: layers,
+                },
+                mip_level_count: levels,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: first[kind].format(),
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                view_formats: &[],
+            });
+            for (array, pair) in arrays.iter().enumerate() {
+                for level in 0..levels {
+                    let side = (size >> level).max(1);
+                    encoder.copy_texture_to_texture(
+                        wgpu::TexelCopyTextureInfo {
+                            texture: &pair[kind],
+                            mip_level: level,
+                            origin: wgpu::Origin3d::ZERO,
+                            aspect: wgpu::TextureAspect::All,
+                        },
+                        wgpu::TexelCopyTextureInfo {
+                            texture: &texture,
+                            mip_level: level,
+                            origin: wgpu::Origin3d {
+                                x: 0,
+                                y: array as u32 * side,
+                                z: 0,
+                            },
+                            aspect: wgpu::TextureAspect::All,
+                        },
+                        wgpu::Extent3d {
+                            width: side,
+                            height: side,
+                            depth_or_array_layers: pair[kind].depth_or_array_layers().min(layers),
+                        },
+                    );
+                }
+            }
+            texture
+        });
+        self.queue.submit([encoder.finish()]);
+        if let Some(error) = checks.pop() {
+            log::warn!(
+                "Horizon: the LabPBR maps' {} arrays of {size} px didn't stack on this device ({error}); native shader packs see the first {layers} layers' maps",
+                arrays.len()
+            );
+            return Some(first.clone());
+        }
+        log::info!(
+            "Horizon: LabPBR maps stacked for native shader packs: {} arrays of {layers} layers at {size} px",
+            arrays.len()
+        );
+        self.native_pbr_maps = Some(stacked.clone());
+        Some(stacked)
+    }
     fn animate(&mut self, encoder: &mut wgpu::CommandEncoder, tick: u64, cull_inactive: bool) {
         let active = cull_inactive.then_some(&self.active_animated_layers[..]);
         self.animations.animate(
@@ -6968,7 +7358,8 @@ impl Renderer {
                 if !self.animations.changed().contains(&animation.layer) {
                     continue;
                 }
-                let Some(pair) = arrays.get((animation.layer / self.sprite_split) as usize) else {
+                let array = animation.layer / self.sprite_split;
+                let Some(pair) = arrays.get(array as usize) else {
                     continue;
                 };
                 for kind in 0..2 {
@@ -6996,6 +7387,24 @@ impl Renderer {
                             size,
                             &pixels,
                         );
+                        if let Some(stacked) = &self.native_pbr_maps {
+                            self.uploads.texture(
+                                encoder,
+                                wgpu::TexelCopyTextureInfo {
+                                    texture: &stacked[kind],
+                                    mip_level: level,
+                                    origin: wgpu::Origin3d {
+                                        x: 0,
+                                        y: array * size,
+                                        z: animation.layer % self.sprite_split,
+                                    },
+                                    aspect: wgpu::TextureAspect::All,
+                                },
+                                size,
+                                size,
+                                &pixels,
+                            );
+                        }
                     }
                 }
             }
@@ -10605,7 +11014,7 @@ impl Renderer {
                 atlas: self.hud.atlas_texture.as_ref(),
                 quad_indices: &self.indices,
                 block_sprites: native_render::BlockSpriteArrays {
-                    views: &self.sprite_views,
+                    views: &self.sprite_views[..SPRITE_ARRAYS as usize],
                     split: self.sprite_split,
                     size: self.sprite_textures[0].width(),
                     nearest: &self.sprite_nearest,
@@ -13225,6 +13634,150 @@ mod sprite_upload_tests {
     }
 
     #[test]
+    fn capable_adapters_bind_sixteen_sprite_arrays() {
+        let limits = |sampled| wgpu::Limits {
+            max_sampled_textures_per_shader_stage: sampled,
+            ..wgpu::Limits::default()
+        };
+        assert_eq!(
+            sprite_arrays_for(&limits(MORE_ARRAYS_TEXTURES - 1)),
+            SPRITE_ARRAYS
+        );
+        assert_eq!(
+            sprite_arrays_for(&limits(MORE_ARRAYS_TEXTURES)),
+            MORE_SPRITE_ARRAYS
+        );
+        assert_eq!(
+            layer_split_for(256, false, None, 256 * SPRITE_ARRAYS, MORE_SPRITE_ARRAYS),
+            Ok((SPRITE_ARRAYS, 256))
+        );
+        assert_eq!(
+            layer_split_for(
+                256,
+                false,
+                None,
+                256 * SPRITE_ARRAYS + 1,
+                MORE_SPRITE_ARRAYS
+            ),
+            Ok((MORE_SPRITE_ARRAYS, 256))
+        );
+        assert!(layer_split_for(256, false, None, 256 * SPRITE_ARRAYS + 1, SPRITE_ARRAYS).is_err());
+        assert_eq!(
+            layer_split_in(
+                256,
+                false,
+                None,
+                256 * MORE_SPRITE_ARRAYS,
+                MORE_SPRITE_ARRAYS
+            ),
+            Ok(256)
+        );
+        assert!(
+            layer_split_in(
+                256,
+                false,
+                None,
+                256 * MORE_SPRITE_ARRAYS + 1,
+                MORE_SPRITE_ARRAYS
+            )
+            .is_err()
+        );
+
+        let eight = terrain_shader(SPRITE_ARRAYS);
+        assert_eq!(eight, include_str!("terrain.wgsl"));
+        let sixteen = terrain_shader(MORE_SPRITE_ARRAYS);
+        assert!(sixteen.contains("@group(0) @binding(13) var sprites_8"));
+        assert!(sixteen.contains("@group(0) @binding(20) var sprites_15"));
+        assert!(sixteen.contains("case 7u: { return textureSampleGrad(sprites_7"));
+        assert!(sixteen.contains("case 14u: { return textureSampleLevel(sprites_14"));
+        assert!(sixteen.contains("default: { return textureSampleGrad(sprites_15"));
+        assert!(sixteen.contains("default: { return textureSampleLevel(sprites_15"));
+        assert!(include_str!("hdr_stats.wgsl").contains("if array >= 8u"));
+    }
+
+    #[test]
+    fn adapter_notice_releases_a_waiting_sprite_plan() {
+        let _guard = ADAPTER_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let old_capacity = set_sprite_capacity_for_test(8 * SPRITE_SPLIT);
+        set_adapter_notice_for_test(true, false);
+        let (started, ready_to_wait) = std::sync::mpsc::channel();
+        set_adapter_wait_signal_for_test(started);
+        let waiter = std::thread::spawn(move || {
+            await_sprite_adapter();
+        });
+        ready_to_wait.recv().unwrap();
+        let mut info = wgpu::AdapterInfo {
+            name: "test adapter".into(),
+            vendor: 0,
+            device: 0,
+            device_type: wgpu::DeviceType::IntegratedGpu,
+            device_pci_bus_id: String::new(),
+            driver: String::new(),
+            driver_info: String::new(),
+            backend: wgpu::Backend::Vulkan,
+            subgroup_min_size: 0,
+            subgroup_max_size: 0,
+            transient_saves_memory: None,
+            limit_bucket: None,
+        };
+        let limits = wgpu::Limits {
+            max_sampled_textures_per_shader_stage: MORE_ARRAYS_TEXTURES,
+            max_texture_array_layers: 2048,
+            ..wgpu::Limits::default()
+        };
+        note_sprite_adapter(&limits, &info);
+        let vulkan_split = layer_split_in(
+            limits.max_texture_array_layers,
+            false,
+            adapter_requested_split(&info, requested_split(), 0, MORE_SPRITE_ARRAYS),
+            0,
+            MORE_SPRITE_ARRAYS,
+        )
+        .unwrap();
+        assert_eq!(
+            max_sprite_layers(),
+            (MORE_SPRITE_ARRAYS * vulkan_split) as usize
+        );
+        waiter.join().unwrap();
+        info.backend = wgpu::Backend::Metal;
+        note_sprite_adapter(&limits, &info);
+        let metal_split = layer_split_in(
+            limits.max_texture_array_layers,
+            false,
+            adapter_requested_split(
+                &info,
+                requested_split(),
+                MORE_SPRITE_ARRAYS * limits.max_texture_array_layers,
+                MORE_SPRITE_ARRAYS,
+            ),
+            0,
+            MORE_SPRITE_ARRAYS,
+        )
+        .unwrap();
+        assert_eq!(
+            max_sprite_layers(),
+            (MORE_SPRITE_ARRAYS * metal_split) as usize
+        );
+        set_adapter_notice_for_test(false, false);
+        set_sprite_capacity_for_test(old_capacity);
+    }
+
+    #[test]
+    fn adapter_wait_timeout_clears_expectation_and_keeps_fallback_capacity() {
+        let _guard = ADAPTER_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let old_capacity = max_sprite_layers();
+        set_adapter_notice_for_test(true, false);
+        await_sprite_adapter_timeout(std::time::Duration::from_millis(1));
+        let (lock, _) = adapter_notice();
+        let notice = lock.lock().unwrap_or_else(|e| e.into_inner());
+        assert!(!notice.expected);
+        assert!(!notice.noted);
+        assert_eq!(max_sprite_layers(), old_capacity);
+        drop(notice);
+        set_adapter_notice_for_test(false, false);
+    }
+
+    #[test]
     fn metal_uses_a_conservative_default_split_but_respects_overrides() {
         let mut info = wgpu::AdapterInfo {
             name: "test adapter".into(),
@@ -13241,11 +13794,24 @@ mod sprite_upload_tests {
             limit_bucket: None,
         };
         info.backend = wgpu::Backend::Metal;
-        assert_eq!(adapter_requested_split(&info, None), Some(512));
-        assert_eq!(adapter_requested_split(&info, Some(1024)), Some(1024));
+        assert_eq!(
+            adapter_requested_split(&info, None, 1200, SPRITE_ARRAYS),
+            Some(512)
+        );
+        assert_eq!(
+            adapter_requested_split(&info, Some(1024), 1200, SPRITE_ARRAYS),
+            Some(1024)
+        );
+        assert_eq!(
+            adapter_requested_split(&info, None, 10_271, MORE_SPRITE_ARRAYS),
+            Some(642)
+        );
 
         info.backend = wgpu::Backend::Vulkan;
-        assert_eq!(adapter_requested_split(&info, None), None);
+        assert_eq!(
+            adapter_requested_split(&info, None, 10_271, MORE_SPRITE_ARRAYS),
+            None
+        );
     }
 
     #[test]
@@ -13255,6 +13821,33 @@ mod sprite_upload_tests {
             let (chain, _) = mip_chain(animation.pixels(0), size, &[], 0, 1);
             assert_eq!(chain.capacity(), chain.len());
         }
+    }
+
+    #[test]
+    fn parallel_mip_chunks_keep_the_single_thread_layer_order() {
+        let size = 8;
+        let layers = 40;
+        let pixels: Vec<u8> = (0..size * size * layers)
+            .flat_map(|i| [i as u8, (i * 7) as u8, 33, if i % 5 == 0 { 0 } else { 255 }])
+            .collect();
+        let settings: Vec<_> = (0..layers)
+            .map(|i| crate::mipmap::Settings {
+                has_transparent: i % 2 == 0,
+                ..Default::default()
+            })
+            .collect();
+        let parallel = mip_chain(&pixels, size, &settings, 3, layers).0;
+        let layer_bytes = (size * size * 4) as usize;
+        let sequential = mip_chain_layers(
+            &pixels,
+            size,
+            &settings,
+            3,
+            layers,
+            size.trailing_zeros(),
+            layer_bytes,
+        );
+        assert_eq!(parallel, sequential);
     }
 
     #[test]

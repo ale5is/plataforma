@@ -200,6 +200,32 @@ pub fn discover_with_features(world_root: &Path, resources: &Path) -> Vec<DataPa
 
 // ---- Create World ------------------------------------------------------------
 
+/// Data packs a modpack profile supplies to each new world it creates.
+pub const NEW_WORLD_PACKS: &str = "new-world-datapacks";
+
+/// Create World's temporary pack folder holding the game folder's [`NEW_WORLD_PACKS`], and their
+/// ids, to show them selected in the Data Packs screen. `None` when there are none.
+pub fn seed_create_world(game_dir: &Path) -> Option<(PathBuf, Vec<String>)> {
+    let from = game_dir.join(NEW_WORLD_PACKS);
+    let ids: Vec<String> = discover_folder(&from).into_iter().map(|p| p.id).collect();
+    if ids.is_empty() {
+        return None;
+    }
+    let dir = match temp_folder() {
+        Ok(dir) => dir,
+        Err(e) => {
+            log::warn!("Horizon: data packs for new worlds: {e}");
+            return None;
+        }
+    };
+    if let Err(e) = copy(&from, &dir) {
+        let _ = std::fs::remove_dir_all(&dir);
+        log::warn!("Horizon: data packs for new worlds: {e}");
+        return None;
+    }
+    Some((dir, ids))
+}
+
 /// Create World's Data Packs screen (`PackSelectionScreen` on vanilla's
 /// `mcworld-` folder): the folder's packs (`PackSource.WORLD`), the
 /// built-in one (`resources` holds its `pack.png`), and the feature packs
@@ -373,6 +399,16 @@ pub fn install(dir: &Path, world: &Path, selected: &[String]) -> Result<(), Stri
     let json = serde_json::json!({ "enabled": selected, "disabled": disabled });
     let file = world.join("datapacks.json");
     std::fs::write(&file, json.to_string()).map_err(|e| err(&file, e))
+}
+
+/// A new world opened without Create World (`--world`, the control socket) gets the game folder's
+/// [`NEW_WORLD_PACKS`]. A world that already has level data keeps its own pack set.
+pub fn install_new_world_packs(game_dir: &Path, world: &Path) -> Result<(), String> {
+    let from = game_dir.join(NEW_WORLD_PACKS);
+    if !from.is_dir() || world.join("level.dat").exists() || world.join("level.dat_old").exists() {
+        return Ok(());
+    }
+    copy(&from, &world.join("datapacks"))
 }
 /// Re-Create World's packs from a saved world: a new folder holding a copy of
 /// its `datapacks` (`CreateWorldScreen.createTempDataPackDirFromExistingWorld`; `None` when the
@@ -1245,6 +1281,48 @@ mod tests {
             saved,
             serde_json::json!({"enabled": selected, "disabled": ["file/off"]})
         );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn profile_packs_seed_create_world_and_only_enter_new_worlds() {
+        let root = std::env::temp_dir().join(format!(
+            "hz-profile-datapacks-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let game = root.join("game");
+        let profile_pack = game.join(NEW_WORLD_PACKS).join("void");
+        std::fs::create_dir_all(profile_pack.join("data/minecraft/worldgen/noise_settings"))
+            .unwrap();
+        std::fs::write(profile_pack.join("pack.mcmeta"), "{}").unwrap();
+        std::fs::write(
+            profile_pack.join("data/minecraft/worldgen/noise_settings/void.json"),
+            "{}",
+        )
+        .unwrap();
+
+        let (temp, selected) = seed_create_world(&game).unwrap();
+        assert_eq!(selected, ["file/void"]);
+        assert!(
+            temp.join("void/data/minecraft/worldgen/noise_settings/void.json")
+                .is_file()
+        );
+
+        let fresh = root.join("fresh");
+        install_new_world_packs(&game, &fresh).unwrap();
+        assert!(fresh.join("datapacks/void/pack.mcmeta").is_file());
+
+        let existing = root.join("existing");
+        std::fs::create_dir_all(&existing).unwrap();
+        std::fs::write(existing.join("level.dat"), "existing save").unwrap();
+        install_new_world_packs(&game, &existing).unwrap();
+        assert!(!existing.join("datapacks").exists());
+
+        let _ = std::fs::remove_dir_all(&temp);
         let _ = std::fs::remove_dir_all(&root);
     }
 }

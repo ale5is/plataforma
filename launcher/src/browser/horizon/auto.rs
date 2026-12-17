@@ -198,6 +198,7 @@ fn restore(home: &Path, kept: &Kept) -> Result<(), String> {
 /// At start: each file an earlier launcher replaced is dropped when its update finished, put back
 /// when it didn't.
 pub fn recover(home: &Path) {
+    let _lock = crate::browser::lock_home(home);
     let me = std::process::id();
     let (mine, earlier): (Vec<Kept>, Vec<Kept>) =
         kept_list(home).into_iter().partition(|k| k.pid == me);
@@ -252,9 +253,14 @@ pub(super) fn run_with(
     ctx: &Context,
     progress: &dyn Fn(&str, f32),
 ) -> Report {
+    let _lock = crate::browser::lock_home(home);
     recover(home);
     let mut report = Report::default();
+    let picked = super::chosen(home);
     for entry in installed::Installed::load(home).entries {
+        if picked.contains_key(&entry.project) {
+            continue;
+        }
         let Decision::Update(v) = decide(index, &entry, ctx) else {
             continue;
         };
@@ -284,6 +290,7 @@ fn update(
     home: &Path,
     progress: &dyn Fn(&str, f32),
 ) -> Result<Option<String>, String> {
+    let _lock = crate::browser::lock_home(home);
     let old: Option<PathBuf> = entry.path(home).filter(|p| p.is_file());
     let held = RefCell::new(None);
     // Content mods: nothing the worlds may hold goes missing.

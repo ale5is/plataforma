@@ -3,7 +3,7 @@
 //! root, valid only while the `textures` trees still have the same paths,
 //! sizes and modification times and the format version is the same; anything
 //! else (missing, corrupt, stale, unwritable) means the normal decoding path.
-use crate::mipmap::Strategy;
+use crate::{mipmap::Strategy, sprites::MAX_SPRITE_FRAMES};
 use std::{
     collections::HashMap,
     fs,
@@ -13,7 +13,9 @@ use std::{
 
 const MAGIC: &[u8; 4] = b"HSPR";
 /// Bump when `Decoded` or the decoding in `Sprites::decode` changes.
-const VERSION: u32 = 1;
+/// Bump when `Decoded` or `Sprites::decode` changes. (2: cached sprites over the frame cap are
+/// refused, so older files may contain entries decoding no longer accepts.)
+const VERSION: u32 = 2;
 const FILE: &str = "horizon-sprites.cache";
 
 /// What decoding one texture gives, before it takes a layer.
@@ -164,6 +166,9 @@ fn parse(bytes: &[u8], fingerprint: u64) -> Option<HashMap<String, Decoded>> {
         let name = String::from_utf8(r.bytes()?.to_vec()).ok()?;
         let side = r.u32()?;
         let frame_count = r.u32()?;
+        if frame_count == 0 || frame_count > MAX_SPRITE_FRAMES {
+            return None;
+        }
         let mut frames = Vec::new();
         for _ in 0..frame_count {
             frames.push(r.bytes()?.to_vec());
@@ -341,5 +346,18 @@ mod tests {
         fs::remove_file(root.join(FILE)).unwrap();
         assert_eq!(sprite_pixels(&root), fresh);
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_cached_entry_above_the_animation_frame_limit_is_a_miss() {
+        let entry = |frames: u32| {
+            let mut decoded = sample(1, None);
+            decoded.side = 1;
+            decoded.frames = vec![vec![9; 4]; frames as usize];
+            serialize(7, &HashMap::from([("a:b".to_owned(), decoded)]))
+        };
+        let at_limit = parse(&entry(MAX_SPRITE_FRAMES), 7).unwrap();
+        assert_eq!(at_limit["a:b"].frames.len(), MAX_SPRITE_FRAMES as usize);
+        assert!(parse(&entry(MAX_SPRITE_FRAMES + 1), 7).is_none());
     }
 }

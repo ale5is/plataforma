@@ -2,8 +2,10 @@
 //! needed, with the reason, and the totals by class, tier and licence
 //! (`coverage.json`, `coverage.md`). It reads what the other steps wrote:
 //! the inventory, each mod's `carry-report.json` and its harness result
-//! (`tools/mod_port_harness.py`).
+//! (`tools/mod_port_harness.py`), data-pack install outcomes (`datapacks.json`),
+//! and resource-pack outcomes.
 use crate::{
+    datapacks,
     inventory::Record,
     resourcepacks::{Outcome, Report, State},
 };
@@ -68,6 +70,9 @@ pub struct Row {
     /// Unported dependencies, kept apart so the launcher can translate the fixed sentence.
     #[serde(default)]
     pub waiting: usize,
+    /// The source jar uses data folder names from before Minecraft 1.21.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub old_layout: bool,
 }
 
 impl Row {
@@ -194,6 +199,37 @@ fn plain_not_needed(class: &str) -> &'static str {
     }
 }
 
+/// Whether a carried mod came from a pre-1.21 data layout and how much was moved.
+enum OldLayout {
+    No,
+    NotCarried,
+    Renamed(String),
+}
+
+fn old_layout(work: &Path, key: &str) -> OldLayout {
+    let carry = std::fs::read(work.join("mods").join(key).join("carry-report.json"))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok());
+    let Some(carry) = carry.filter(|report| report["old_layout"] == true) else {
+        return OldLayout::No;
+    };
+    let count = |field: &str| carry[field].as_u64().unwrap_or(0);
+    let renamed = count("folders_renamed");
+    if renamed == 0 {
+        return OldLayout::NotCarried;
+    }
+    let recipes = match count("recipes_old_result") {
+        0 => String::new(),
+        1 => "1 recipe result names `item`, which 26.3 skips; ".to_owned(),
+        n => format!("{n} recipe results name `item`, which 26.3 skips; "),
+    };
+    OldLayout::Renamed(format!(
+        "made for Minecraft 1.20 or older: {renamed} data files moved to 1.21's folder names, \
+         their JSON still 1.20's ({recipes}NBT in loot functions, ingredients and predicates \
+         not upgraded yet)"
+    ))
+}
+
 /// A carried-over mod: ported when its harness passes with nothing left
 /// out and nothing the templates miss; else partial, with what is missing.
 fn carried(work: &Path, key: &str) -> Option<(Status, String)> {
@@ -288,6 +324,44 @@ fn carried(work: &Path, key: &str) -> Option<(Status, String)> {
     }
 }
 
+/// A data-only jar is carried as a data pack for new worlds, not as a mod under `mods/`.
+/// Its install step records the outcome in `datapacks.json` instead of `carry-report.json`.
+fn data_pack_outcome(installed: &datapacks::Installed) -> (Status, String, String) {
+    if !installed.error.is_empty() {
+        return (
+            Status::NotYet,
+            format!("data pack install failed: {}", installed.error),
+            format!(
+                "It could not be installed as a data pack for new worlds: {}.",
+                installed.error
+            ),
+        );
+    }
+
+    let mut gaps = installed.notes.clone();
+    if installed.assets {
+        gaps.push("assets/ contains textures or languages, which data packs cannot load".into());
+    }
+    if gaps.is_empty() {
+        (
+            Status::Ported,
+            "installed as a data pack for new worlds".into(),
+            "Installed as a data pack for newly created worlds.".into(),
+        )
+    } else {
+        (
+            Status::Partial,
+            format!("installed as a data pack for new worlds; {}", gaps.join("; ")),
+            "Installed as a data pack for new worlds, but some content was not preserved; see the technical detail."
+                .into(),
+        )
+    }
+}
+
+fn data_pack_install_failed(row: &Row) -> bool {
+    row.reason.starts_with("data pack install failed:")
+}
+
 fn resource_row(path: &str, outcome: Option<&Outcome>, record: Option<&Record>) -> Row {
     let state = outcome.map_or(State::Missing, |o| o.state);
     let shader = path.starts_with("shaderpacks/");
@@ -304,6 +378,7 @@ fn resource_row(path: &str, outcome: Option<&Outcome>, record: Option<&Record>) 
             Status::NotYet
         },
         waiting: 0,
+        old_layout: false,
         plain: match (shader, outcome.map(|o| o.state)) {
             (true, _) => "Shader packs are not converted yet.",
             (false, Some(State::Available)) => "Copied as a resource pack; Horizon has not checked how it renders. Turn it on in the game's Resource Packs screen.",
@@ -326,20 +401,34 @@ fn resource_row(path: &str, outcome: Option<&Outcome>, record: Option<&Record>) 
 
 pub fn build(records: &[Record], work: &Path) -> Vec<Row> {
     let resourcepacks = Report::load(work);
+    let data_packs = datapacks::load(work);
     let mut rows: Vec<Row> = records
         .iter()
         .map(|r| {
             if r.path.starts_with("resourcepacks/") || r.path.starts_with("shaderpacks/") {
                 return resource_row(&r.path, resourcepacks.files.get(&r.path), Some(r));
             }
+            let layout = old_layout(work, &r.key);
+            let old = !matches!(layout, OldLayout::No);
+            let data_pack = data_packs.get(&r.key).map(data_pack_outcome);
             let (status, reason) = if r.class == "unknown" {
                 let why =
                     "unclassified: its jar (mods.toml, file census) or a reviewed row decides";
                 (Status::NotYet, why.to_owned())
             } else if r.tier == "none" || matches!(r.class.as_str(), "library" | "performance") {
                 (Status::NotNeeded, not_needed(&r.class).to_owned())
+            } else if let Some((status, reason, _)) = &data_pack {
+                (*status, reason.clone())
+            } else if matches!(layout, OldLayout::NotCarried) {
+                let why = "made for Minecraft 1.20 or older: its data folders (recipes/, \
+                           loot_tables/, tags/blocks/...) are named as before 1.21, which 26.3 \
+                           does not read; not carried";
+                (Status::NotYet, why.to_owned())
             } else if let Some(c) = carried(work, &r.key) {
-                c
+                match layout {
+                    OldLayout::Renamed(reason) => (Status::Partial, format!("{reason}; {}", c.1)),
+                    _ => c,
+                }
             } else {
                 let mut why = not_yet(&r.tier).to_owned();
                 if r.tier == "data" && r.jar.is_some() {
@@ -360,19 +449,25 @@ pub fn build(records: &[Record], work: &Path) -> Vec<Row> {
                 status,
                 reason,
                 waiting: 0,
-                plain: match status {
-                    Status::NotYet => plain_not_yet(r),
-                    Status::NotNeeded => plain_not_needed(&r.class),
-                    carried => carried.meaning(),
-                }
-                .into(),
+                old_layout: old,
+                plain: data_pack.map_or_else(
+                    || match status {
+                        Status::NotYet if old => crate::carry::OLD_LAYOUT.to_owned(),
+                        Status::NotYet => plain_not_yet(r).to_owned(),
+                        Status::NotNeeded => plain_not_needed(&r.class).to_owned(),
+                        carried => carried.meaning().to_owned(),
+                    },
+                    |(_, _, plain)| plain,
+                ),
             }
         })
         .collect();
     // A mod waits on its dependencies that are not ported.
     let status: BTreeMap<String, Status> = rows.iter().map(|r| (r.key.clone(), r.status)).collect();
     for (row, r) in rows.iter_mut().zip(records) {
-        if row.status == Status::NotNeeded {
+        // Data-tier jars installed as data packs are not loaded as mods, so
+        // their Java mod dependencies must not be reported as blocking them.
+        if row.status == Status::NotNeeded || data_packs.contains_key(&row.key) {
             continue;
         }
         let waiting: Vec<&str> = r
@@ -408,7 +503,7 @@ pub struct Summary {
     pub ready: usize,
     /// Not yet: needs mod API Horizon does not have yet (every tier above data).
     pub blocked: usize,
-    /// Not yet, for another reason: not identified, or waiting on other mods or other work.
+    /// Not yet, for another reason: not identified, waiting on other mods or other work, or a data pack failed to install.
     pub later: usize,
 }
 
@@ -422,6 +517,7 @@ pub fn summary(rows: &[Row]) -> Summary {
             Status::NotNeeded => continue,
             Status::Ported => s.carried += 1,
             Status::Partial => (s.carried, s.partial) = (s.carried + 1, s.partial + 1),
+            Status::NotYet if r.old_layout || data_pack_install_failed(r) => s.later += 1,
             Status::NotYet if r.class == "content" && r.tier == "data" => s.ready += 1,
             Status::NotYet
                 if r.class != "unknown"
@@ -449,7 +545,7 @@ impl Summary {
         )];
         if self.ready + self.blocked + self.later > 0 {
             lines.push(format!(
-                "Not yet: {} are content mods Port can carry over, {} need mod support Horizon does not have yet (machines, menus, behaviour, mobs, dimensions, client features), {} are not sorted yet (not identified, or waiting on other mods or other work).",
+                "Not yet: {} are content mods Port can carry over, {} need mod support Horizon does not have yet (machines, menus, behaviour, mobs, dimensions, client features), {} are not sorted yet (not identified, waiting on other mods or other work).",
                 self.ready, self.blocked, self.later
             ));
         }
@@ -549,6 +645,149 @@ mod tests {
             depends: depends.iter().map(|d| (*d).to_owned()).collect(),
             ..Record::default()
         }
+    }
+
+    #[test]
+    fn old_layout_without_a_carry_is_not_yet_and_is_counted_as_later() {
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let work = std::env::temp_dir().join(format!(
+            "horizon-report-old-layout-{}-{nonce}",
+            std::process::id()
+        ));
+        let dir = work.join("mods/example");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("carry-report.json"),
+            br#"{"old_layout":true,"folders_renamed":0,"copied":0}"#,
+        )
+        .unwrap();
+        let row = build(&[record("example", "content", "data", &[])], &work)
+            .pop()
+            .unwrap();
+        assert_eq!(row.status, Status::NotYet);
+        assert!(row.old_layout);
+        assert!(row.reason.contains("not carried"), "{}", row.reason);
+        assert_eq!(row.plain, crate::carry::OLD_LAYOUT);
+        let summary = summary(&[row]);
+        assert_eq!((summary.ready, summary.later), (0, 1));
+        std::fs::remove_dir_all(work).unwrap();
+    }
+
+    #[test]
+    fn data_pack_install_results_drive_coverage_and_failed_packs_are_not_carried() {
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let work = std::env::temp_dir().join(format!(
+            "horizon-report-data-packs-{}-{nonce}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&work).unwrap();
+        let outcomes = BTreeMap::from([
+            ("clean".to_owned(), datapacks::Installed::default()),
+            (
+                "lossy".to_owned(),
+                datapacks::Installed {
+                    notes: vec!["left as it is: minecraft:some_new_feature".into()],
+                    assets: true,
+                    ..datapacks::Installed::default()
+                },
+            ),
+            (
+                "broken".to_owned(),
+                datapacks::Installed {
+                    error: "bad.zip: invalid central directory".into(),
+                    ..datapacks::Installed::default()
+                },
+            ),
+        ]);
+        crate::pipeline::write_json(&work.join("datapacks.json"), &outcomes).unwrap();
+
+        let mut not_run = record("not-run", "content", "data", &[]);
+        not_run.jar = Some("not-run.jar".into());
+        let records = [
+            record("clean", "content", "data", &[]),
+            record("lossy", "content", "data", &[]),
+            record("broken", "content", "data", &[]),
+            not_run,
+        ];
+        let rows = build(&records, &work);
+        let by: BTreeMap<&str, &Row> = rows.iter().map(|row| (row.key.as_str(), row)).collect();
+
+        assert_eq!(by["clean"].status, Status::Ported);
+        assert_eq!(
+            by["clean"].plain,
+            "Installed as a data pack for newly created worlds."
+        );
+        assert_eq!(by["lossy"].status, Status::Partial);
+        assert!(by["lossy"].reason.contains("left as it is"));
+        assert!(by["lossy"].reason.contains("assets/"));
+        assert!(by["lossy"].plain.contains("some content was not preserved"));
+
+        assert_eq!(by["broken"].status, Status::NotYet);
+        assert!(
+            by["broken"]
+                .reason
+                .contains("bad.zip: invalid central directory")
+        );
+        assert!(
+            by["broken"]
+                .plain
+                .contains("bad.zip: invalid central directory")
+        );
+        assert_eq!(by["not-run"].status, Status::NotYet);
+        assert!(by["not-run"].reason.contains("carry-over not run yet"));
+
+        let summary = summary(&rows);
+        assert_eq!(
+            (
+                summary.carried,
+                summary.partial,
+                summary.ready,
+                summary.later
+            ),
+            (2, 1, 1, 1)
+        );
+        let markdown = markdown("data packs", &rows);
+        assert!(markdown.contains("bad.zip: invalid central directory"));
+        std::fs::remove_dir_all(work).unwrap();
+    }
+
+    #[test]
+    fn installed_data_packs_do_not_wait_on_mod_dependencies() {
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let work = std::env::temp_dir().join(format!(
+            "horizon-report-data-pack-dependencies-{}-{nonce}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&work).unwrap();
+        crate::pipeline::write_json(
+            &work.join("datapacks.json"),
+            &BTreeMap::from([("installed".to_owned(), datapacks::Installed::default())]),
+        )
+        .unwrap();
+
+        let records = [
+            record("installed", "content", "data", &["missing-mod"]),
+            record("missing-mod", "content", "machines", &[]),
+        ];
+        let rows = build(&records, &work);
+        let installed = rows.iter().find(|row| row.key == "installed").unwrap();
+        assert_eq!(installed.status, Status::Ported);
+        assert_eq!(installed.waiting, 0);
+        assert!(!installed.reason.contains("waits on"));
+        assert!(!installed.plain.contains("waits for"));
+
+        let missing = rows.iter().find(|row| row.key == "missing-mod").unwrap();
+        assert_eq!(missing.status, Status::NotYet);
+        std::fs::remove_dir_all(work).unwrap();
     }
 
     #[test]
