@@ -22,7 +22,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: pavohorizon-launcher-channel
+  group: pavohorizon-launcher-channel-${{ github.event_name == 'pull_request' && github.run_id || 'release' }}
   cancel-in-progress: false
 
 jobs:
@@ -242,12 +242,25 @@ jobs:
           if [[ -z "$old_tag_sha" ]]; then
             old_tag_sha="$(git ls-remote origin refs/tags/launcher | awk 'NR == 1 {print $1}')"
           fi
-          backup_tag="launcher-previous-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           old_assets_dir="dist/launcher-previous-assets"
           old_name="$(jq -r '.name // "PavoHorizon Launcher"' <<< "$old_release_json")"
           old_body="$(jq -r '.body // ""' <<< "$old_release_json")"
           old_prerelease="$(jq -r '.prerelease // false' <<< "$old_release_json")"
           old_draft="$(jq -r '.draft // false' <<< "$old_release_json")"
+          backup_tag="launcher-previous-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          if [[ -n "$old_release_id" ]]; then
+            if [[ "$old_name" =~ ^PavoHorizon[[:space:]]Launcher[[:space:]]v([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
+              backup_tag="launcher@${BASH_REMATCH[1]}"
+            else
+              echo "::error::The existing launcher release title has no stable X.Y.Z version to preserve: $old_name"
+              exit 1
+            fi
+            if [[ -n "$(git ls-remote origin "refs/tags/$backup_tag")" ]] \
+              || gh api "repos/$GITHUB_REPOSITORY/releases/tags/$backup_tag" >/dev/null 2>&1; then
+              echo "::error::The immutable launcher history tag already exists: $backup_tag"
+              exit 1
+            fi
+          fi
           backup_release_id=""
           backup_release_created=0
           backup_tag_created=0
@@ -362,7 +375,8 @@ jobs:
 
           gh api --method PATCH "repos/$GITHUB_REPOSITORY/releases/$candidate_id" -F draft=false -F make_latest=false >/dev/null
           if [[ -n "$old_release_id" ]]; then
-            delete_backup_release
+            gh api --method PATCH "repos/$GITHUB_REPOSITORY/releases/$backup_release_id" \
+              -F draft=false -F make_latest=false >/dev/null
           elif [[ "$backup_tag_created" == 1 ]]; then
             git push origin --delete "$backup_tag" || true
           fi
