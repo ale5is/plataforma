@@ -707,11 +707,13 @@ mod tests {
         ]);
         crate::pipeline::write_json(&work.join("datapacks.json"), &outcomes).unwrap();
 
+        let mut not_run = record("not-run", "content", "data", &[]);
+        not_run.jar = Some("not-run.jar".into());
         let records = [
             record("clean", "content", "data", &[]),
             record("lossy", "content", "data", &[]),
             record("broken", "content", "data", &[]),
-            record("not-run", "content", "data", &[]),
+            not_run,
         ];
         let rows = build(&records, &work);
         let by: BTreeMap<&str, &Row> = rows.iter().map(|row| (row.key.as_str(), row)).collect();

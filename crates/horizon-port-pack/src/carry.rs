@@ -1649,6 +1649,10 @@ mod tests {
                 br#"{"type":"minecraft:crafting_shapeless","ingredients":[{"item":"minecraft:stone"}],"result":{"id":"minecraft:cobblestone"}}"#.as_slice(),
             ),
             (
+                "data/example/horizon/item/stone.json",
+                br#"{}"#.as_slice(),
+            ),
+            (
                 "data/example/loot_tables/blocks/stone.json",
                 br#"{"type":"minecraft:block","pools":[]}"#.as_slice(),
             ),
