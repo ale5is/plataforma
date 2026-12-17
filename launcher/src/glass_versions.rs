@@ -523,7 +523,9 @@ impl Launcher {
                 .gap(px(10.))
                 .mb(px(24.))
                 .child(ui::card_heading(tr(title).to_string()))
-                .children(notice_.map(|n| notice(n.to_string(), &self.theme)));
+                // This is explanatory copy, not a failure state: keep it neutral and
+                // informational instead of reusing the red error notice treatment.
+                .children(notice_.map(|n| quiet_note(n.to_string(), &self.theme)));
             for tag in tags {
                 let mut line = Vec::new();
                 if let Some(about) = native_mods::about(&tag) {

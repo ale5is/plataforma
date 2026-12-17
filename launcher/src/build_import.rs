@@ -128,8 +128,12 @@ fn parse_remote_release(release: &serde_json::Value) -> Result<RemoteRelease, St
             "The client release contains more than one {REMOTE_ASSET} asset."
         ));
     }
-    let expected_url =
-        format!("https://github.com/{REMOTE_REPO}/releases/download/{release_tag}/{REMOTE_ASSET}");
+    // GitHub's release API percent-encodes `@` in the download URL path, even though
+    // the immutable Git tag itself is kept verbatim as `client@X.Y.Z`.
+    let download_tag = release_tag.replace('@', "%40");
+    let expected_url = format!(
+        "https://github.com/{REMOTE_REPO}/releases/download/{download_tag}/{REMOTE_ASSET}"
+    );
     let url = asset["browser_download_url"]
         .as_str()
         .filter(|url| *url == expected_url.as_str())
@@ -1659,7 +1663,7 @@ mod tests {
             "published_at": "2026-12-04T00:20:16Z",
             "assets": [{
                 "name": "PavoHorizon-client-windows-x64.zip",
-                "browser_download_url": "https://github.com/ale5is/plataforma/releases/download/client@1.0.0/PavoHorizon-client-windows-x64.zip",
+                "browser_download_url": "https://github.com/ale5is/plataforma/releases/download/client%401.0.0/PavoHorizon-client-windows-x64.zip",
                 "size": 33_972_057_u64,
                 "digest": "sha256:41e3600bb2c4c5695693a0666ad238a2b48325a401a164c5dd3e97e496dd23f6"
             }]
@@ -1867,14 +1871,14 @@ mod tests {
         newest["tag_name"] = serde_json::json!("client@1.0.3");
         newest["name"] = serde_json::json!("PavoHorizon client@1.0.3");
         newest["assets"][0]["browser_download_url"] = serde_json::json!(
-            "https://github.com/ale5is/plataforma/releases/download/client@1.0.3/PavoHorizon-client-windows-x64.zip"
+            "https://github.com/ale5is/plataforma/releases/download/client%401.0.3/PavoHorizon-client-windows-x64.zip"
         );
         let mut prerelease = newest.clone();
         prerelease["tag_name"] = serde_json::json!("client@1.0.4-rc.1");
         prerelease["name"] = serde_json::json!("PavoHorizon client@1.0.4-rc.1");
         prerelease["prerelease"] = serde_json::json!(true);
         prerelease["assets"][0]["browser_download_url"] = serde_json::json!(
-            "https://github.com/ale5is/plataforma/releases/download/client@1.0.4-rc.1/PavoHorizon-client-windows-x64.zip"
+            "https://github.com/ale5is/plataforma/releases/download/client%401.0.4-rc.1/PavoHorizon-client-windows-x64.zip"
         );
         let mut legacy_alias = client_release_fixture();
         legacy_alias["tag_name"] = serde_json::json!("client");
@@ -1895,9 +1899,9 @@ mod tests {
                 .collect::<Vec<_>>(),
             ["client@1.0.4-rc.1", "client@1.0.3", "client@1.0.0"]
         );
-        assert!(releases[0].url.contains("/download/client@1.0.4-rc.1/"));
-        assert!(releases[1].url.contains("/download/client@1.0.3/"));
-        assert!(releases[2].url.contains("/download/client@1.0.0/"));
+        assert!(releases[0].url.contains("/download/client%401.0.4-rc.1/"));
+        assert!(releases[1].url.contains("/download/client%401.0.3/"));
+        assert!(releases[2].url.contains("/download/client%401.0.0/"));
         assert!(parse_remote_release(&legacy_alias).is_err());
         assert!(parse_remote_releases(&serde_json::json!([legacy_alias])).is_err());
     }
