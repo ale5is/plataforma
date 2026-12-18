@@ -1,7 +1,7 @@
 # The launcher's mod browser
 
-Search Modrinth (CurseForge support is coming soon) for Java mods, resource packs, data packs and Java shader packs, and Horizon's
-registry for Horizon's own mods, modpacks, resource packs and shader packs; see how well each one runs before installing it, and install it with its checksum checked. This is item 16 of the roadmap and issue #577. The code is in
+Search Modrinth (CurseForge support is coming soon) for Java mods, modpacks, resource packs and data packs, and Horizon's
+registry for Horizon's own mods, modpacks, resource packs and shader packs; see how well each one runs before installing it, and install it with its checksum checked. Shader packs are Horizon-registry-only; Java/Iris/OptiFine shader ZIPs from Modrinth are not offered by the official launcher. This is item 16 of the roadmap and issue #577. The code is in
 `launcher/src/browser.rs` and `launcher/src/browser/`.
 
 ## What it offers
@@ -16,7 +16,7 @@ mods, `.hnmod`) aren't on Modrinth or CurseForge yet (Modrinth has no `horizon` 
 | Java mods (Fabric, NeoForge, Forge, Quilt) | ported into `horizon-mods/<mod id>/` and turned on | Checked from its jar before install: **Works**, **Partly** or **Doesn't run** ([below](#java-mods)) |
 | Resource packs | `resourcepacks/` beside `options.txt` | **Works** when made for 26.3 ([resource-packs.md](resource-packs.md) lists what Horizon reads). Older packs are **Partly**: they load with vanilla's compatibility warning |
 | Modpacks (`.mrpack`, CurseForge zip) | the Modpacks page's import | **Partly**: Horizon runs the mods it can port, from the player's own downloads ([modpacks.md](modpacks.md)) |
-| Shader packs (`.hshader` from Horizon; Java shader packs from Modrinth) | `shaderpacks/` beside `options.txt` | **Works** when made for 26.3: Horizon `.hshader` files are checked against the registry's index and Modrinth Java shader packs are installed for Horizon instances. Java instances do not expose shader packs; CurseForge is not supported yet |
+| Shader packs (`.hshader` and supported `shaders/`-format packs from Horizon's registry) | `shaderpacks/` beside `options.txt` | **Works** when made for 26.3: checked against the registry's index before install. Modrinth and CurseForge shader ZIPs are not offered by the official launcher |
 | Data packs (Horizon's registry, Modrinth) | `datapacks/` of the world picked on the **Data packs** tab (`mods install <pack> --world <world>`); not in the Installed list: each world's list on Home has them | **Partly**: Horizon runs a data pack's functions, function tags, predicates and item modifiers, not yet its recipes, loot tables, advancements, other tags or worldgen. The install reads the zip and says what of it runs; a pack with none of those (worldgen only, such as Tectonic) is refused |
 
 Mods, resource packs and shader packs go into the game folder of the instance selected in the sidebar, and the
@@ -84,7 +84,7 @@ start); the hedge places and its recipe crafts 4.
 The launcher's **Mods** page has the five kinds as tabs: **Mods**, **Modpacks**, **Resource packs**, **Shader packs**
 and **Data packs**, each with a search field (Enter searches). On a Horizon instance, **Mods** and **Modpacks**
 default to Horizon's registry and can switch to Modrinth; **Resource packs** and **Data packs** default to Modrinth
-and can switch to Horizon. **Shader packs** are Horizon-registry only. **CurseForge (coming soon)** is shown disabled
+and can switch to Horizon. **Shader packs** are Horizon-registry only and have no source switch. **CurseForge (coming soon)** is shown disabled
 beside each source selector. Data packs install into the world picked
 under the search. On Horizon's registry, **Filters** lists the kind's categories (`horizon_mods::index::page::categories`):
 a result has every category picked; the search words also match a project's tags. A project's page shows its

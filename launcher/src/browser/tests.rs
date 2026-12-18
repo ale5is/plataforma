@@ -101,7 +101,7 @@ fn data_packs_are_their_own_kind() {
         modrinth::facets(&Query::new("", Kind::DataPack)),
         r#"[["project_type:datapack"],["versions:26.3"]]"#
     );
-    // A data pack's hit says `mod`: the search for data packs marks it.
+    // Modrinth data-pack results can be typed as `mod`; the data-pack query marks the hit.
     let hit = serde_json::json!({
         "project_id": "bVrj3hwG", "project_type": "mod", "slug": "terralith",
         "title": "Terralith", "categories": ["datapack", "fabric", "worldgen"],
@@ -115,6 +115,19 @@ fn data_packs_are_their_own_kind() {
         (Kind::DataPack, "https://modrinth.com/datapack/terralith")
     );
     assert_eq!(Kind::DataPack.folder(), None);
+
+    // Modrinth can also return the explicit `datapack` project type. It must not be
+    // discarded by parse_hit, or the entire Data packs tab appears empty.
+    let explicit = serde_json::json!({
+        "project_id": "pack123", "project_type": "datapack", "slug": "vanilla-tweaks",
+        "title": "Vanilla Tweaks", "categories": ["datapack"], "versions": [GAME],
+    });
+    let explicit = modrinth::parse_hit(&explicit).unwrap();
+    assert_eq!(explicit.kind, Kind::DataPack);
+    assert_eq!(
+        explicit.page,
+        "https://modrinth.com/datapack/vanilla-tweaks"
+    );
 }
 
 #[test]
@@ -155,7 +168,7 @@ fn modrinth_search_asks_for_what_runs() {
     assert_eq!(q.text, "faithful");
     assert_eq!(
         modrinth::facets(&q),
-        r#"[["project_type:resourcepack"],["versions:26.3"]]"#
+        r#"[["project_type:resourcepack"],["versions:26.3"],["categories!=modded"]]"#
     );
     let url = modrinth::search_url(&q);
     assert!(url.starts_with("https://api.modrinth.com/v2/search?facets=%5B%5B%22project_type"));
@@ -178,7 +191,7 @@ fn modrinth_search_asks_for_what_runs() {
     );
     assert_eq!(
         modrinth::facets(&Query::new("", Kind::Mod)),
-        r#"[["project_type:mod"],["versions:26.3"],["categories:neoforge","categories:fabric","categories:forge","categories:quilt"]]"#
+        r#"[["project_type:mod"],["versions:26.3"],["server_side:required"],["categories:neoforge","categories:fabric","categories:forge","categories:quilt"]]"#
     );
 }
 
@@ -236,7 +249,7 @@ fn modrinth_answers() {
     assert_eq!(sodium.kind, Kind::Mod);
     assert_eq!(sodium.page, "https://modrinth.com/mod/sodium");
     assert!(matches!(sodium.support(), Support::Partial(_)));
-    // Data packs, plugins and shader packs are not.
+    // Plugins and shader packs are not offered from Modrinth.
     for project_type in ["plugin", "shader"] {
         let hit = json!({"project_id": "x", "project_type": project_type, "slug": "p"});
         assert!(modrinth::parse_hit(&hit).is_none(), "{project_type}");
