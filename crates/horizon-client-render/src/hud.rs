@@ -1146,10 +1146,14 @@ impl HudAtlas {
         max: u32,
         max_bytes: usize,
     ) -> Result<(u32, Vec<(u32, u32)>, u32)> {
-        let (width, placements, glyph_region) =
-            Self::layout_leaving_out(images, animated, extras, max)?;
-        if atlas_within_byte_budget(width, glyph_region, max_bytes)? {
-            return Ok((width, placements, glyph_region));
+        let mut layout_error = None;
+        match Self::layout_leaving_out(images, animated, extras, max) {
+            Ok((width, placements, glyph_region)) => {
+                if atlas_within_byte_budget(width, glyph_region, max_bytes)? {
+                    return Ok((width, placements, glyph_region));
+                }
+            }
+            Err(error) => layout_error = Some(error),
         }
 
         let mut candidates: Vec<(u8, u64, String)> = images
@@ -1173,11 +1177,13 @@ impl HudAtlas {
                 .then_with(|| a.2.cmp(&b.2))
         });
         if candidates.is_empty() {
-            return Err(format!(
-                "the required shared atlas exceeds the {} MiB GPU budget",
-                max_bytes / (1024 * 1024)
-            )
-            .into());
+            return Err(layout_error.unwrap_or_else(|| {
+                format!(
+                    "the required shared atlas exceeds the {} MiB GPU budget",
+                    max_bytes / (1024 * 1024)
+                )
+                .into()
+            }));
         }
 
         let batch_size = candidates.len().div_ceil(64).max(1);
@@ -1191,24 +1197,31 @@ impl HudAtlas {
             images.retain(|image| !dropped.contains(image.0.as_str()));
             animated.retain(|name| !dropped.contains(name.as_str()));
 
-            let (width, placements, glyph_region) = Self::layout(images, max)?;
-            if atlas_within_byte_budget(width, glyph_region, max_bytes)? {
-                let height = atlas_height(glyph_region)?;
-                let bytes = atlas_pixel_bytes(width, height)?;
-                log::warn!(
-                    "left out {removed} optional resource-pack sprites: shared atlas is now {width}x{height} ({:.2} MiB), within the {} MiB GPU budget",
-                    bytes as f64 / (1024.0 * 1024.0),
-                    max_bytes / (1024 * 1024),
-                );
-                return Ok((width, placements, glyph_region));
+            match Self::layout(images, max) {
+                Ok((width, placements, glyph_region)) => {
+                    layout_error = None;
+                    if atlas_within_byte_budget(width, glyph_region, max_bytes)? {
+                        let height = atlas_height(glyph_region)?;
+                        let bytes = atlas_pixel_bytes(width, height)?;
+                        log::warn!(
+                            "left out {removed} optional resource-pack sprites: shared atlas is now {width}x{height} ({:.2} MiB), within the {} MiB GPU budget",
+                            bytes as f64 / (1024.0 * 1024.0),
+                            max_bytes / (1024 * 1024),
+                        );
+                        return Ok((width, placements, glyph_region));
+                    }
+                }
+                Err(error) => layout_error = Some(error),
             }
         }
 
-        Err(format!(
-            "required shared-atlas sprites still exceed the {} MiB GPU budget after leaving out {removed} optional sprites",
-            max_bytes / (1024 * 1024)
-        )
-        .into())
+        Err(layout_error.unwrap_or_else(|| {
+            format!(
+                "required shared-atlas sprites still exceed the {} MiB GPU budget after leaving out {removed} optional sprites",
+                max_bytes / (1024 * 1024)
+            )
+            .into()
+        }))
     }
     /// Shelf placements of `images` (tallest first) in the narrowest atlas
     /// width from 4096 up that keeps the atlas, glyph rows included, within
@@ -3168,6 +3181,14 @@ mod tests {
         // atlas are both representable by the byte-size calculation.
         assert_eq!(atlas_pixel_bytes(4096, 12288).unwrap(), 192 * 1024 * 1024);
         assert_eq!(atlas_pixel_bytes(4096, 14336).unwrap(), 224 * 1024 * 1024);
+        // The incident's 8192x12288 allocation is 384 MiB; the accepted
+        // 4096x16384 layout is exactly the 256 MiB budget.
+        let incident_bytes = atlas_pixel_bytes(8192, 12288).unwrap();
+        let accepted_bytes = atlas_pixel_bytes(4096, 16384).unwrap();
+        assert_eq!(incident_bytes, 384 * 1024 * 1024);
+        assert_eq!(accepted_bytes, 256 * 1024 * 1024);
+        assert!(incident_bytes > MAX_ATLAS_BYTES);
+        assert_eq!(accepted_bytes, MAX_ATLAS_BYTES);
         assert!(atlas_pixel_bytes(u32::MAX, u32::MAX).is_err());
     }
 
@@ -3197,6 +3218,46 @@ mod tests {
         assert!(images.iter().any(|image| image.0 == "item/server-token"));
         assert!(images.len() < original_count);
         assert!(animated.contains(&"gui/server-icon".to_owned()));
+        assert!(
+            animated
+                .iter()
+                .all(|name| images.iter().any(|image| image.0 == *name))
+        );
+    }
+
+    #[test]
+    fn shared_atlas_budget_drops_optional_sprites_when_initial_layout_exceeds_max_side() {
+        let mut images = vec![
+            ("gui/server-icon".into(), 512, 512, Vec::new()),
+            ("item/server-token".into(), 256, 256, Vec::new()),
+            ("entity/oversized-server-mob".into(), 4096, 1024, Vec::new()),
+        ];
+        let mut animated = vec![
+            "gui/server-icon".to_owned(),
+            "entity/oversized-server-mob".to_owned(),
+        ];
+
+        assert!(HudAtlas::layout(&images, 4096).is_err());
+
+        let (width, _, glyph_region) = HudAtlas::layout_with_budget(
+            &mut images,
+            &mut animated,
+            &HashSet::new(),
+            4096,
+            64 * 1024 * 1024,
+        )
+        .unwrap();
+
+        assert!(atlas_within_byte_budget(width, glyph_region, 64 * 1024 * 1024).unwrap());
+        assert!(images.iter().any(|image| image.0 == "gui/server-icon"));
+        assert!(images.iter().any(|image| image.0 == "item/server-token"));
+        assert!(
+            !images
+                .iter()
+                .any(|image| image.0 == "entity/oversized-server-mob")
+        );
+        assert!(animated.contains(&"gui/server-icon".to_owned()));
+        assert!(!animated.contains(&"entity/oversized-server-mob".to_owned()));
         assert!(
             animated
                 .iter()
