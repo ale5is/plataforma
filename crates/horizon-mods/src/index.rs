@@ -43,8 +43,9 @@ pub struct Index {
 pub enum Kind {
     /// A `.hmod` of content only.
     Mod,
-    /// A source-only native mixin bundle, compiled into an isolated game build. Published as an
-    /// `.hnmod` until launchers and the game read native `.hmod`s (#5865, docs/api/mod-files.md).
+    /// A source-only native mixin bundle, compiled into an isolated game build. Older registry
+    /// entries use `.hnmod`; current entries may use native `.hmod`s now that launchers and the
+    /// game read them (#5865, docs/api/mod-files.md).
     NativeMod,
     /// A `.hpack`: registry mods played together as a profile.
     Modpack,
@@ -85,6 +86,17 @@ impl Kind {
             Kind::Shader => Some(horizon_shader_api::EXTENSION),
             Kind::ShaderPack | Kind::DataPack => Some("zip"),
             Kind::Other(_) => None,
+        }
+    }
+
+    /// Whether a registry asset's file name uses an extension this reader accepts.
+    fn accepts_file_name(&self, name: &str) -> bool {
+        match self {
+            // Native bundles migrated from `.hnmod` to `.hmod`; both remain readable.
+            Kind::NativeMod => name.ends_with(".hnmod") || name.ends_with(".hmod"),
+            _ => self
+                .extension()
+                .is_none_or(|extension| name.ends_with(&format!(".{extension}"))),
         }
     }
 }
@@ -316,11 +328,7 @@ impl Index {
                     return Err(at("empty or repeated version".into()));
                 }
                 let f = &v.file;
-                let extension_ok = p
-                    .kind
-                    .extension()
-                    .is_none_or(|e| f.name.ends_with(&format!(".{e}")));
-                if !plain_name(&f.name) || !extension_ok {
+                if !plain_name(&f.name) || !p.kind.accepts_file_name(&f.name) {
                     return Err(at(format!(
                         "{:?} is not a plain file name for a {}",
                         f.name,

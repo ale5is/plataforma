@@ -209,6 +209,20 @@ fn refuses_broken_indexes() {
 }
 
 #[test]
+fn native_mod_indexes_accept_current_hmod_and_legacy_hnmod_files() {
+    let mut index = sample();
+    index.projects[0].kind = Kind::NativeMod;
+    index.projects[0].versions[0].file.name = "coords_hud.hmod".into();
+    assert!(index.check().is_ok());
+
+    index.projects[0].versions[0].file.name = "coords_hud.hnmod".into();
+    assert!(index.check().is_ok());
+
+    index.projects[0].versions[0].file.name = "coords_hud.zip".into();
+    assert!(index.check().unwrap_err().contains("plain file name"));
+}
+
+#[test]
 fn resource_packs_need_a_pack_mcmeta() {
     use std::io::Write;
     let dir = std::env::temp_dir().join(format!("horizon-index-rp-{}", std::process::id()));

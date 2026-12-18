@@ -29,8 +29,8 @@ What a file holds decides what it is (#5865):
   out of the build. Any other top-level entry refuses the file.
 - **`.hnmod`:** native code only, read exactly as before.
 
-The registry still publishes native mods as `.hnmod`. It switches to `.hmod` once launchers and the game read native
-`.hmod`s, so no launcher in use gets a file it can't read.
+Older registry versions published native mods as `.hnmod`. Current native entries may use `.hmod`, now that launchers
+and the game read native manifests in `.hmod` files. Readers continue to accept `.hnmod` for older entries.
 
 ## `horizon-native.json`
 

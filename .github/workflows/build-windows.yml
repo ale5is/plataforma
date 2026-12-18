@@ -77,6 +77,10 @@ jobs:
       - name: Check launcher formatting
         run: cargo fmt --check
 
+      - name: Test the shared mod registry index
+        working-directory: .
+        run: cargo test --locked -p horizon-mods
+
       - name: Cache launcher build
         uses: Swatinem/rust-cache@v2
         with:
