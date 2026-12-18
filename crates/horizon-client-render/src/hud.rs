@@ -3218,7 +3218,14 @@ mod tests {
             ("gui/server-icon".into(), 512, 512, Vec::new()),
             ("item/server-token".into(), 512, 512, Vec::new()),
         ];
-        images.extend((0..8).map(|i| (format!("lobby:entity/server-mob-{i}"), 1024, 1024, Vec::new())));
+        images.extend((0..8).map(|i| {
+            (
+                format!("lobby:entity/server-mob-{i}"),
+                1024,
+                1024,
+                Vec::new(),
+            )
+        }));
         images.sort_by(|a, b| b.2.cmp(&a.2).then(b.1.cmp(&a.1)));
         let original_count = images.len();
         let mut animated = vec!["gui/server-icon".to_owned()];
@@ -3250,7 +3257,12 @@ mod tests {
         let mut images = vec![
             ("gui/server-icon".into(), 512, 512, Vec::new()),
             ("item/server-token".into(), 256, 256, Vec::new()),
-            ("lobby:entity/oversized-server-mob".into(), 4096, 1024, Vec::new()),
+            (
+                "lobby:entity/oversized-server-mob".into(),
+                4096,
+                1024,
+                Vec::new(),
+            ),
         ];
         let mut animated = vec![
             "gui/server-icon".to_owned(),
@@ -3347,9 +3359,17 @@ mod tests {
 
         assert!(atlas_within_byte_budget(width, glyph_region, 64 * 1024 * 1024).unwrap());
         assert_eq!(images.len(), 2);
-        assert!(images.iter().any(|image| image.0 == "entity/equipment/humanoid/iron"));
+        assert!(
+            images
+                .iter()
+                .any(|image| image.0 == "entity/equipment/humanoid/iron")
+        );
         assert!(images.iter().any(|image| image.0 == "entity/zombie"));
-        assert!(!images.iter().any(|image| image.0.starts_with("lobby:entity/")));
+        assert!(
+            !images
+                .iter()
+                .any(|image| image.0.starts_with("lobby:entity/"))
+        );
     }
 
     #[test]
