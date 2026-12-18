@@ -416,13 +416,24 @@ fn atlas_pixel_bytes(width: u32, height: u32) -> Result<usize> {
 
 /// Optional shared-atlas sprites, from least to most important when a pack
 /// exceeds the GPU upload budget. GUI, font, item and Horizon-owned sprites
-/// are never candidates: losing those makes the game difficult to use.
+/// are never candidates: losing those makes the game difficult to use. The
+/// humanoid equipment layers are protected too: the player and other players'
+/// worn armour is drawn from these sprites, not from the item atlas.
 fn atlas_budget_priority(name: &str) -> Option<u8> {
-    let name = name.split_once(':').map_or(name, |(_, path)| path);
+    let (namespace, name) = name
+        .split_once(':')
+        .map_or((None, name), |(namespace, path)| (Some(namespace), path));
     if name.starts_with("gui/")
         || name.starts_with("font/")
         || name.starts_with("item/")
         || name.starts_with("horizon/")
+        || name.starts_with("entity/equipment/humanoid/")
+        || name.starts_with("entity/equipment/humanoid_leggings/")
+        // Vanilla entity textures are used by the built-in mob renderers.
+        // Dropping them first makes mobs invisible or untextured after a
+        // server-pack reload. Keep the default namespace; mod namespaces
+        // remain optional when an unusually large pack exceeds the budget.
+        || (name.starts_with("entity/") && namespace.is_none_or(|ns| ns == "minecraft"))
     {
         return None;
     }
@@ -1223,9 +1234,10 @@ impl HudAtlas {
             .into()
         }))
     }
-    /// Shelf placements of `images` (tallest first) in the narrowest atlas
-    /// width from 4096 up that keeps the atlas, glyph rows included, within
-    /// `max` texels a side; and the first row free for glyphs. High-resolution
+    /// Shelf placements of `images` (tallest first) in the atlas with the
+    /// smallest allocated RGBA8 area among widths from 4096 to `max`, while
+    /// keeping the atlas and glyph rows within the GPU's dimension limit; and
+    /// the first row free for glyphs. High-resolution
     /// packs fill a 4096-wide atlas past what GPUs allow (Faithful 64x needs
     /// 32768 rows); vanilla's stitcher fails the reload when its atlases don't
     /// fit, and the packs are then turned off (`Minecraft.clearResourcePacksOnError`).
@@ -1235,17 +1247,25 @@ impl HudAtlas {
     /// items) fits where the shelves' ragged ends would not.
     fn layout(images: &[PackedImage], max: u32) -> Result<(u32, Vec<(u32, u32)>, u32)> {
         let mut width = 4096.min(max);
+        let mut best: Option<(u64, u32, Vec<(u32, u32)>, u32)> = None;
         loop {
             let wide_enough = images.iter().all(|i| i.1 < width);
             if wide_enough {
                 for first_fit in [false, true] {
                     let (placements, glyph_region) = Self::shelves(images, width, first_fit);
                     if glyph_region + GLYPH_ROWS <= max {
-                        return Ok((width, placements, glyph_region));
+                        let height = atlas_height(glyph_region)?;
+                        let bytes = atlas_pixel_bytes(width, height)? as u64;
+                        if best.as_ref().is_none_or(|candidate| bytes < candidate.0) {
+                            best = Some((bytes, width, placements, glyph_region));
+                        }
                     }
                 }
             }
             if width >= max {
+                if let Some((_, width, placements, glyph_region)) = best {
+                    return Ok((width, placements, glyph_region));
+                }
                 let texels: u64 = images.iter().map(|i| u64::from(i.1) * u64::from(i.2)).sum();
                 return Err(format!(
                     "the textures ({} images, {texels} texels) do not fit a {max}x{max} atlas",
@@ -3198,11 +3218,18 @@ mod tests {
             ("gui/server-icon".into(), 512, 512, Vec::new()),
             ("item/server-token".into(), 512, 512, Vec::new()),
         ];
-        images.extend((0..8).map(|i| (format!("entity/server-mob-{i}"), 1024, 1024, Vec::new())));
+        images.extend((0..8).map(|i| {
+            (
+                format!("lobby:entity/server-mob-{i}"),
+                1024,
+                1024,
+                Vec::new(),
+            )
+        }));
         images.sort_by(|a, b| b.2.cmp(&a.2).then(b.1.cmp(&a.1)));
         let original_count = images.len();
         let mut animated = vec!["gui/server-icon".to_owned()];
-        animated.extend((0..8).map(|i| format!("entity/server-mob-{i}")));
+        animated.extend((0..8).map(|i| format!("lobby:entity/server-mob-{i}")));
 
         let (width, _, glyph_region) = HudAtlas::layout_with_budget(
             &mut images,
@@ -3230,11 +3257,16 @@ mod tests {
         let mut images = vec![
             ("gui/server-icon".into(), 512, 512, Vec::new()),
             ("item/server-token".into(), 256, 256, Vec::new()),
-            ("entity/oversized-server-mob".into(), 4096, 1024, Vec::new()),
+            (
+                "lobby:entity/oversized-server-mob".into(),
+                4096,
+                1024,
+                Vec::new(),
+            ),
         ];
         let mut animated = vec![
             "gui/server-icon".to_owned(),
-            "entity/oversized-server-mob".to_owned(),
+            "lobby:entity/oversized-server-mob".to_owned(),
         ];
 
         assert!(HudAtlas::layout(&images, 4096).is_err());
@@ -3254,10 +3286,10 @@ mod tests {
         assert!(
             !images
                 .iter()
-                .any(|image| image.0 == "entity/oversized-server-mob")
+                .any(|image| image.0 == "lobby:entity/oversized-server-mob")
         );
         assert!(animated.contains(&"gui/server-icon".to_owned()));
-        assert!(!animated.contains(&"entity/oversized-server-mob".to_owned()));
+        assert!(!animated.contains(&"lobby:entity/oversized-server-mob".to_owned()));
         assert!(
             animated
                 .iter()
@@ -3269,11 +3301,76 @@ mod tests {
     fn shared_atlas_budget_prioritizes_custom_item_textures_for_removal() {
         assert_eq!(atlas_budget_priority("item/diamond_sword"), None);
         assert_eq!(atlas_budget_priority("minecraft:item/diamond_sword"), None);
-        assert_eq!(atlas_budget_priority("entity/zombie"), Some(1));
+        assert_eq!(
+            atlas_budget_priority("entity/equipment/humanoid/iron"),
+            None
+        );
+        assert_eq!(
+            atlas_budget_priority("minecraft:entity/equipment/humanoid_leggings/iron"),
+            None
+        );
+        assert_eq!(atlas_budget_priority("entity/zombie"), None);
+        assert_eq!(atlas_budget_priority("minecraft:entity/zombie"), None);
         assert_eq!(atlas_budget_priority("lobby:entity/custom"), Some(1));
         assert!(
             atlas_budget_priority("block/stone").unwrap()
-                > atlas_budget_priority("entity/zombie").unwrap()
+                > atlas_budget_priority("lobby:entity/custom").unwrap()
+        );
+    }
+
+    #[test]
+    fn shared_atlas_budget_keeps_humanoid_armor_layers_before_other_entities() {
+        let mut images = vec![
+            (
+                "entity/equipment/humanoid/iron".into(),
+                2048,
+                1024,
+                Vec::new(),
+            ),
+            ("entity/zombie".into(), 2048, 1024, Vec::new()),
+            (
+                "lobby:entity/large_custom_mob".into(),
+                2048,
+                1024,
+                Vec::new(),
+            ),
+            (
+                "lobby:entity/another_custom_mob".into(),
+                2048,
+                1024,
+                Vec::new(),
+            ),
+            (
+                "lobby:entity/third_custom_mob".into(),
+                2048,
+                1024,
+                Vec::new(),
+            ),
+        ];
+
+        let (width, _, glyph_region) = HudAtlas::layout_with_budget(
+            &mut images,
+            &mut Vec::new(),
+            &HashSet::new(),
+            MAX_ATLAS_SIZE,
+            64 * 1024 * 1024,
+        )
+        .unwrap();
+
+        assert!(atlas_within_byte_budget(width, glyph_region, 64 * 1024 * 1024).unwrap());
+        assert!(images.len() < 5);
+        assert!(
+            images
+                .iter()
+                .any(|image| image.0 == "entity/equipment/humanoid/iron")
+        );
+        assert!(images.iter().any(|image| image.0 == "entity/zombie"));
+        assert!(
+            images
+                .iter()
+                .filter(|image| image.0.starts_with("lobby:entity/"))
+                .count()
+                < 3
         );
     }
 
