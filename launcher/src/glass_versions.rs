@@ -159,16 +159,9 @@ impl Launcher {
                 )),
                 on_disk,
                 cx,
-            ))
-            .children(self.glass_local_builds(
-                "PavoHorizon",
-                build_import::is_pavo,
-                None,
-                on_disk,
-                cx,
             ));
-        // Default installation is intentionally limited to the PavoHorizon release panel.
-        // External game versions, including Nightly, are visible only after manual import.
+        // Official PavoHorizon installs are already represented in the release panel above;
+        // only independent native-mod and imported/external builds belong in the local lists.
         page
     }
 
