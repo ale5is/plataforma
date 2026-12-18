@@ -15,7 +15,11 @@ on:
     paths:
       - ".github/workflows/publish-launcher.yml"
       - "launcher/**"
+      - "crates/horizon-mods/**"
+      - "crates/horizon-shader-api/**"
       - "crates/horizon-release-sign/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
       - "packaging/windows/**"
 
 permissions:
