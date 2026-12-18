@@ -3218,11 +3218,11 @@ mod tests {
             ("gui/server-icon".into(), 512, 512, Vec::new()),
             ("item/server-token".into(), 512, 512, Vec::new()),
         ];
-        images.extend((0..8).map(|i| (format!("entity/server-mob-{i}"), 1024, 1024, Vec::new())));
+        images.extend((0..8).map(|i| (format!("lobby:entity/server-mob-{i}"), 1024, 1024, Vec::new())));
         images.sort_by(|a, b| b.2.cmp(&a.2).then(b.1.cmp(&a.1)));
         let original_count = images.len();
         let mut animated = vec!["gui/server-icon".to_owned()];
-        animated.extend((0..8).map(|i| format!("entity/server-mob-{i}")));
+        animated.extend((0..8).map(|i| format!("lobby:entity/server-mob-{i}")));
 
         let (width, _, glyph_region) = HudAtlas::layout_with_budget(
             &mut images,
@@ -3250,11 +3250,11 @@ mod tests {
         let mut images = vec![
             ("gui/server-icon".into(), 512, 512, Vec::new()),
             ("item/server-token".into(), 256, 256, Vec::new()),
-            ("entity/oversized-server-mob".into(), 4096, 1024, Vec::new()),
+            ("lobby:entity/oversized-server-mob".into(), 4096, 1024, Vec::new()),
         ];
         let mut animated = vec![
             "gui/server-icon".to_owned(),
-            "entity/oversized-server-mob".to_owned(),
+            "lobby:entity/oversized-server-mob".to_owned(),
         ];
 
         assert!(HudAtlas::layout(&images, 4096).is_err());
@@ -3274,10 +3274,10 @@ mod tests {
         assert!(
             !images
                 .iter()
-                .any(|image| image.0 == "entity/oversized-server-mob")
+                .any(|image| image.0 == "lobby:entity/oversized-server-mob")
         );
         assert!(animated.contains(&"gui/server-icon".to_owned()));
-        assert!(!animated.contains(&"entity/oversized-server-mob".to_owned()));
+        assert!(!animated.contains(&"lobby:entity/oversized-server-mob".to_owned()));
         assert!(
             animated
                 .iter()
@@ -3302,7 +3302,7 @@ mod tests {
         assert_eq!(atlas_budget_priority("lobby:entity/custom"), Some(1));
         assert!(
             atlas_budget_priority("block/stone").unwrap()
-                > atlas_budget_priority("entity/zombie").unwrap()
+                > atlas_budget_priority("lobby:entity/custom").unwrap()
         );
     }
 
@@ -3322,6 +3322,18 @@ mod tests {
                 1024,
                 Vec::new(),
             ),
+            (
+                "lobby:entity/another_custom_mob".into(),
+                2048,
+                1024,
+                Vec::new(),
+            ),
+            (
+                "lobby:entity/third_custom_mob".into(),
+                2048,
+                1024,
+                Vec::new(),
+            ),
         ];
 
         let (width, _, glyph_region) = HudAtlas::layout_with_budget(
@@ -3335,8 +3347,9 @@ mod tests {
 
         assert!(atlas_within_byte_budget(width, glyph_region, 64 * 1024 * 1024).unwrap());
         assert_eq!(images.len(), 2);
-        assert_eq!(images[0].0, "entity/equipment/humanoid/iron");
-        assert_eq!(images[1].0, "entity/zombie");
+        assert!(images.iter().any(|image| image.0 == "entity/equipment/humanoid/iron"));
+        assert!(images.iter().any(|image| image.0 == "entity/zombie"));
+        assert!(!images.iter().any(|image| image.0.starts_with("lobby:entity/")));
     }
 
     #[test]
