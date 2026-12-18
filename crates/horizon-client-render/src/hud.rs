@@ -112,6 +112,10 @@ pub const GLYPH_ROWS: u32 = 512;
 /// The largest atlas side: the 2D texture limit of the GPUs Horizon runs on
 /// (Apple silicon, RADV and Intel allow 16384; NVIDIA 32768).
 pub const MAX_ATLAS_SIZE: u32 = 16384;
+/// Largest shared HUD atlas upload. The reported integrated AMD GPU accepted
+/// 256 MiB but failed at 384 MiB; larger server packs leave optional sprites
+/// out instead of asking Vulkan to allocate an unbounded texture.
+pub const MAX_ATLAS_BYTES: usize = 256 * 1024 * 1024;
 /// 128x128 atlas slots for map textures. A lobby paints its signs as walls of
 /// framed maps, so the pool holds a wall; too few slots re-upload every map
 /// every frame. 26.3's `MapTextureManager` keeps a texture per map instead.
@@ -408,6 +412,51 @@ fn atlas_pixel_bytes(width: u32, height: u32) -> Result<usize> {
         .and_then(|pixels| pixels.checked_mul(4))
         .ok_or("shared atlas byte size overflow")?;
     usize::try_from(bytes).map_err(|_| "shared atlas does not fit address space".into())
+}
+
+/// Optional shared-atlas sprites, from least to most important when a pack
+/// exceeds the GPU upload budget. GUI, font, item and Horizon-owned sprites
+/// are never candidates: losing those makes the game difficult to use.
+fn atlas_budget_priority(name: &str) -> Option<u8> {
+    let name = name.split_once(':').map_or(name, |(_, path)| path);
+    if name.starts_with("gui/")
+        || name.starts_with("font/")
+        || name.starts_with("item/")
+        || name.starts_with("horizon/")
+    {
+        return None;
+    }
+    Some(if name.starts_with("entity/") {
+        1
+    } else if name.starts_with("painting/") {
+        2
+    } else if name.starts_with("particle/") {
+        3
+    } else if name.starts_with("mob_effect/") {
+        4
+    } else if name.starts_with("environment/") {
+        5
+    } else if name.starts_with("misc/") {
+        6
+    } else if name.starts_with("map/") {
+        7
+    } else if name.starts_with("block/") {
+        9
+    } else {
+        8
+    })
+}
+
+fn atlas_height(glyph_region: u32) -> Result<u32> {
+    glyph_region
+        .checked_add(GLYPH_ROWS)
+        .and_then(|height| height.checked_add(1023))
+        .map(|height| height / 1024 * 1024)
+        .ok_or_else(|| "shared atlas height overflow".into())
+}
+
+fn atlas_within_byte_budget(width: u32, glyph_region: u32, max_bytes: usize) -> Result<bool> {
+    Ok(atlas_pixel_bytes(width, atlas_height(glyph_region)?)? <= max_bytes)
 }
 
 /// A frame of an animated strip at `x, y`, nearest-resampled to the longer
@@ -1085,6 +1134,95 @@ impl HudAtlas {
             layout => layout,
         }
     }
+
+    /// Pack within a real upload budget, dropping optional sprites in a
+    /// deterministic order. The original resource-pack dimensions are kept
+    /// for every sprite that survives; GUI, fonts, items and Horizon slots
+    /// are protected. CIT extras are the first candidates to go.
+    fn layout_with_budget(
+        images: &mut Vec<PackedImage>,
+        animated: &mut Vec<String>,
+        extras: &HashSet<String>,
+        max: u32,
+        max_bytes: usize,
+    ) -> Result<(u32, Vec<(u32, u32)>, u32)> {
+        let mut layout_error = None;
+        match Self::layout_leaving_out(images, animated, extras, max) {
+            Ok((width, placements, glyph_region)) => {
+                if atlas_within_byte_budget(width, glyph_region, max_bytes)? {
+                    return Ok((width, placements, glyph_region));
+                }
+            }
+            Err(error) => layout_error = Some(error),
+        }
+
+        let mut candidates: Vec<(u8, u64, String)> = images
+            .iter()
+            .filter_map(|(name, width, height, _)| {
+                let priority = if extras.contains(name) {
+                    0
+                } else {
+                    atlas_budget_priority(name)?
+                };
+                Some((
+                    priority,
+                    u64::from(*width) * u64::from(*height),
+                    name.clone(),
+                ))
+            })
+            .collect();
+        candidates.sort_by(|a, b| {
+            a.0.cmp(&b.0)
+                .then_with(|| b.1.cmp(&a.1))
+                .then_with(|| a.2.cmp(&b.2))
+        });
+        if candidates.is_empty() {
+            return Err(layout_error.unwrap_or_else(|| {
+                format!(
+                    "the required shared atlas exceeds the {} MiB GPU budget",
+                    max_bytes / (1024 * 1024)
+                )
+                .into()
+            }));
+        }
+
+        let batch_size = candidates.len().div_ceil(64).max(1);
+        let mut dropped = HashSet::new();
+        let mut removed = 0usize;
+        for batch in candidates.chunks(batch_size) {
+            for (_, _, name) in batch {
+                dropped.insert(name.as_str());
+            }
+            removed += batch.len();
+            images.retain(|image| !dropped.contains(image.0.as_str()));
+            animated.retain(|name| !dropped.contains(name.as_str()));
+
+            match Self::layout(images, max) {
+                Ok((width, placements, glyph_region)) => {
+                    layout_error = None;
+                    if atlas_within_byte_budget(width, glyph_region, max_bytes)? {
+                        let height = atlas_height(glyph_region)?;
+                        let bytes = atlas_pixel_bytes(width, height)?;
+                        log::warn!(
+                            "left out {removed} optional resource-pack sprites: shared atlas is now {width}x{height} ({:.2} MiB), within the {} MiB GPU budget",
+                            bytes as f64 / (1024.0 * 1024.0),
+                            max_bytes / (1024 * 1024),
+                        );
+                        return Ok((width, placements, glyph_region));
+                    }
+                }
+                Err(error) => layout_error = Some(error),
+            }
+        }
+
+        Err(layout_error.unwrap_or_else(|| {
+            format!(
+                "required shared-atlas sprites still exceed the {} MiB GPU budget after leaving out {removed} optional sprites",
+                max_bytes / (1024 * 1024)
+            )
+            .into()
+        }))
+    }
     /// Shelf placements of `images` (tallest first) in the narrowest atlas
     /// width from 4096 up that keeps the atlas, glyph rows included, within
     /// `max` texels a side; and the first row free for glyphs. High-resolution
@@ -1466,10 +1604,15 @@ impl HudAtlas {
             }
         }
         images.sort_by(|a, b| b.2.cmp(&a.2).then(b.1.cmp(&a.1)));
-        // Keep every resource-pack sprite at its decoded dimensions; never
-        // downscale or reject a pack because of an arbitrary byte budget.
-        let (width, placements, glyph_region) =
-            Self::layout_leaving_out(&mut images, &mut animated, &cit_names, MAX_ATLAS_SIZE)?;
+        // Keep surviving resource-pack sprites at their decoded dimensions,
+        // but do not let a server pack force an unbounded GPU allocation.
+        let (width, placements, glyph_region) = Self::layout_with_budget(
+            &mut images,
+            &mut animated,
+            &cit_names,
+            MAX_ATLAS_SIZE,
+            MAX_ATLAS_BYTES,
+        )?;
         let mut translucent: HashSet<String> = images
             .iter()
             .filter(|(_, _, _, data)| {
@@ -1480,10 +1623,10 @@ impl HudAtlas {
             })
             .map(|(name, _, _, _)| name.clone())
             .collect();
-        let height = (glyph_region + GLYPH_ROWS).next_multiple_of(1024);
-        // No fixed byte ceiling: preserve every decoded resource-pack texel.
-        // Fallible reservation reports host-memory exhaustion cleanly instead
-        // of panicking while constructing the CPU-side upload buffer.
+        let height = atlas_height(glyph_region)?;
+        // The budgeted layout bounds the CPU upload buffer as well as the GPU
+        // texture. Fallible reservation still reports host-memory exhaustion
+        // cleanly instead of panicking during construction.
         let atlas_len = atlas_pixel_bytes(width, height)?;
         let mut pixels = Vec::new();
         pixels.try_reserve_exact(atlas_len)?;
@@ -3033,12 +3176,124 @@ mod tests {
     use super::*;
 
     #[test]
-    fn shared_atlas_size_has_no_arbitrary_mib_ceiling() {
+    fn shared_atlas_byte_size_checks_overflow_without_truncation() {
         // The reported Faithful 32x atlas (192 MiB) and a larger 224 MiB
-        // atlas are both representable; only overflow/address-space limits apply.
+        // atlas are both representable by the byte-size calculation.
         assert_eq!(atlas_pixel_bytes(4096, 12288).unwrap(), 192 * 1024 * 1024);
         assert_eq!(atlas_pixel_bytes(4096, 14336).unwrap(), 224 * 1024 * 1024);
+        // The incident's 8192x12288 allocation is 384 MiB; the accepted
+        // 4096x16384 layout is exactly the 256 MiB budget.
+        let incident_bytes = atlas_pixel_bytes(8192, 12288).unwrap();
+        let accepted_bytes = atlas_pixel_bytes(4096, 16384).unwrap();
+        assert_eq!(incident_bytes, 384 * 1024 * 1024);
+        assert_eq!(accepted_bytes, 256 * 1024 * 1024);
+        assert!(incident_bytes > MAX_ATLAS_BYTES);
+        assert_eq!(accepted_bytes, MAX_ATLAS_BYTES);
         assert!(atlas_pixel_bytes(u32::MAX, u32::MAX).is_err());
+    }
+
+    #[test]
+    fn shared_atlas_budget_drops_optional_sprites_before_gui_and_items() {
+        let mut images = vec![
+            ("gui/server-icon".into(), 512, 512, Vec::new()),
+            ("item/server-token".into(), 512, 512, Vec::new()),
+        ];
+        images.extend((0..8).map(|i| (format!("entity/server-mob-{i}"), 1024, 1024, Vec::new())));
+        images.sort_by(|a, b| b.2.cmp(&a.2).then(b.1.cmp(&a.1)));
+        let original_count = images.len();
+        let mut animated = vec!["gui/server-icon".to_owned()];
+        animated.extend((0..8).map(|i| format!("entity/server-mob-{i}")));
+
+        let (width, _, glyph_region) = HudAtlas::layout_with_budget(
+            &mut images,
+            &mut animated,
+            &HashSet::new(),
+            MAX_ATLAS_SIZE,
+            32 * 1024 * 1024,
+        )
+        .unwrap();
+
+        assert!(atlas_within_byte_budget(width, glyph_region, 32 * 1024 * 1024).unwrap());
+        assert!(images.iter().any(|image| image.0 == "gui/server-icon"));
+        assert!(images.iter().any(|image| image.0 == "item/server-token"));
+        assert!(images.len() < original_count);
+        assert!(animated.contains(&"gui/server-icon".to_owned()));
+        assert!(
+            animated
+                .iter()
+                .all(|name| images.iter().any(|image| image.0 == *name))
+        );
+    }
+
+    #[test]
+    fn shared_atlas_budget_drops_optional_sprites_when_initial_layout_exceeds_max_side() {
+        let mut images = vec![
+            ("gui/server-icon".into(), 512, 512, Vec::new()),
+            ("item/server-token".into(), 256, 256, Vec::new()),
+            ("entity/oversized-server-mob".into(), 4096, 1024, Vec::new()),
+        ];
+        let mut animated = vec![
+            "gui/server-icon".to_owned(),
+            "entity/oversized-server-mob".to_owned(),
+        ];
+
+        assert!(HudAtlas::layout(&images, 4096).is_err());
+
+        let (width, _, glyph_region) = HudAtlas::layout_with_budget(
+            &mut images,
+            &mut animated,
+            &HashSet::new(),
+            4096,
+            64 * 1024 * 1024,
+        )
+        .unwrap();
+
+        assert!(atlas_within_byte_budget(width, glyph_region, 64 * 1024 * 1024).unwrap());
+        assert!(images.iter().any(|image| image.0 == "gui/server-icon"));
+        assert!(images.iter().any(|image| image.0 == "item/server-token"));
+        assert!(
+            !images
+                .iter()
+                .any(|image| image.0 == "entity/oversized-server-mob")
+        );
+        assert!(animated.contains(&"gui/server-icon".to_owned()));
+        assert!(!animated.contains(&"entity/oversized-server-mob".to_owned()));
+        assert!(
+            animated
+                .iter()
+                .all(|name| images.iter().any(|image| image.0 == *name))
+        );
+    }
+
+    #[test]
+    fn shared_atlas_budget_prioritizes_custom_item_textures_for_removal() {
+        assert_eq!(atlas_budget_priority("item/diamond_sword"), None);
+        assert_eq!(atlas_budget_priority("minecraft:item/diamond_sword"), None);
+        assert_eq!(atlas_budget_priority("entity/zombie"), Some(1));
+        assert_eq!(atlas_budget_priority("lobby:entity/custom"), Some(1));
+        assert!(
+            atlas_budget_priority("block/stone").unwrap()
+                > atlas_budget_priority("entity/zombie").unwrap()
+        );
+    }
+
+    #[test]
+    fn shared_atlas_budget_refuses_to_drop_required_gui_and_item_sprites() {
+        let mut images = vec![
+            ("gui/server-icon".into(), 512, 512, Vec::new()),
+            ("item/server-token".into(), 512, 512, Vec::new()),
+        ];
+        let error = HudAtlas::layout_with_budget(
+            &mut images,
+            &mut Vec::new(),
+            &HashSet::new(),
+            MAX_ATLAS_SIZE,
+            8 * 1024 * 1024,
+        )
+        .unwrap_err();
+
+        assert!(error.to_string().contains("required shared atlas"));
+        assert_eq!(images.len(), 2);
     }
 
     /// The mod image slot is paid only by a game with a native mod loaded.
