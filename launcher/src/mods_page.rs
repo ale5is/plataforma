@@ -2081,14 +2081,10 @@ fn source_for(kind: PackKind) -> SourceId {
     }
 }
 
-/// Resource, shader and data packs can switch source on Horizon instances;
-/// Java instances expose only the file types they support.
+/// Resource and data packs can switch source on Horizon instances. Shader packs are
+/// Horizon-registry-only; Java instances expose only the file types they support.
 pub(super) fn switches(kind: PackKind, java: bool) -> bool {
-    !java
-        && matches!(
-            kind,
-            PackKind::ResourcePack | PackKind::Shader | PackKind::DataPack
-        )
+    !java && matches!(kind, PackKind::ResourcePack | PackKind::DataPack)
 }
 
 impl Launcher {
@@ -2144,7 +2140,7 @@ mod tests {
         assert!(!switches(PackKind::Mod, false));
         assert!(!switches(PackKind::Modpack, false));
         assert!(switches(PackKind::ResourcePack, false));
-        assert!(switches(PackKind::Shader, false));
+        assert!(!switches(PackKind::Shader, false));
         assert!(switches(PackKind::DataPack, false));
         assert!(!switches(PackKind::Mod, true));
         assert!(!switches(PackKind::Modpack, true));

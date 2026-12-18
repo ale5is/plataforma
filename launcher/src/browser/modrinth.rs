@@ -18,13 +18,13 @@ fn project_type(kind: Kind) -> &'static str {
     }
 }
 
-/// The kind of a Modrinth project; its shader packs (the shaders/ format) are not offered. A
-/// data pack says it is a `mod` (most also ship a mod build): the search for data packs marks
-/// its hits, and an install into a world asks for its data pack files.
+/// The kind of a Modrinth project. Shader packs in the `shaders/` format are not offered:
+/// Horizon's Shader packs tab uses its reviewed registry. Data-pack searches may return
+/// projects typed as `mod`; the search marks those hits as data packs before installation.
 fn kind_of(project_type: &str) -> Option<Kind> {
     Kind::ALL
         .into_iter()
-        .filter(|k| !matches!(k, Kind::Shader | Kind::DataPack))
+        .filter(|k| *k != Kind::Shader)
         .find(|k| self::project_type(*k) == project_type)
 }
 
@@ -32,14 +32,26 @@ fn kind_of(project_type: &str) -> Option<Kind> {
 pub(super) fn facets(query: &Query) -> String {
     let f = &query.filters;
     let mut all = vec![vec![format!("project_type:{}", project_type(query.kind))]];
+    let mut server_required = false;
     match &f.game_version {
         Some(v) => all.push(vec![format!("versions:{v}")]),
         None if !query.everything
             && matches!(query.kind, Kind::ResourcePack | Kind::Mod | Kind::DataPack) =>
         {
-            all.push(vec![format!("versions:{GAME}")])
+            all.push(vec![format!("versions:{GAME}")]);
+            // Horizon's mod port needs server-side content; client-only Java mods do not
+            // contribute the blocks, items, recipes or world data it can carry over.
+            if query.kind == Kind::Mod {
+                all.push(vec!["server_side:required".into()]);
+                server_required = true;
+            }
         }
         None => {}
+    }
+    // Modrinth marks resource packs that depend on modded loaders. They are not ordinary
+    // Minecraft resource packs and should only appear when the player asks for everything.
+    if query.kind == Kind::ResourcePack && !query.everything {
+        all.push(vec!["categories!=modded".into()]);
     }
     let loaders: Vec<String> = match &f.loader {
         // Quilt loads Fabric mods: what runs on Quilt.
@@ -58,6 +70,7 @@ pub(super) fn facets(query: &Query) -> String {
     }
     match f.environment {
         Some(details::Environment::Client) => all.push(vec!["client_side!=unsupported".into()]),
+        Some(details::Environment::Server) if server_required => {}
         Some(details::Environment::Server) => all.push(vec!["server_side!=unsupported".into()]),
         None => {}
     }
