@@ -184,7 +184,7 @@ fn searches_for_what_runs_in_the_instance() {
     );
     assert_eq!(
         modrinth::facets(&t.query("", Kind::ResourcePack)),
-        r#"[["project_type:resourcepack"],["versions:1.20.1"]]"#
+        r#"[["project_type:resourcepack"],["versions:1.20.1"],["categories!=modded"]]"#
     );
     assert_eq!(
         modrinth::facets(&target("1.21.1", Some("neoforge")).query("", Kind::Mod)),
