@@ -1212,5 +1212,13 @@
   "{count} data packs are": "{count} data packs are",
   "{count} data packs are installed for newly created worlds.": "{count} data packs are installed for newly created worlds.",
   "{count} versions that don\u0027t work on this instance are hidden": "{count} versions that don\u0027t work on this instance are hidden",
-  "{loader} {version}": "{loader} {version}"
+  "{loader} {version}": "{loader} {version}",
+  "Loading packs…": "Paketler yükleniyor…",
+  "Ely.by skin lookup requires a valid Minecraft player name (1–16 letters, numbers or underscores).": "Ely.by skin araması geçerli bir Minecraft oyuncu adı gerektirir (1–16 harf, rakam veya alt çizgi).",
+  "Getting skin from Ely.by…": "Ely.by üzerinden skin alınıyor…",
+  "Checking local bundle…": "Yerel paket denetleniyor…",
+  "Checking release…": "Sürüm denetleniyor…",
+  "Installing local mod…": "Yerel mod yükleniyor…",
+  "Checking releases…": "Sürümler denetleniyor…",
+  "Loading PavoHorizon client…": "PavoHorizon istemcisi yükleniyor…"
 }
