@@ -1272,5 +1272,6 @@
   "{count} data packs are": "{count} data packs are",
   "{count} data packs are installed for newly created worlds.": "{count} data packs are installed for newly created worlds.",
   "{count} versions that don\u0027t work on this instance are hidden": "{count} versions that don\u0027t work on this instance are hidden",
-  "{loader} {version}": "{loader} {version}"
+  "{loader} {version}": "{loader} {version}",
+  "Native mod {id} uses the current Horizon SDK package format. This PavoHorizon build can only compile legacy .hnmod bundles.": "Le mod natif {id} utilise le format actuel des paquets SDK de Horizon. Cette version de PavoHorizon ne peut compiler que les anciens bundles .hnmod."
 }
