@@ -2882,11 +2882,9 @@ mod tests {
 
         image[64] = b'X';
         fs::write(&executable, image).unwrap();
-        assert!(
-            pe_machine(&executable)
-                .unwrap_err()
-                .contains("missing PE signature")
-        );
+        assert!(pe_machine(&executable)
+            .unwrap_err()
+            .contains("missing PE signature"));
         let _ = fs::remove_dir_all(dir);
     }
 
@@ -2913,20 +2911,16 @@ mod tests {
             Some(rust_toolchain::WINDOWS_ARM64_TARGET)
         );
 
-        assert!(
-            windows_build_platform(
-                rust_toolchain::WINDOWS_X64_MACHINE,
-                rust_toolchain::WINDOWS_ARM64_TARGET,
-            )
-            .is_err()
-        );
-        assert!(
-            windows_build_platform(
-                rust_toolchain::WINDOWS_ARM64_MACHINE,
-                rust_toolchain::WINDOWS_X64_TARGET,
-            )
-            .is_err()
-        );
+        assert!(windows_build_platform(
+            rust_toolchain::WINDOWS_X64_MACHINE,
+            rust_toolchain::WINDOWS_ARM64_TARGET,
+        )
+        .is_err());
+        assert!(windows_build_platform(
+            rust_toolchain::WINDOWS_ARM64_MACHINE,
+            rust_toolchain::WINDOWS_X64_TARGET,
+        )
+        .is_err());
         assert!(windows_build_platform(0xa641, rust_toolchain::WINDOWS_ARM64_TARGET).is_err());
     }
 
@@ -3353,12 +3347,10 @@ mod tests {
         stage_mixins(&mods, &input).unwrap();
         assert!(!input.join("plain").exists());
         assert!(input.join("ordinary").join(MANIFEST).is_file());
-        assert!(
-            input
-                .join("trait_injection")
-                .join("horizon-trait-injection-0.rs")
-                .is_file()
-        );
+        assert!(input
+            .join("trait_injection")
+            .join("horizon-trait-injection-0.rs")
+            .is_file());
         let manifest = fs::read_to_string(input.join("trait_injection").join(MANIFEST)).unwrap();
         assert!(manifest.contains("horizon-trait-injection-0.rs"));
         assert!(!manifest.contains("trait_method"));
@@ -3434,16 +3426,12 @@ mod tests {
         fs::write(&asset, "{\"first\":\"First snapshot\"}").unwrap();
         let bundle = bundles(&root).unwrap().remove(0);
         let files = source::build_files(&bundle).unwrap();
-        assert!(
-            files
-                .iter()
-                .any(|(name, _)| name == horizon_mods::manifest::MANIFEST)
-        );
-        assert!(
-            files
-                .iter()
-                .any(|(name, _)| name == "assets/veinminer/lang/en_us.json")
-        );
+        assert!(files
+            .iter()
+            .any(|(name, _)| name == horizon_mods::manifest::MANIFEST));
+        assert!(files
+            .iter()
+            .any(|(name, _)| name == "assets/veinminer/lang/en_us.json"));
 
         let first_hash = source::mod_hash(&bundle).unwrap();
         let first_version = version_for(
@@ -3575,27 +3563,23 @@ mod tests {
         crate::browser::java::set_enabled(&home, "combined", true).unwrap();
         let out = installed_mods(&home).unwrap();
         assert!(out.join("combined/horizon-native.json").is_file());
-        assert!(
-            out.join("combined/mixins/combined/horizon-mixin.toml")
-                .is_file()
-        );
+        assert!(out
+            .join("combined/mixins/combined/horizon-mixin.toml")
+            .is_file());
         assert!(out.join("combined/horizon-mod.toml").is_file());
-        assert!(
-            out.join("combined/assets/combined/lang/en_us.json")
-                .is_file()
-        );
+        assert!(out
+            .join("combined/assets/combined/lang/en_us.json")
+            .is_file());
         assert!(!out.join("content-only").exists());
         let combined_bundle = bundles(&out)
             .unwrap()
             .into_iter()
             .find(|bundle| bundle.id == "combined")
             .unwrap();
-        assert!(
-            source::content_files(&combined_bundle)
-                .unwrap()
-                .iter()
-                .any(|(name, _)| name == "assets/combined/lang/en_us.json")
-        );
+        assert!(source::content_files(&combined_bundle)
+            .unwrap()
+            .iter()
+            .any(|(name, _)| name == "assets/combined/lang/en_us.json"));
         fs::remove_dir_all(combined_source).unwrap();
         repin(&found[0], "f".repeat(40).as_str()).unwrap();
         assert_ne!(

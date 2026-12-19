@@ -1,5 +1,5 @@
 //! Trait-backed injections, prepared as build-script input alongside the staged game.
-use super::{Bundle, MANIFEST, api};
+use super::{api, Bundle, MANIFEST};
 use horizon_mod_api_gen::{TraitContract as Contract, TraitInjection as Injection};
 use std::{
     collections::{HashMap, HashSet},
@@ -264,12 +264,10 @@ mod tests {
             "{}",
             String::from_utf8_lossy(&compiled.stderr)
         );
-        assert!(
-            std::process::Command::new(binary)
-                .status()
-                .unwrap()
-                .success()
-        );
+        assert!(std::process::Command::new(binary)
+            .status()
+            .unwrap()
+            .success());
     }
 
     #[test]

@@ -1,5 +1,5 @@
 //! Reusable, immutable mixin output. API packages are staged after this snapshot.
-use super::{Bundle, FEATURES, MANIFEST, Profile};
+use super::{Bundle, Profile, FEATURES, MANIFEST};
 use sha2::{Digest, Sha256};
 use std::{
     fs,
