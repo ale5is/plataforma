@@ -1040,7 +1040,7 @@ mixins = "e59da9094f0c2fdda6c627fe9eff22dec6a906f0"
             "data/whenchat/horizon/item/example.json".into(),
             b"{}".to_vec(),
         );
-        let error = super::adapt_whenchat_files(&files).unwrap_err();
+        let error = super::adapt_whenchat_files(&files).err().unwrap();
         assert!(error.contains("outside the API-only allowlist"), "{error}");
 
         let source = std::str::from_utf8(super::whenchat_fixture("src/lib.rs")).unwrap();
