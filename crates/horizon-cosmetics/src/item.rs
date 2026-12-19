@@ -686,8 +686,8 @@ mod png_header_tests {
 
     #[test]
     fn an_oversized_cosmetic_texture_is_refused_from_its_header() {
-        let encoded = base64::engine::general_purpose::STANDARD
-            .encode(header_png(MAX_TEXTURE + 1, 1));
+        let encoded =
+            base64::engine::general_purpose::STANDARD.encode(header_png(MAX_TEXTURE + 1, 1));
         let error = decode_png(&encoded).unwrap_err();
         assert!(
             matches!(error, Error::Texture(message) if message.contains("65x1")),

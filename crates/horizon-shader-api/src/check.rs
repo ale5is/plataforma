@@ -172,11 +172,7 @@ mod png_header_tests {
 
     #[test]
     fn an_oversized_shader_texture_is_refused_from_its_header() {
-        let error = decode_png(&header_png(
-            crate::manifest::MAX_TEXTURE_SIZE + 1,
-            1,
-        ))
-        .unwrap_err();
+        let error = decode_png(&header_png(crate::manifest::MAX_TEXTURE_SIZE + 1, 1)).unwrap_err();
         assert!(error.contains("a texture is at most"), "{error}");
     }
 }
