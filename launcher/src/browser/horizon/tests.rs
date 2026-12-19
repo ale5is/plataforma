@@ -448,7 +448,7 @@ fn installs_current_official_native_hmod_in_the_native_folder() {
         [format!("its code ({NEEDS_NATIVE_BUILDER})")]
     );
     assert!(home.join("horizon-native-mods/accel_torch.hmod").is_file());
-    assert!(!home.join("mods/accel_torch.hmod").exists());
+    assert!(!home.join("horizon-mods/accel_torch.hmod").exists());
     assert_eq!(
         fs::read_to_string(home.join("horizon-mods.txt")).unwrap_or_default(),
         ""
