@@ -192,7 +192,7 @@ jobs:
           backup_tag="launcher-previous-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           if [[ -n "$old_release_id" ]]; then
             if [[ "$old_name" =~ ^PavoHorizon[[:space:]]Launcher[[:space:]]v([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
-              backup_tag="launcher@${BASH_REMATCH[1]}"
+              : # The immutable launcher@X.Y.Z release already preserves this version.
             else
               echo "::error::The existing launcher release title has no stable X.Y.Z version to preserve: $old_name"
               exit 1
