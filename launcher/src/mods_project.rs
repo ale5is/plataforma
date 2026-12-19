@@ -214,7 +214,7 @@ impl Launcher {
                     })
                     .collect()
             });
-            let _ = tx.send(Event::Loaded(Loaded::Versions(key, v)));
+            let _ = tx.send(Event::Loaded(Loaded::Versions(key.clone(), v)));
             if p.source == SourceId::Horizon && p.id == "zoom" {
                 let fit = browser::horizon::archived_zoom_fit(&instance);
                 let _ = tx.send(Event::Loaded(Loaded::ArchivedZoomFit(key, fit)));
