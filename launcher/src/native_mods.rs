@@ -2904,9 +2904,9 @@ mod tests {
 
         assert_eq!(backend::REPO, "ale5is/plataforma");
         assert_eq!(backend::UPSTREAM_REPO, "horizon-rust/horizon");
-        let mut tried = Vec::new();
+        let tried = std::cell::RefCell::new(Vec::new());
         assert!(either_repo(|repo| {
-            tried.push(repo);
+            tried.borrow_mut().push(repo.to_owned());
             if repo == backend::REPO {
                 Ok(())
             } else {
@@ -2914,21 +2914,21 @@ mod tests {
             }
         })
         .is_ok());
-        assert_eq!(tried.as_slice(), &[backend::REPO]);
-        let mut fallback = Vec::new();
+        assert_eq!(tried.into_inner(), [backend::REPO.to_owned()]);
+        let fallback = std::cell::RefCell::new(Vec::new());
+        let selected = either_repo(|repo| {
+            fallback.borrow_mut().push(repo.to_owned());
+            if repo == backend::UPSTREAM_REPO {
+                Ok(repo.to_owned())
+            } else {
+                Err("Pavo object absent".to_owned())
+            }
+        })
+        .unwrap();
+        assert_eq!(selected, backend::UPSTREAM_REPO);
         assert_eq!(
-            either_repo(|repo| {
-                fallback.push(repo);
-                (repo == backend::UPSTREAM_REPO)
-                    .then_some(repo)
-                    .ok_or_else(|| "Pavo object absent".to_owned())
-            })
-            .unwrap(),
-            backend::UPSTREAM_REPO
-        );
-        assert_eq!(
-            fallback.as_slice(),
-            &[backend::REPO, backend::UPSTREAM_REPO]
+            fallback.into_inner(),
+            [backend::REPO.to_owned(), backend::UPSTREAM_REPO.to_owned()]
         );
 
         const FIXTURE: &[u8] = include_bytes!("../tests/fixtures/zoom-2.0.0.hnmod");

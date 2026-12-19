@@ -205,7 +205,7 @@ fn install_chosen_resolves_the_requested_native_version_exactly() {
 
 #[test]
 fn works_on_reports_the_best_native_version_and_its_fit() {
-    let mut index = sample();
+    let index = sample();
     let mut project = index.projects[0].clone();
     project.kind = index::Kind::NativeMod;
     project.versions[0].hooks = Some(3);
