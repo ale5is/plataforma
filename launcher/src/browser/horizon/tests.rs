@@ -368,7 +368,8 @@ fn installs_checked_keeps_wasm_disabled_and_removes() {
         date: String::new(),
     });
     let said = turn_off_revoked(&revoked, &home);
-    assert_eq!(said, ["Coordinates HUD was taken down and is off: Test."]);
+    // It was already disabled because its WASM code cannot run here.
+    assert!(said.is_empty());
     assert_eq!(
         fs::read_to_string(home.join("horizon-mods.txt")).unwrap(),
         ""
