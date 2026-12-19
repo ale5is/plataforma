@@ -28,6 +28,16 @@ pub(super) fn camera_after_packet(
     }
 }
 
+/// A new entity may reuse the id of the entity currently carrying the remote camera.
+/// `ClientPacketListener.addEntity` replaces that entity and must detach the old camera.
+pub(super) fn camera_after_entity_replaced(current: Option<i32>, replaced: i32) -> Option<i32> {
+    if current == Some(replaced) {
+        None
+    } else {
+        current
+    }
+}
+
 /// `Camera.alignWithEntity`'s view of a mob or another player: its
 /// interpolated position, `getViewYRot`/`getViewXRot` and eye height, with
 /// its scale and camera distance for a detached view. A living entity's
@@ -122,7 +132,14 @@ impl Game<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::{camera_after_packet, entity_post_effect};
+    use super::{camera_after_entity_replaced, camera_after_packet, entity_post_effect};
+
+    #[test]
+    fn replacing_the_camera_entity_detaches_the_camera() {
+        assert_eq!(camera_after_entity_replaced(Some(42), 42), None);
+        assert_eq!(camera_after_entity_replaced(Some(42), 43), Some(42));
+        assert_eq!(camera_after_entity_replaced(None, 42), None);
+    }
 
     /// Only a creeper, spider or enderman has a spectator chain.
     #[test]

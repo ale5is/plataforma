@@ -2654,6 +2654,19 @@ impl Game<'_> {
     /// `recreateFromPacket`: yRot and xRot from the packet, the body and head
     /// both at its head yaw (LivingEntity).
     fn spawn_entity(&mut self, id: i32, kind: &str, position: [f64; 3], rotation: [f32; 3]) {
+        // `addEntity` can replace the entity currently carrying a spectator camera. The new
+        // entity with the reused id must not inherit that camera attachment or its post effect.
+        let replaced_camera = self
+            .remote
+            .as_ref()
+            .is_some_and(|remote| remote.camera == Some(id));
+        if replaced_camera {
+            if let Some(remote) = self.remote.as_mut() {
+                remote.camera =
+                    super::remote_camera::camera_after_entity_replaced(remote.camera, id);
+            }
+            self.check_entity_post_effect(true);
+        }
         let [yaw, pitch, head] = rotation;
         let at = Vec3::new(position[0], position[1], position[2]);
         let mob_type = if kind == "minecraft:player" {
