@@ -440,11 +440,12 @@ fn installs_current_official_native_hmod_in_the_native_folder() {
     project.versions = vec![version];
     index.projects = vec![project];
 
-    let p = project_of(index.project("accel_torch").unwrap()).unwrap();
-    let entries = install_from(&index, true, None, &p, &home, &|_, _| {}).unwrap();
-    assert_eq!(entries[0].file, "horizon-native-mods/accel_torch.hmod");
+    let project = index.project("accel_torch").unwrap();
+    let version = &project.versions[0];
+    let entry = install_version(&index, true, project, version, &home, &|_, _| {}).unwrap();
+    assert_eq!(entry.file, "horizon-native-mods/accel_torch.hmod");
     assert_eq!(
-        entries[0].skipped,
+        entry.skipped,
         [format!("its code ({NEEDS_NATIVE_BUILDER})")]
     );
     assert!(home.join("horizon-native-mods/accel_torch.hmod").is_file());
