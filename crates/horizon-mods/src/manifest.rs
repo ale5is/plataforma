@@ -38,6 +38,10 @@ pub struct Manifest {
     pub version: String,
     #[serde(default)]
     pub description: String,
+    /// Optional project page supplied by registry mods. The game does not
+    /// need it to load the mod, but must accept it when reading the manifest.
+    #[serde(default)]
+    pub homepage: Option<String>,
     #[serde(default)]
     pub authors: Vec<String>,
     /// The API line the mod was built for: `0.1`, or `0.2` for content.
@@ -470,6 +474,22 @@ capabilities = ["game-read", "hud"]
         let with_storage = EXAMPLE.replace("\"hud\"", "\"hud\", \"storage\"");
         let m = Manifest::parse(&with_storage).unwrap();
         assert_eq!(m.check_imports(["horizon:mods/storage@0.1.0"]), Ok(()));
+    }
+
+    #[test]
+    fn accepts_optional_homepage_metadata() {
+        let text = format!(
+            "{EXAMPLE}homepage = \"https://github.com/horizon-rust/horizon-mods/tree/main/native/zoom\"\n"
+        );
+        let manifest = Manifest::parse(&text).unwrap();
+        assert_eq!(
+            manifest.homepage.as_deref(),
+            Some("https://github.com/horizon-rust/horizon-mods/tree/main/native/zoom")
+        );
+
+        // Keep rejecting misspelled or unsupported fields; accepting homepage
+        // must not turn strict manifest validation off.
+        assert!(Manifest::parse(&format!("{text}home_page = \"https://example.com\"\n")).is_err());
     }
 
     #[test]

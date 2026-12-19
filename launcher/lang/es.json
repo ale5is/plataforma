@@ -1231,5 +1231,7 @@
   "{count} data packs are": "{count} paquetes de datos están",
   "Installed as a data pack for newly created worlds.": "Instalado como paquete de datos para los mundos nuevos.",
   "Installed as a data pack for new worlds, but some content was not preserved; see the technical detail.": "Se instaló como paquete de datos para mundos nuevos, pero no se conservó parte del contenido; consulta el detalle técnico.",
-  "It could not be installed as a data pack for new worlds: {error}.": "No se pudo instalar como paquete de datos para mundos nuevos: {error}."
+  "It could not be installed as a data pack for new worlds: {error}.": "No se pudo instalar como paquete de datos para mundos nuevos: {error}.",
+  "Checking releases…": "Comprobando versiones…",
+  "Loading PavoHorizon client…": "Cargando el cliente de PavoHorizon…"
 }
