@@ -772,6 +772,7 @@ impl Sprites {
         // Layers are square; a frame of another shape is nearest-resampled to
         // its longer side so UVs (normalized per layer) are unchanged.
         let side = width.max(height);
+        check_frames(side, count)?;
         let mut frames = Vec::new();
         for index in 0..count {
             let x = index % columns * width;
@@ -919,16 +920,11 @@ impl Sprites {
 /// LabPBR maps.
 fn read_rgba(path: &Path) -> Result<(u32, u32, Vec<u8>)> {
     let bytes = horizon_core::prepared_files::read(path)?;
-    let mut decoder = png::Decoder::new(std::io::Cursor::new(bytes));
-    decoder.ignore_checksums(true);
-    decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
-    let mut reader = decoder.read_info()?;
-    let mut bytes = vec![
-        0;
-        reader
-            .output_buffer_size()
-            .ok_or("sprite exceeds decoder limits")?
-    ];
+    decode_rgba(&bytes)
+}
+
+pub(crate) fn decode_rgba(bytes: &[u8]) -> Result<(u32, u32, Vec<u8>)> {
+    let (mut reader, mut bytes) = crate::hud::read_png(bytes)?;
     let info = reader.next_frame(&mut bytes)?;
     let channels = info.color_type.samples();
     let mut pixels = Vec::with_capacity(info.width as usize * info.height as usize * 4);
@@ -943,6 +939,19 @@ fn read_rgba(path: &Path) -> Result<(u32, u32, Vec<u8>)> {
         pixels.extend(rgba);
     }
     Ok((info.width, info.height, pixels))
+}
+
+/// A frame becomes a square layer, so even a small rectangular PNG can ask for gigabytes when
+/// its longer side is squared. Bound each layer and all layers together before allocating them.
+pub(crate) fn check_frames(side: u32, count: u32) -> std::result::Result<(), String> {
+    let atlas = u128::from(crate::hud::MAX_ATLAS_SIZE);
+    let texels = u128::from(count) * u128::from(side) * u128::from(side);
+    if u128::from(side) > atlas || texels > atlas * atlas {
+        return Err(format!(
+            "{count} frames of {side}x{side} are larger than any atlas"
+        ));
+    }
+    Ok(())
 }
 
 /// Companion frames use the colour image's grid; a single-frame map stays static.
@@ -986,8 +995,10 @@ fn pbr_map(
         return None;
     }
     let side = w.max(h);
+    let frame_count = columns.checked_mul(rows)?;
+    check_frames(side, frame_count).ok()?;
     let output_side = side_within(side, LAYERS_AT_LEAST, max_map_bytes()).min(side);
-    let frames = (0..columns * rows)
+    let frames = (0..frame_count)
         .map(|index| {
             let (x, y) = (index % columns * w, index / columns * h);
             let mut frame = Vec::with_capacity((side * side * 4) as usize);
@@ -1961,5 +1972,39 @@ mod tests {
             expression: &expression,
         };
         assert_eq!(animation.blend_with(0, Some(&inputs)).frame, 2);
+    }
+}
+
+#[cfg(test)]
+mod png_size_tests {
+    use crate::hud::{MAX_ATLAS_SIZE, claimed_size_png, grey_png};
+
+    #[test]
+    fn a_sprite_claiming_a_huge_size_is_refused() {
+        let error = super::decode_rgba(&claimed_size_png(16_385, 16_384)).unwrap_err();
+        assert!(
+            error.to_string().contains("16385x16384 PNG is larger"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn a_sprite_at_the_side_limit_still_decodes() {
+        let side = crate::atlas_sources::MAX_SPRITE_SIDE as u32;
+        let (width, height, rgba) = super::decode_rgba(&grey_png(side, 1)).unwrap();
+        assert_eq!((width, height, rgba.len()), (side, 1, side as usize * 4));
+    }
+
+    #[test]
+    fn frames_are_bounded_by_the_atlas() {
+        assert_eq!(super::check_frames(MAX_ATLAS_SIZE, 1), Ok(()));
+        assert!(super::check_frames(MAX_ATLAS_SIZE + 1, 1).is_err());
+        assert!(super::check_frames(MAX_ATLAS_SIZE, 2).is_err());
+        assert_eq!(
+            super::check_frames(16, MAX_ATLAS_SIZE * MAX_ATLAS_SIZE / 256),
+            Ok(())
+        );
+        assert!(super::check_frames(16, MAX_ATLAS_SIZE * MAX_ATLAS_SIZE / 256 + 1).is_err());
+        assert!(super::check_frames(u32::MAX, u32::MAX).is_err());
     }
 }

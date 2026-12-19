@@ -12,6 +12,10 @@ use std::{
     path::{Path, PathBuf},
 };
 
+/// Largest side a square sprite layer can occupy in the shared atlas. Source animation strips
+/// may be longer than this; their decoded pixel count is bounded separately in `hud`.
+pub const MAX_SPRITE_SIDE: usize = crate::hud::MAX_ATLAS_SIZE as usize;
+
 /// One region of an `unstitch` source, in units of the divisors.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Region {

@@ -629,15 +629,18 @@ fn decode_png(text: &str) -> Result<Texture, Error> {
         .map_err(|e| Error::Texture(e.to_string()))?;
     let mut decoder = png::Decoder::new(std::io::Cursor::new(bytes));
     decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
-    let mut reader = decoder
-        .read_info()
+    let header = decoder
+        .read_header_info()
         .map_err(|e| Error::Texture(e.to_string()))?;
-    let (width, height) = (reader.info().width, reader.info().height);
+    let (width, height) = header.size();
     if width == 0 || height == 0 || width > MAX_TEXTURE || height > MAX_TEXTURE {
         return Err(Error::Texture(format!(
             "{width}x{height}, at most {MAX_TEXTURE}x{MAX_TEXTURE}"
         )));
     }
+    let mut reader = decoder
+        .read_info()
+        .map_err(|e| Error::Texture(e.to_string()))?;
     let mut buf = vec![0; reader.output_buffer_size().unwrap_or(0)];
     let frame = reader
         .next_frame(&mut buf)
@@ -661,4 +664,34 @@ fn decode_png(text: &str) -> Result<Texture, Error> {
         height,
         rgba,
     })
+}
+
+#[cfg(test)]
+mod png_header_tests {
+    use super::*;
+    use base64::Engine;
+
+    fn header_png(width: u32, height: u32) -> Vec<u8> {
+        let mut encoded = Vec::new();
+        let mut encoder = png::Encoder::new(&mut encoded, width, height);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_depth(png::BitDepth::Eight);
+        let mut writer = encoder.write_header().unwrap();
+        writer
+            .write_image_data(&vec![0; width as usize * height as usize * 4])
+            .unwrap();
+        writer.finish().unwrap();
+        encoded
+    }
+
+    #[test]
+    fn an_oversized_cosmetic_texture_is_refused_from_its_header() {
+        let encoded =
+            base64::engine::general_purpose::STANDARD.encode(header_png(MAX_TEXTURE + 1, 1));
+        let error = decode_png(&encoded).unwrap_err();
+        assert!(
+            matches!(error, Error::Texture(ref message) if message.contains("65x1")),
+            "{error:?}"
+        );
+    }
 }
