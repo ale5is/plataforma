@@ -22,6 +22,15 @@ const SITE: &str = "https://playhorizon.dev/mods";
 const REPORT: &str = "https://github.com/horizon-rust/horizon-mods/issues/new?template=report.yml";
 /// The loader name the browser gives registry versions, so `support` and `pick` know them.
 pub const LOADER: &str = "horizon";
+/// The separately offered, archived official native Zoom package. The registry's current
+/// WebAssembly release remains its own visible version and is not substituted by this fallback.
+pub const ARCHIVED_ZOOM_VERSION: &str = "2.0.0";
+const ARCHIVED_ZOOM_URL: &str =
+    "https://github.com/horizon-rust/horizon-mods/releases/download/zoom-2.0.0/zoom-2.0.0.hnmod";
+const ARCHIVED_ZOOM_SHA256: &str =
+    "49fa2d7d635225c53304fbf1477606c0677eb23d94dac75b730f6c3ba065f127";
+const ARCHIVED_ZOOM_SIZE: u64 = 5886;
+const ARCHIVED_ZOOM_MIXINS: &str = "0d6b103c70633d8fd9443d8d0acd3aadaacedb06";
 /// How long a fetched index is used before it is fetched again.
 const FRESH: Duration = Duration::from_secs(600);
 /// Larger than any index should be.
@@ -744,7 +753,9 @@ fn newest<'a>(
 }
 
 const NEEDS_NEWER: &str = "needs a newer Horizon than the game you play";
-const NEEDS_PORT: &str = "needs a native port: Horizon doesn't run WebAssembly mods any more";
+pub const NEEDS_PORT: &str = "needs a native port: Horizon doesn't run WebAssembly mods any more";
+const NEEDS_NATIVE_BUILDER: &str =
+    "needs a newer native SDK builder: this Pavo version cannot build this package format yet";
 
 /// Whether version `v` is a WebAssembly mod with code: a `.hmod` that may do more than add
 /// content. The registry keeps it for the modpacks that need it; a modpack installs it with its
@@ -923,6 +934,123 @@ fn fitting<'a>(
     })
 }
 
+/// Compatibility shown for the archived native Zoom fallback. It must be a real native-fit
+/// match on the selected instance's Pavo source revision, and every exact v1 injection target
+/// must still be in that revision's catalog. Unknown compatibility is never treated as a fit.
+pub fn archived_zoom_fit(instance: &crate::instances::Instance) -> Result<String, String> {
+    let plays = crate::native_fit::plays(instance).ok_or_else(|| {
+        "Can't verify native hook compatibility for this client; the archived version is unavailable."
+            .to_owned()
+    })?;
+    let pins = crate::native_fit::pins(&instance.home);
+    let fit = crate::native_fit::archived_zoom_fit(Some(&plays), &pins)?;
+    crate::native_mods::hook_targets_at(
+        &plays.revision,
+        &crate::native_mods::ARCHIVED_ZOOM_TARGETS,
+    )
+    .ok_or_else(|| {
+        "Can't verify that this client exposes all six native Zoom v1 hooks; nothing was installed."
+            .to_owned()
+    })?;
+    Ok(fit)
+}
+
+/// Downloads and installs the archived official native Zoom 2.0.0 package. The compatibility
+/// decision is repeated at the installation boundary, before downloading or mutating the game
+/// folder. Its fixed size and SHA-256 are checked by the same downloader used by the registry.
+pub fn install_archived_zoom(
+    instance: &crate::instances::Instance,
+    progress: &dyn Fn(&str, f32),
+) -> Result<installed::Entry, String> {
+    archived_zoom_fit(instance)?;
+    let home = &instance.home;
+    // Clone the live registry and change only this in-memory Zoom project. This lets the normal
+    // registry installer enforce size, SHA-256, revocation, manifest identity and the unsigned
+    // trust verdict without changing the published 3.0.3 WebAssembly entry or cached index.
+    let current = index()?;
+    let mut synthetic = current.as_ref().clone();
+    let project = synthetic
+        .projects
+        .iter_mut()
+        .find(|project| project.id == "zoom")
+        .ok_or("Zoom is no longer present in Horizon's official registry.")?;
+    if !official(project) {
+        return Err("The Zoom registry project is no longer an official Horizon project.".into());
+    }
+    project.kind = index::Kind::NativeMod;
+    project.key = None; // The archived .hnmod is unsigned; index::check_file must say so.
+    project.versions = vec![index::Version {
+        version: ARCHIVED_ZOOM_VERSION.into(),
+        published: String::new(),
+        changelog: "Archived official native fallback".into(),
+        api: format!(
+            "native-1/{}/{}",
+            crate::native_fit::ARCHIVED_ZOOM_HORIZON,
+            ARCHIVED_ZOOM_MIXINS
+        ),
+        side: None,
+        capabilities: Vec::new(),
+        api_level: None,
+        hooks: Some(crate::native_fit::ARCHIVED_ZOOM_HOOKS),
+        game: GAME.into(),
+        broken_on: Vec::new(),
+        requires: Vec::new(),
+        file: index::File {
+            name: "zoom-2.0.0.hnmod".into(),
+            url: ARCHIVED_ZOOM_URL.into(),
+            size: ARCHIVED_ZOOM_SIZE,
+            sha256: ARCHIVED_ZOOM_SHA256.into(),
+            signature: None,
+        },
+    }];
+    let project = synthetic.project("zoom").expect("synthetic Zoom project");
+    let version = &project.versions[0];
+    let guard = |path: &Path| check_archived_zoom_bundle(path);
+    let entry =
+        install_version_guarded(&synthetic, false, project, version, home, &guard, progress)?;
+    // This is not a registry version pin; clear any old manual native-version choice just as
+    // the regular native install path does.
+    set_chosen(home, "zoom", None)?;
+    Ok(entry)
+}
+
+fn check_archived_zoom_bundle(path: &Path) -> Result<(), String> {
+    let bundle = horizon_mods::index::native::Bundle::read(path)?;
+    let manifest = &bundle.manifest;
+    if manifest.id != "zoom"
+        || manifest.version != ARCHIVED_ZOOM_VERSION
+        || manifest.game != GAME
+        || manifest.hooks != Some(crate::native_fit::ARCHIVED_ZOOM_HOOKS)
+        || manifest.horizon != crate::native_fit::ARCHIVED_ZOOM_HORIZON
+        || manifest.mixins != ARCHIVED_ZOOM_MIXINS
+    {
+        return Err(
+            "The archived Zoom package's identity or compatibility metadata changed.".into(),
+        );
+    }
+    let mixin = bundle
+        .files
+        .get("mixins/zoom/horizon-mixin.toml")
+        .ok_or("The archived Zoom package has no mixin manifest.")?;
+    let mixin: toml::Value =
+        toml::from_str(std::str::from_utf8(mixin).map_err(|error| error.to_string())?)
+            .map_err(|error| error.to_string())?;
+    let targets: Vec<&str> = mixin["injection"]
+        .as_array()
+        .ok_or("The archived Zoom package has no injections.")?
+        .iter()
+        .map(|injection| {
+            injection["target"]
+                .as_str()
+                .ok_or("The archived Zoom package has an injection without a target.")
+        })
+        .collect::<Result<_, _>>()?;
+    if targets.as_slice() != &crate::native_mods::ARCHIVED_ZOOM_TARGETS[..] {
+        return Err("The archived Zoom package's six native hook targets changed.".into());
+    }
+    Ok(())
+}
+
 /// Installs version `v` of the registry's mod, resource pack or shader pack `p` into the game
 /// folder `home`.
 fn install_version(
@@ -987,21 +1115,20 @@ fn install_version_guarded(
     let file = &version_of(index, p, v, None).files[0];
     let staging = home.join("mod-browser/downloads");
     let path = fetch(file, &staging, local, &|f| progress(&line, f))?;
-    let checked = index::check_file(index, p, v, &path).and_then(|trust| {
-        // Only Rust and TOML sources, for the mod the index names: nothing in it runs here.
-        match native {
-            true => index::native::Bundle::read(&path).and_then(|b| match b.manifest.id == p.id {
-                true => Ok(trust),
-                false => Err(format!("it is {}, not {}", b.manifest.id, p.id)),
-            }),
-            false => Ok(trust),
-        }
-    });
-    let trust = checked
-        .and_then(|t| guard(&path).map(|()| t))
+    let trust = index::check_file(index, p, v, &path)
+        .and_then(|trust| guard(&path).map(|()| trust))
         .inspect_err(|_| {
             let _ = fs::remove_file(&path);
         })?;
+    // Current official native `.hmod`s are installable, but this Pavo build's
+    // native builder still consumes the legacy horizon-native.json layout.
+    let native_needs_builder = native && index::native::registry_holds(&path);
+    // A WASM `.hmod` can be installed from the registry, but this Pavo client
+    // no longer executes its code (even when its only declared capability is registries).
+    let wasm_needs_port = !native
+        && horizon_mods::Package::read(&path)
+            .ok()
+            .is_some_and(|package| package.wasm.is_some());
     if let Some(dir) = target.parent() {
         fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     }
@@ -1013,8 +1140,8 @@ fn install_version_guarded(
     {
         let _ = fs::remove_file(old);
     }
-    if project.kind == Kind::Mod {
-        java::set_enabled(home, &p.id, true)?;
+    if project.kind == Kind::Mod && !native {
+        java::set_enabled(home, &p.id, !wasm_needs_port && !needs_port(v))?;
     }
     let entry = installed::Entry {
         source: SourceId::Horizon,
@@ -1029,9 +1156,12 @@ fn install_version_guarded(
         page: project.page.clone(),
         dependency: false,
         verdict: Some(trust_label(trust).into()),
-        skipped: match needs_port(v) {
-            true => vec![format!("its code ({NEEDS_PORT})")],
-            false => Vec::new(),
+        skipped: if native_needs_builder {
+            vec![format!("its code ({NEEDS_NATIVE_BUILDER})")]
+        } else if wasm_needs_port || needs_port(v) {
+            vec![format!("its code ({NEEDS_PORT})")]
+        } else {
+            Vec::new()
         },
         namespaces: Vec::new(),
     };

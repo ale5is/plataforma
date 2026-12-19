@@ -81,6 +81,8 @@ pub(super) struct Opened {
     tab: Tab,
     details: Option<Result<Arc<Details>, String>>,
     versions: Option<Result<Arc<[ProjectVersion]>, String>>,
+    /// The archived native Zoom fallback's fail-closed compatibility check, fetched off-frame.
+    archived_zoom_fit: Option<Result<String, String>>,
     version_list: cull::Cull,
     checked_versions: HashMap<String, horizon_port_pack::check::Verdict>,
     /// The gallery image shown large.
@@ -114,6 +116,7 @@ pub(super) struct Browse {
 pub(super) enum Loaded {
     Details((SourceId, String), Result<Details, String>),
     Versions((SourceId, String), Result<Vec<ProjectVersion>, String>),
+    ArchivedZoomFit((SourceId, String), Result<String, String>),
     Checked(
         (SourceId, String),
         String,
@@ -145,6 +148,11 @@ impl Launcher {
                     o.versions = Some(v.map(Arc::from));
                     o.apply_checks();
                     o.version_list.reset();
+                }
+            }
+            Loaded::ArchivedZoomFit(key, fit) => {
+                if let Some(o) = open(b, &key) {
+                    o.archived_zoom_fit = Some(fit);
                 }
             }
             Loaded::Checked(key, version, verdict) => {
@@ -206,13 +214,18 @@ impl Launcher {
                     })
                     .collect()
             });
-            let _ = tx.send(Event::Loaded(Loaded::Versions(key, v)));
+            let _ = tx.send(Event::Loaded(Loaded::Versions(key.clone(), v)));
+            if p.source == SourceId::Horizon && p.id == "zoom" {
+                let fit = browser::horizon::archived_zoom_fit(&instance);
+                let _ = tx.send(Event::Loaded(Loaded::ArchivedZoomFit(key, fit)));
+            }
         });
         self.mods.browse.open = Some(Opened {
             project,
             tab: Tab::Description,
             details: None,
             versions: None,
+            archived_zoom_fit: None,
             version_list: cull::Cull::default(),
             checked_versions: HashMap::new(),
             shot: 0,
@@ -563,13 +576,14 @@ impl Launcher {
         let t = self.theme;
         let o = self.mods.browse.open.as_ref()?;
         let p = o.project.clone();
+        let archived_zoom_project = p.source == SourceId::Horizon && p.id == "zoom";
         let tab = o.tab;
         let shot = o.shot;
         let support = self.mods.support(&p);
-        let color = match support {
-            Support::Works => t.success,
-            Support::Partial(_) => t.warn,
-            Support::No(_) => t.muted,
+        let color = match (archived_zoom_project, &support) {
+            (true, _) | (false, Support::Partial(_)) => t.warn,
+            (false, Support::Works) => t.success,
+            (false, Support::No(_)) => t.muted,
         };
         let back = button("mods-back", "Back to results", Kind::Ghost, &t).on_click(cx.listener(
             |this, _: &ClickEvent, _, cx| {
@@ -579,6 +593,7 @@ impl Launcher {
         ));
         let details = o.details.clone();
         let versions = o.versions.clone();
+        let archived_zoom_fit = o.archived_zoom_fit.clone();
         let version_list = o.version_list.clone();
         let installed_version = self.mods.entry(&p).map(|entry| entry.version.clone());
         let works_on = self.mods.browse.filters.works_on;
@@ -617,10 +632,14 @@ impl Launcher {
         let icon = self.mods_icon(&p, 72.);
         let busy = self.mods.busy.as_ref().map(|b| b.0.clone());
         let installed = self.mods.entry(&p).is_some();
+        let archived_zoom_installed =
+            installed_version.as_deref() == Some(browser::horizon::ARCHIVED_ZOOM_VERSION);
         let checking = self.mods.checking(&p);
         let mut action = div().flex().items_center().gap(px(8.)).child(
             caps(if checking {
                 tr("Checking")
+            } else if archived_zoom_project && !archived_zoom_installed {
+                tr("Current WebAssembly release is unsupported")
             } else {
                 tr(support.label())
             })
@@ -629,9 +648,9 @@ impl Launcher {
         );
         if busy.as_deref() == Some(p.id.as_str()) {
             action = action.child(caps(tr("Installing")).text_color(t.accent));
-        } else if installed {
+        } else if installed && (!archived_zoom_project || archived_zoom_installed) {
             action = action.child(caps(tr("Installed")).text_color(t.muted));
-        } else if support.installable() && !checking {
+        } else if support.installable() && !checking && !archived_zoom_project {
             let label = if p.kind == PackKind::Modpack {
                 "Import"
             } else {
@@ -784,17 +803,19 @@ impl Launcher {
                 Some(Ok(d)) if d.gallery.is_empty() => centered(tr("No gallery images."), &t),
                 Some(Ok(d)) => self.mods_gallery(&d.gallery, shot, cx),
             },
-            Tab::Versions => match &versions {
-                None => centered(tr("Loading…"), &t),
-                Some(Err(e)) => notice(e.clone(), &t),
-                Some(Ok(list)) => {
-                    let shown: Vec<usize> = (0..list.len())
-                        .filter(|&i| {
-                            !works_on || list[i].fitted.as_ref().is_none_or(|fitted| fitted.works)
-                        })
-                        .collect();
-                    let hidden = list.len() - shown.len();
-                    div()
+            Tab::Versions => {
+                let registry_versions = match &versions {
+                    None => centered(tr("Loading…"), &t),
+                    Some(Err(e)) => notice(e.clone(), &t),
+                    Some(Ok(list)) => {
+                        let shown: Vec<usize> = (0..list.len())
+                            .filter(|&i| {
+                                !works_on
+                                    || list[i].fitted.as_ref().is_none_or(|fitted| fitted.works)
+                            })
+                            .collect();
+                        let hidden = list.len() - shown.len();
+                        div()
                         .flex()
                         .flex_col()
                         .gap(px(8.))
@@ -842,27 +863,117 @@ impl Launcher {
                                         file.size as f64 / 1e6
                                     ));
                                 }
+                                let unsupported_zoom_wasm = archived_zoom_project
+                                    && v.blocked.as_deref()
+                                        == Some(browser::horizon::NEEDS_PORT);
+                                if unsupported_zoom_wasm {
+                                    detail.push(tr(
+                                        "Unsupported: PavoHorizon does not execute WebAssembly mod code",
+                                    ).to_owned());
+                                }
                                 index_row(
                                     i + 1,
                                     v.number.clone(),
                                     Some(detail.join(" · ").into_any_element()),
-                                    row.verdict.as_ref().map(|verdict| {
-                                        caps(tr(verdict.label()))
-                                            .text_color(t.muted)
-                                            .into_any_element()
-                                    }),
+                                    if unsupported_zoom_wasm {
+                                        Some(caps(tr("Unsupported"))
+                                            .text_color(t.warn)
+                                            .into_any_element())
+                                    } else {
+                                        row.verdict.as_ref().map(|verdict| {
+                                            caps(tr(verdict.label()))
+                                                .text_color(t.muted)
+                                                .into_any_element()
+                                        })
+                                    },
                                     &t,
                                 )
                             },
                         ))
+                    }
+                };
+                let mut rows = div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(12.))
+                    .child(registry_versions);
+                if p.source == SourceId::Horizon && p.id == "zoom" {
+                    rows = rows.child(self.mods_archived_zoom_row(
+                        archived_zoom_fit.as_ref(),
+                        installed_version.as_deref()
+                            == Some(browser::horizon::ARCHIVED_ZOOM_VERSION),
+                        busy.as_deref(),
+                        cx,
+                    ));
                 }
-            },
+                rows
+            }
         };
         Some(page.child(body))
     }
 }
 
 impl Launcher {
+    /// The separate archived native package is not a registry version: it keeps the official
+    /// WebAssembly 3.0.3 row visible while offering native 2.0.0 only after a real fit check.
+    fn mods_archived_zoom_row(
+        &self,
+        fit: Option<&Result<String, String>>,
+        installed: bool,
+        busy: Option<&str>,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let t = self.theme;
+        let status = match fit {
+            None => tr("Checking native hook compatibility…").to_string(),
+            Some(Ok(line)) => line.clone(),
+            Some(Err(reason)) => reason.clone(),
+        };
+        let right = if busy == Some("zoom") {
+            caps(tr("Installing"))
+                .text_color(t.accent)
+                .into_any_element()
+        } else if installed {
+            caps(tr("Installed")).text_color(t.muted).into_any_element()
+        } else if busy.is_none() && matches!(fit, Some(Ok(_))) {
+            button("mods-zoom-archived-install", "Install", Kind::Primary, &t)
+                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                    this.mods_install_archived_zoom();
+                    cx.notify();
+                }))
+                .into_any_element()
+        } else {
+            disabled(button(
+                "mods-zoom-archived-install",
+                "Install",
+                Kind::Primary,
+                &t,
+            ))
+            .into_any_element()
+        };
+        div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap(px(16.))
+            .p(px(12.))
+            .border_1()
+            .border_color(t.outline)
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(4.))
+                    .child(
+                        text(theme::UI)
+                            .text_color(t.ink)
+                            .child(tr("Archived official native Zoom 2.0.0")),
+                    )
+                    .child(text(theme::CAPTION).text_color(t.muted).child(status)),
+            )
+            .child(right)
+    }
+
     /// A registry native version row: its fit, recommendation and per-instance install action.
     fn mods_native_version_row(
         &self,

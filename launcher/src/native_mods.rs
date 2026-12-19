@@ -1232,6 +1232,48 @@ fn catalog_in(text: &str) -> Option<HookCatalog> {
         .collect()
 }
 
+/// The six stable native hook targets used by the archived official Zoom 2.0.0 bundle.
+/// Keep these paths tied to the Pavo client catalog: the package is safe to offer only while
+/// every target remains present at exactly v1 on the immutable Pavo client revision the selected
+/// instance plays (official horizon-rust/horizon is the sole fallback for a missing Pavo object).
+pub(crate) const ARCHIVED_ZOOM_TARGETS: [&str; 6] = [
+    "horizon_client::game::native_hooks::Game<'_>::native_key",
+    "horizon_client::game::native_hooks::Game<'_>::native_wheel",
+    "horizon_client::game::native_hooks::Game<'_>::native_zoom",
+    "horizon_client::game::native_hooks::Game<'_>::native_mods",
+    "horizon_client::game::native_hooks::Game<'_>::native_settings",
+    "horizon_client::game::native_hooks::Game<'_>::native_settings_click",
+];
+
+fn hook_targets_in(text: &str, targets: &[&str]) -> Option<()> {
+    let value: serde_json::Value = serde_json::from_str(text).ok()?;
+    let hooks = value["hooks"].as_array()?;
+    targets
+        .iter()
+        .all(|target| {
+            let mut matching = hooks
+                .iter()
+                .filter(|hook| hook["target"].as_str() == Some(*target));
+            matching
+                .next()
+                .is_some_and(|hook| hook["version"].as_u64() == Some(1))
+                && matching.next().is_none()
+        })
+        .then_some(())
+}
+
+/// Whether the selected client's own repository revision still exposes every archived Zoom
+/// target. `either_repo` deliberately tries the immutable Pavo client source revision first, then
+/// official horizon-rust/horizon only if that Pavo object is absent; it never fetches from a fork.
+pub(crate) fn hook_targets_at(revision: &str, targets: &[&str]) -> Option<()> {
+    let text = either_repo(|repo| {
+        let url = format!("https://raw.githubusercontent.com/{repo}/{revision}/{CATALOG}");
+        backend::get(&url)?.into_string().map_err(|e| e.to_string())
+    })
+    .ok()?;
+    hook_targets_in(&text, targets)
+}
+
 /// The named hook points of Horizon at `revision`, from GitHub (None: it has no catalog, as
 /// revisions from before d3e0774 that already had hook points v2).
 fn catalog_at(revision: &str) -> Option<HookCatalog> {
@@ -2854,6 +2896,128 @@ mod tests {
     pub(super) static LOG_TEST: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
     use super::*;
+
+    #[test]
+    fn archived_official_zoom_fixture_matches_the_pavo_v1_hook_contract() {
+        use sha2::{Digest, Sha256};
+        use std::io::{Cursor, Read};
+
+        assert_eq!(backend::REPO, "ale5is/plataforma");
+        assert_eq!(backend::UPSTREAM_REPO, "horizon-rust/horizon");
+        let tried = std::cell::RefCell::new(Vec::new());
+        assert!(either_repo(|repo| {
+            tried.borrow_mut().push(repo.to_owned());
+            if repo == backend::REPO {
+                Ok(())
+            } else {
+                Err("not the Pavo source".into())
+            }
+        })
+        .is_ok());
+        assert_eq!(tried.into_inner(), [backend::REPO.to_owned()]);
+        let fallback = std::cell::RefCell::new(Vec::new());
+        let selected = either_repo(|repo| {
+            fallback.borrow_mut().push(repo.to_owned());
+            if repo == backend::UPSTREAM_REPO {
+                Ok(repo.to_owned())
+            } else {
+                Err("Pavo object absent".to_owned())
+            }
+        })
+        .unwrap();
+        assert_eq!(selected, backend::UPSTREAM_REPO);
+        assert_eq!(
+            fallback.into_inner(),
+            [backend::REPO.to_owned(), backend::UPSTREAM_REPO.to_owned()]
+        );
+
+        const FIXTURE: &[u8] = include_bytes!("../tests/fixtures/zoom-2.0.0.hnmod");
+        const SHA256: &str = "49fa2d7d635225c53304fbf1477606c0677eb23d94dac75b730f6c3ba065f127";
+        assert_eq!(FIXTURE.len(), 5886);
+        let digest = Sha256::digest(FIXTURE);
+        let actual = digest
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>();
+        assert_eq!(actual, SHA256);
+
+        let mut zip = zip::ZipArchive::new(Cursor::new(FIXTURE)).unwrap();
+        let mut read = |name: &str| {
+            let mut text = String::new();
+            zip.by_name(name)
+                .unwrap()
+                .read_to_string(&mut text)
+                .unwrap();
+            text
+        };
+        let manifest: horizon_mods::index::native::Manifest =
+            serde_json::from_str(&read("horizon-native.json")).unwrap();
+        assert_eq!(manifest.id, "zoom");
+        assert_eq!(manifest.version, "2.0.0");
+        assert_eq!(manifest.game, "26.3");
+        assert_eq!(manifest.hooks, Some(1));
+        assert_eq!(manifest.horizon, "6f8c7a0e5d531d3834c4d0be4659a1db8e7e5c2a");
+        assert_eq!(manifest.mixins, "0d6b103c70633d8fd9443d8d0acd3aadaacedb06");
+
+        let mixin: toml::Table = toml::from_str(&read("mixins/zoom/horizon-mixin.toml")).unwrap();
+        let targets: Vec<&str> = mixin["injection"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|injection| injection["target"].as_str().unwrap())
+            .collect();
+        assert_eq!(targets.as_slice(), &ARCHIVED_ZOOM_TARGETS[..]);
+        let catalog_text = include_str!("../../native-hooks.json");
+        assert!(hook_targets_in(catalog_text, &ARCHIVED_ZOOM_TARGETS).is_some());
+        let catalog: serde_json::Value = serde_json::from_str(catalog_text).unwrap();
+        for (name, target) in [
+            ("key", ARCHIVED_ZOOM_TARGETS[0]),
+            ("wheel", ARCHIVED_ZOOM_TARGETS[1]),
+            ("zoom", ARCHIVED_ZOOM_TARGETS[2]),
+            ("mods", ARCHIVED_ZOOM_TARGETS[3]),
+            ("settings", ARCHIVED_ZOOM_TARGETS[4]),
+            ("settings_click", ARCHIVED_ZOOM_TARGETS[5]),
+        ] {
+            assert!(catalog["hooks"].as_array().unwrap().iter().any(|hook| {
+                hook["name"].as_str() == Some(name)
+                    && hook["target"].as_str() == Some(target)
+                    && hook["version"].as_u64() == Some(1)
+            }));
+        }
+        let mut missing: serde_json::Value = serde_json::from_str(catalog_text).unwrap();
+        missing["hooks"]
+            .as_array_mut()
+            .unwrap()
+            .retain(|hook| hook["target"].as_str() != Some(ARCHIVED_ZOOM_TARGETS[0]));
+        assert!(hook_targets_in(&missing.to_string(), &ARCHIVED_ZOOM_TARGETS).is_none());
+        let mut wrong_version: serde_json::Value = serde_json::from_str(catalog_text).unwrap();
+        let key = wrong_version["hooks"]
+            .as_array_mut()
+            .unwrap()
+            .iter_mut()
+            .find(|hook| hook["target"].as_str() == Some(ARCHIVED_ZOOM_TARGETS[0]))
+            .unwrap();
+        key["version"] = 2.into();
+        assert!(hook_targets_in(&wrong_version.to_string(), &ARCHIVED_ZOOM_TARGETS).is_none());
+
+        // The Pavo source catalog is API 411. Check the concrete method signatures too: a
+        // catalog target without its matching Rust receiver/arguments is not a usable hook.
+        let source = include_str!("../../crates/horizon-client/src/game/native_hooks.rs");
+        assert_eq!(hooks_in(source), Some(411));
+        for signature in [
+            "pub(super) fn native_key(&mut self, key: &str, pressed: bool)",
+            "pub(super) fn native_wheel(&mut self, steps: f32, claimed: &mut bool)",
+            "pub(super) fn native_zoom(&self, zoom: &mut Option<NativeZoom>)",
+            "pub(super) fn native_mods(&mut self, mods: &mut Vec<NativeMod>)",
+            "pub(super) fn native_settings(&mut self, mod_id: &str, buttons: &mut Vec<String>)",
+            "pub(super) fn native_settings_click(&mut self, mod_id: &str, button: usize)",
+        ] {
+            assert!(
+                source.contains(signature),
+                "missing Pavo hook signature: {signature}"
+            );
+        }
+    }
 
     #[test]
     fn pe_machine_reads_the_architecture_after_validating_both_headers() {

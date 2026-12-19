@@ -1264,6 +1264,7 @@
   "Port {count} mods and data packs": "Port {count} mods and data packs",
   "Prism Launcher": "Prism Launcher",
   "Recommended": "Recommended",
+  "Can't verify native hook compatibility for this client; the archived version is unavailable.": "Impossible de vérifier la compatibilité des hooks natifs de ce client ; la version archivée est indisponible.",
   "Works on this instance": "Works on this instance",
   "fabric": "fabric",
   "forge": "forge",

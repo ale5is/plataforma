@@ -114,6 +114,9 @@ pub(super) struct Mods {
     pub(super) shown: Option<Project>,
     /// A native mod's Install waiting for the one-time trust notice (`native_status::NOTICE`).
     native_notice: Option<(SourceId, String, Option<Project>)>,
+    /// The pending trust notice is for the separate archived Zoom package, not the registry's
+    /// current WebAssembly project version.
+    native_notice_archived_zoom: bool,
     /// The selected instance's native build state, and the `native_status::fingerprint` it was
     /// read for: read again only when that changes.
     /// With it, the mods turned on that pin the commit an older build compiled
@@ -201,6 +204,7 @@ impl Mods {
             busy: None,
             message: None,
             native_notice: None,
+            native_notice_archived_zoom: false,
             native_state: Default::default(),
             native_files: Default::default(),
             updates: HashMap::new(),
@@ -542,6 +546,7 @@ impl Launcher {
             return;
         }
         self.mods.native_notice = None;
+        self.mods.native_notice_archived_zoom = false;
         self.mods.message = None;
         self.mods.busy = Some((id.clone(), format!("{id} {version}"), 0.));
         self.mods.updates.remove(&(SourceId::Horizon, id.clone()));
@@ -813,12 +818,14 @@ impl Launcher {
             && horizon::is_native_mod(&id);
         if first_native {
             self.mods.native_notice = Some((source, id, known));
+            self.mods.native_notice_archived_zoom = false;
             self.content_scroll
                 .handle
                 .set_offset(gpui::point(px(0.), px(0.)));
             return;
         }
         self.mods.native_notice = None;
+        self.mods.native_notice_archived_zoom = false;
         self.mods.message = None;
         self.mods.busy = Some((id.clone(), format!("Asking {}…", source.label()), 0.));
         self.mods.updates.remove(&(source, id.clone()));
@@ -953,6 +960,69 @@ impl Launcher {
                     ))
                 });
             let _ = tx.send(Event::Done(result, modpack));
+        });
+    }
+
+    /// Starts the separate archived Zoom install, after the same one-time native-code warning
+    /// shown by every other native mod. The worker repeats compatibility before touching files.
+    pub(super) fn mods_install_archived_zoom(&mut self) {
+        if self.mods.busy.is_some() {
+            return;
+        }
+        if !self.settings.native_mods_noticed {
+            let known = self
+                .mods
+                .browse
+                .open
+                .as_ref()
+                .map(|opened| opened.project.clone());
+            self.mods.native_notice = Some((SourceId::Horizon, "zoom".into(), known));
+            self.mods.native_notice_archived_zoom = true;
+            self.content_scroll
+                .handle
+                .set_offset(gpui::point(px(0.), px(0.)));
+            return;
+        }
+        self.mods.native_notice = None;
+        self.mods.native_notice_archived_zoom = false;
+        self.mods_install_archived_zoom_now();
+    }
+
+    fn mods_install_archived_zoom_now(&mut self) {
+        if self.mods.busy.is_some() {
+            return;
+        }
+        self.mods.message = None;
+        self.mods.busy = Some((
+            "zoom".into(),
+            tr("Downloading archived official native Zoom 2.0.0").into(),
+            0.,
+        ));
+        let instance = self
+            .selected_instance()
+            .cloned()
+            .unwrap_or_else(horizon_launcher::instances::selected);
+        let instance_name = instance.name.clone();
+        let tx = self.mods.tx.clone();
+        std::thread::spawn(move || {
+            let progress = |line: &str, fraction: f32| {
+                let _ = tx.send(Event::Progress(line.to_owned(), fraction));
+            };
+            let result = horizon::install_archived_zoom(&instance, &progress).map(|entry| {
+                let mods = format!("{} {}", entry.title, entry.number);
+                if java::is_enabled(&instance.home, "zoom") {
+                    trf(
+                        "Installed {mods} into {instance}. Build to play with it.",
+                        &[("mods", &mods), ("instance", &instance_name)],
+                    )
+                } else {
+                    trf(
+                        "Installed {mods} into {instance}, but it is turned off. Turn it on in Options > Mods, then build.",
+                        &[("mods", &mods), ("instance", &instance_name)],
+                    )
+                }
+            });
+            let _ = tx.send(Event::Done(result, false));
         });
     }
 
@@ -1337,9 +1407,14 @@ impl Launcher {
                                 cx.listener(|this, _: &ClickEvent, _, cx| {
                                     this.settings.native_mods_noticed = true;
                                     this.save_settings();
-                                    if let Some((source, id, known)) =
+                                    if this.mods.native_notice_archived_zoom {
+                                        this.mods.native_notice = None;
+                                        this.mods.native_notice_archived_zoom = false;
+                                        this.mods_install_archived_zoom_now();
+                                    } else if let Some((source, id, known)) =
                                         this.mods.native_notice.take()
                                     {
+                                        this.mods.native_notice_archived_zoom = false;
                                         this.mods_install(source, id, known);
                                     }
                                     cx.notify();
@@ -1350,6 +1425,7 @@ impl Launcher {
                             button("native-notice-cancel", "Cancel", Kind::Secondary, &t).on_click(
                                 cx.listener(|this, _: &ClickEvent, _, cx| {
                                     this.mods.native_notice = None;
+                                    this.mods.native_notice_archived_zoom = false;
                                     cx.notify();
                                 }),
                             ),
