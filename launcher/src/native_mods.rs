@@ -2959,7 +2959,8 @@ mod tests {
         assert_eq!(manifest.horizon, "6f8c7a0e5d531d3834c4d0be4659a1db8e7e5c2a");
         assert_eq!(manifest.mixins, "0d6b103c70633d8fd9443d8d0acd3aadaacedb06");
 
-        let mixin: toml::Value = read("mixins/zoom/horizon-mixin.toml").parse().unwrap();
+        let mixin: toml::Table =
+            toml::from_str(&read("mixins/zoom/horizon-mixin.toml")).unwrap();
         let targets: Vec<&str> = mixin["injection"]
             .as_array()
             .unwrap()
