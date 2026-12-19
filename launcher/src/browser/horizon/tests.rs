@@ -421,6 +421,7 @@ fn installs_current_official_native_hmod_in_the_native_folder() {
     project.id = "accel_torch".into();
     project.name = "Accel Torch".into();
     project.kind = index::Kind::NativeMod;
+    project.key = None;
     let mut version = project.versions[0].clone();
     version.version = "0.2.1".into();
     version.api = "native-1/0a875da91dbb0fdcb7ba8c42c11341aa229af51a/e59da9094f0c2fdda6c627fe9eff22dec6a906f0".into();
