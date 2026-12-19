@@ -334,7 +334,7 @@ fn screenshots_are_the_gallery_from_the_registry_only() {
 }
 
 #[test]
-fn installs_checked_turns_on_and_removes() {
+fn installs_checked_keeps_wasm_disabled_and_removes() {
     let index = sample();
     let home = scratch("install");
     let p = hud(&index);
@@ -346,8 +346,10 @@ fn installs_checked_turns_on_and_removes() {
     assert_eq!(done[0].verdict.as_deref(), Some("Verified"));
     assert!(done[0].checksum.starts_with("SHA-256:e1135345"));
     assert!(home.join("horizon-mods/coords_hud.hmod").is_file());
+    // This registry package has WASM code. Pavo installs it for registry
+    // compatibility but must not enable code it cannot execute.
     let list = fs::read_to_string(home.join("horizon-mods.txt")).unwrap();
-    assert_eq!(list, "mod.coords_hud:true\n");
+    assert_eq!(list, "");
     assert_eq!(
         fs::read_dir(home.join("mod-browser/downloads"))
             .unwrap()

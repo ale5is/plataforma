@@ -745,6 +745,8 @@ fn newest<'a>(
 
 const NEEDS_NEWER: &str = "needs a newer Horizon than the game you play";
 const NEEDS_PORT: &str = "needs a native port: Horizon doesn't run WebAssembly mods any more";
+const NEEDS_NATIVE_BUILDER: &str =
+    "needs a newer native SDK builder: this Pavo version cannot build this package format yet";
 
 /// Whether version `v` is a WebAssembly mod with code: a `.hmod` that may do more than add
 /// content. The registry keeps it for the modpacks that need it; a modpack installs it with its
@@ -1029,10 +1031,7 @@ fn install_version_guarded(
         dependency: false,
         verdict: Some(trust_label(trust).into()),
         skipped: if native_needs_builder {
-            vec![crate::i18n::tr(
-                "Installed, but this official native SDK package needs a newer native builder before it can run.",
-            )
-            .into()]
+            vec![format!("its code ({NEEDS_NATIVE_BUILDER})")]
         } else if wasm_needs_port || needs_port(v) {
             vec![format!("its code ({NEEDS_PORT})")]
         } else {
