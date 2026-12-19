@@ -382,6 +382,81 @@ fn installs_checked_keeps_wasm_disabled_and_removes() {
 }
 
 #[test]
+fn installs_current_official_native_hmod_in_the_native_folder() {
+    use std::io::Write;
+
+    let dir = scratch("official-native-install");
+    let home = dir.join("home");
+    fs::create_dir_all(&home).unwrap();
+    let archive = dir.join("accel_torch-0.2.1.hmod");
+    let mut zip = zip::ZipWriter::new(fs::File::create(&archive).unwrap());
+    let options = zip::write::SimpleFileOptions::default();
+    for (name, bytes) in [
+        (
+            "horizon-mod.toml",
+            &b"id = \"accel_torch\"\nname = \"Accel Torch\"\nversion = \"0.2.1\"\napi = \"0.2\"\nside = \"both\"\ncapabilities = [\"registries\"]\n[native]\ngame = \"26.3\"\nhorizon = \"0a875da91dbb0fdcb7ba8c42c11341aa229af51a\"\nmixins = \"e59da9094f0c2fdda6c627fe9eff22dec6a906f0\"\n"[..],
+        ),
+        (
+            "Cargo.toml",
+            &b"[package]\nname = \"accel_torch\"\nversion = \"0.2.1\"\nedition = \"2021\"\n"[..],
+        ),
+        ("src/lib.rs", &b"pub struct Hooks;\n"[..]),
+        ("uses.json", &b"{}\n"[..]),
+        (
+            "assets/accel_torch/lang/en_us.json",
+            &b"{\"item.accel_torch.test\":\"Test\"}"[..],
+        ),
+        (
+            "data/accel_torch/horizon/item/accel_clock.json",
+            &b"{\"template\":\"minecraft:clock\"}"[..],
+        ),
+    ] {
+        zip.start_file(name, options).unwrap();
+        zip.write_all(bytes).unwrap();
+    }
+    zip.finish().unwrap();
+
+    let mut index = sample();
+    let mut project = index.projects[0].clone();
+    project.id = "accel_torch".into();
+    project.name = "Accel Torch".into();
+    project.kind = index::Kind::NativeMod;
+    let mut version = project.versions[0].clone();
+    version.version = "0.2.1".into();
+    version.api = "native-1/0a875da91dbb0fdcb7ba8c42c11341aa229af51a/e59da9094f0c2fdda6c627fe9eff22dec6a906f0".into();
+    version.game = "26.3".into();
+    version.side = None;
+    version.capabilities.clear();
+    version.api_level = None;
+    version.hooks = None;
+    version.requires.clear();
+    version.file = index::File {
+        name: "accel_torch-0.2.1.hmod".into(),
+        url: format!("file://{}", archive.canonicalize().unwrap().display()),
+        size: fs::metadata(&archive).unwrap().len(),
+        sha256: index::sha256_file(&archive).unwrap(),
+        signature: None,
+    };
+    project.versions = vec![version];
+    index.projects = vec![project];
+
+    let p = project_of(index.project("accel_torch").unwrap()).unwrap();
+    let entries = install_from(&index, true, None, &p, &home, &|_, _| {}).unwrap();
+    assert_eq!(entries[0].file, "horizon-native-mods/accel_torch.hmod");
+    assert_eq!(
+        entries[0].skipped,
+        [format!("its code ({NEEDS_NATIVE_BUILDER})")]
+    );
+    assert!(home.join("horizon-native-mods/accel_torch.hmod").is_file());
+    assert!(!home.join("mods/accel_torch.hmod").exists());
+    assert_eq!(
+        fs::read_to_string(home.join("horizon-mods.txt")).unwrap_or_default(),
+        ""
+    );
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn a_mod_that_turned_native_keeps_its_hmod_until_removed() {
     assert!(stays(true, "horizon-mods/coords_hud.hmod"));
     assert!(!stays(false, "horizon-mods/coords_hud.hmod"));
