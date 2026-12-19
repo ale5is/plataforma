@@ -18,7 +18,8 @@ pub const NATIVE_DIR: &str = "horizon-native-mods";
 /// Why a native mod installed in [`NATIVE_DIR`] doesn't run in this game.
 pub const NOT_BUILT: &str = "Installed, not built into this game: build the game with it in the launcher (Settings > Native mods), then play the instance that build is in.";
 /// Current official SDK `.hmod` packages need the newer native compiler and runtime.
-pub const NATIVE_SDK_REQUIRED: &str = "Current native SDK package is not supported by this client build";
+pub const NATIVE_SDK_REQUIRED: &str =
+    "Current native SDK package is not supported by this client build";
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ModList {

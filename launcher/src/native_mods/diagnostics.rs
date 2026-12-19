@@ -256,9 +256,11 @@ mod tests {
 
         // Code already present in the pristine source is not proven to be injected.
         fs::write(dir.join("original/src/main.rs"), SOURCE).unwrap();
-        assert!(!capture(&compiler, Cursor::new(&stdout), Vec::new())
-            .explain(original.clone())
-            .contains("fast_mesh"));
+        assert!(
+            !capture(&compiler, Cursor::new(&stdout), Vec::new())
+                .explain(original.clone())
+                .contains("fast_mesh")
+        );
         fs::write(dir.join("original/src/main.rs"), "fn main() {}\n").unwrap();
 
         // Identical helpers owned by two mods cannot be attributed by guessing their name.
@@ -294,9 +296,11 @@ mod tests {
             assert!(error.contains("E0063") && error.ends_with(&original));
         }
         plan(&dir, json!([entry("fast_mesh", "0.0.1", HELPER)]));
-        assert!(!capture(&compiler, Cursor::new(&stdout), Vec::new())
-            .explain(original.clone())
-            .contains("fast_mesh"));
+        assert!(
+            !capture(&compiler, Cursor::new(&stdout), Vec::new())
+                .explain(original.clone())
+                .contains("fast_mesh")
+        );
 
         // The same compile with its missing field restored is a successful control.
         fs::write(
