@@ -399,12 +399,10 @@ impl PackEntities {
             // Beacon beams come in a run of their own, at stage NONE (game.rs: no stage of 5.4
             // is theirs), for gbuffers_beaconbeam.
             let split = (program_of(&span) == Some(BLOCK) || span.stage == render_stage("NONE"))
-                && whole
-                    .chunks(4)
-                    .any(|q| {
-                        matches!(q[0].layer & 0xffff, 6 | 9 | 10)
-                            || q[0].layer & super::entity_batch::BANNER_PATTERN != 0
-                    });
+                && whole.chunks(4).any(|q| {
+                    matches!(q[0].layer & 0xffff, 6 | 9 | 10)
+                        || q[0].layer & super::entity_batch::BANNER_PATTERN != 0
+                });
             let parts: [(&[Vertex], Part); 4] = if split {
                 other.clear();
                 portal_faces.clear();
@@ -1026,7 +1024,15 @@ mod gpu_span_tests {
     fn entity_programs_draw_in_shader_layer_order() {
         assert_eq!(
             DRAW_ORDER,
-            [ENTITY, BLOCK, BLOCK_TRANSLUCENT, TRANSLUCENT, PARTICLE, DESTROY, BEAM]
+            [
+                ENTITY,
+                BLOCK,
+                BLOCK_TRANSLUCENT,
+                TRANSLUCENT,
+                PARTICLE,
+                DESTROY,
+                BEAM
+            ]
         );
         assert_eq!(shadow_program(BLOCK_TRANSLUCENT), BLOCK);
     }
@@ -1203,10 +1209,7 @@ mod gpu_span_tests {
                 .iter()
                 .map(|draw| (draw.base, draw.quads, draw.pattern, draw.program))
                 .collect::<Vec<_>>(),
-            [
-                (0, 1, false, BLOCK),
-                (4, 2, true, BLOCK_TRANSLUCENT)
-            ]
+            [(0, 1, false, BLOCK), (4, 2, true, BLOCK_TRANSLUCENT)]
         );
         assert!(rest.is_empty());
 
@@ -1245,9 +1248,7 @@ mod gpu_span_tests {
             None,
         );
         assert_eq!(rest.len(), cpu.len());
-        assert!(rest
-            .iter()
-            .all(|vertex| vertex.layer & pattern == 0));
+        assert!(rest.iter().all(|vertex| vertex.layer & pattern == 0));
     }
 
     #[test]
