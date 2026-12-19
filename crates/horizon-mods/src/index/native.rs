@@ -665,10 +665,12 @@ fn adapt_whenchat_source(source: &str) -> Result<String, String> {
     let adapted = format!(
         "{source}\n\
          pub mod mod_api {{\n\
-             pub use horizon_client::mod_api::{{ClientChatReceivedEvent, Flow, Hooks, Text}};\n\
              pub use horizon_client::mod_api::Host as ClientHost;\n\
+             pub use horizon_client::mod_api::{{ClientChatReceivedEvent, Flow, Hooks, Text}};\n\
          }}\n\
-         pub fn hooks() -> Box<dyn mod_api::Hooks> {{ Box::new(Mod::default()) }}\n"
+         pub fn hooks() -> Box<dyn mod_api::Hooks> {{\n\
+             Box::new(Mod::default())\n\
+         }}\n"
     );
     syn::parse_file(&adapted).map_err(|e| format!("adapted WhenChat source: {e}"))?;
     Ok(adapted)
@@ -1002,6 +1004,13 @@ mixins = "e59da9094f0c2fdda6c627fe9eff22dec6a906f0"
 
         let source =
             std::str::from_utf8(&bundle.files[&format!("{prefix}api/src/lib.rs")]).unwrap();
+        let source_fixture =
+            include_str!("../../../horizon-client/tests/whenchat_static_adapter/mod.rs");
+        assert_eq!(
+            format!("{:?}", syn::parse_file(source).unwrap()),
+            format!("{:?}", syn::parse_file(source_fixture).unwrap()),
+            "the compiled Pavo fixture must match the generated adapter source"
+        );
         assert!(!source.contains("#[mod_api::horizon_mod]"));
         assert!(!source.contains("__horizon_mod_hooks"));
         assert!(!source.contains("fn subscribed"));
@@ -1013,6 +1022,13 @@ mixins = "e59da9094f0c2fdda6c627fe9eff22dec6a906f0"
         assert!(source.contains("Text::literal(format!(\"{} \", hms())).append(original)"));
         let local_time =
             std::str::from_utf8(&bundle.files[&format!("{prefix}api/src/local_time.rs")]).unwrap();
+        let local_time_fixture =
+            include_str!("../../../horizon-client/tests/whenchat_static_adapter/local_time.rs");
+        assert_eq!(
+            format!("{:?}", syn::parse_file(local_time).unwrap()),
+            format!("{:?}", syn::parse_file(local_time_fixture).unwrap()),
+            "the compiled Pavo fixture must match the generated local-time adapter"
+        );
         assert!(local_time.contains("#[link(name = \"kernel32\")]"));
         assert!(local_time.contains("GetLocalTime"));
         assert!(local_time.contains("explicitly for MSVC and GNU"));
