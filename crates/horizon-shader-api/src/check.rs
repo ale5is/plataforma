@@ -159,11 +159,27 @@ mod png_header_tests {
 
     fn header_png(width: u32, height: u32) -> Vec<u8> {
         let mut encoded = Vec::new();
-        let mut encoder = png::Encoder::new(&mut encoded, width, height);
+        let mut encoder = png::Encoder::new(&mut encoded, 1, 1);
         encoder.set_color(png::ColorType::Rgba);
         encoder.set_depth(png::BitDepth::Eight);
-        let writer = encoder.write_header().unwrap();
-        drop(writer);
+        let mut writer = encoder.write_header().unwrap();
+        writer.write_image_data(&[0, 0, 0, 255]).unwrap();
+        writer.finish().unwrap();
+        let ihdr = encoded.windows(4).position(|w| w == b"IHDR").unwrap();
+        encoded[ihdr + 4..ihdr + 8].copy_from_slice(&width.to_be_bytes());
+        encoded[ihdr + 8..ihdr + 12].copy_from_slice(&height.to_be_bytes());
+        let mut crc = !0u32;
+        for &byte in &encoded[ihdr..ihdr + 17] {
+            crc ^= u32::from(byte);
+            for _ in 0..8 {
+                crc = if crc & 1 == 1 {
+                    (crc >> 1) ^ 0xEDB8_8320
+                } else {
+                    crc >> 1
+                };
+            }
+        }
+        encoded[ihdr + 17..ihdr + 21].copy_from_slice(&(!crc).to_be_bytes());
         encoded
     }
 
