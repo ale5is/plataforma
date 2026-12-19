@@ -632,8 +632,8 @@ impl Launcher {
         let icon = self.mods_icon(&p, 72.);
         let busy = self.mods.busy.as_ref().map(|b| b.0.clone());
         let installed = self.mods.entry(&p).is_some();
-        let archived_zoom_installed = installed_version.as_deref()
-            == Some(browser::horizon::ARCHIVED_ZOOM_VERSION);
+        let archived_zoom_installed =
+            installed_version.as_deref() == Some(browser::horizon::ARCHIVED_ZOOM_VERSION);
         let checking = self.mods.checking(&p);
         let mut action = div().flex().items_center().gap(px(8.)).child(
             caps(if checking {
