@@ -754,7 +754,12 @@ pub fn fetch_own_properties(id: u128) -> Vec<(String, String, Option<String>)> {
     crate::auth::discovery()
         .ok()
         .and_then(|doc| resolve_profile(&NameOrId::Id(id), &doc))
-        .map(|p| p.properties)
+        .map(|p| {
+            p.properties
+                .into_iter()
+                .map(|property| (property.name, property.value, property.signature))
+                .collect()
+        })
         .unwrap_or_default()
 }
 
