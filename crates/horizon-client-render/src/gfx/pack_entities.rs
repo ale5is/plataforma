@@ -191,7 +191,7 @@ pub(super) struct Draw {
     /// The first vertex.
     pub base: u32,
     pub quads: u32,
-    /// The kind of program that draws it (`ENTITY`, `BLOCK`, `TRANSLUCENT`, `PARTICLE`).
+    /// The kind of program that draws it (`ENTITY`, `BLOCK`, `BLOCK_TRANSLUCENT`, etc.).
     pub program: usize,
     /// The pack's gbuffers program draws it (else Horizon does).
     pub pack: bool,
@@ -200,6 +200,8 @@ pub(super) struct Draw {
     pub slot: u32,
     /// End portal or gateway faces: drawn with `end_portal.png` bound as the atlas.
     pub portal: bool,
+    /// Banner pattern (`RenderTypes.bannerPattern`): draw after the flag with no depth writes.
+    pub pattern: bool,
 }
 
 /// Which entity runs a pack's shadow pass draws (2.4, 3.2).
@@ -220,7 +222,7 @@ impl Casters {
     pub fn cast(&self, span: &EntitySpan, program: usize) -> bool {
         match program {
             ENTITY => self.entities && (!self.only_player || span.player),
-            BLOCK => self.blocks && (!self.only_lit || span.emissive),
+            BLOCK | BLOCK_TRANSLUCENT => self.blocks && (!self.only_lit || span.emissive),
             _ => false,
         }
     }
@@ -382,12 +384,14 @@ impl PackEntities {
                     casts,
                     overlay,
                     false,
+                    false,
                 );
             }
         }
         let first = spans.first().map_or(entities.len(), |s| s.start as usize);
         extend_without_portals(rest, &entities[..first.min(entities.len())]);
-        let (mut other, mut portal_faces, mut beam_faces) = (Vec::new(), Vec::new(), Vec::new());
+        let (mut other, mut portal_faces, mut beam_faces, mut patterns) =
+            (Vec::new(), Vec::new(), Vec::new(), Vec::new());
         for (span, range) in runs(entities.len(), spans) {
             let whole = &entities[range];
             // A block entity's run can hold End portal faces and beams beside plain parts (an End
@@ -395,14 +399,20 @@ impl PackEntities {
             // Beacon beams come in a run of their own, at stage NONE (game.rs: no stage of 5.4
             // is theirs), for gbuffers_beaconbeam.
             let split = (program_of(&span) == Some(BLOCK) || span.stage == render_stage("NONE"))
-                && whole
-                    .chunks(4)
-                    .any(|q| matches!(q[0].layer & 0xffff, 6 | 9 | 10));
-            let parts: [(&[Vertex], Part); 3] = if split {
+                && whole.chunks(4).any(|q| {
+                    matches!(q[0].layer & 0xffff, 6 | 9 | 10)
+                        || q[0].layer & super::entity_batch::BANNER_PATTERN != 0
+                });
+            let parts: [(&[Vertex], Part); 4] = if split {
                 other.clear();
                 portal_faces.clear();
                 beam_faces.clear();
+                patterns.clear();
                 for quad in whole.chunks(4) {
+                    if quad[0].layer & super::entity_batch::BANNER_PATTERN != 0 {
+                        patterns.extend_from_slice(quad);
+                        continue;
+                    }
                     match quad[0].layer & 0xffff {
                         9 | 10 => portal_faces.extend_from_slice(quad),
                         6 => beam_faces.extend_from_slice(quad),
@@ -413,9 +423,15 @@ impl PackEntities {
                     (&other, Part::Plain),
                     (&portal_faces, Part::Portal),
                     (&beam_faces, Part::Beam),
+                    (&patterns, Part::Pattern),
                 ]
             } else {
-                [(whole, Part::Plain), (&[], Part::Plain), (&[], Part::Plain)]
+                [
+                    (whole, Part::Plain),
+                    (&[], Part::Plain),
+                    (&[], Part::Plain),
+                    (&[], Part::Plain),
+                ]
             };
             for (run, part) in parts {
                 if run.is_empty() {
@@ -427,6 +443,11 @@ impl PackEntities {
                     Part::Plain => program_of(&span).filter(|&p| {
                         plain(run)
                             || (p == DESTROY && run.iter().all(|v| matches!(v.layer, 11 | 12)))
+                    }),
+                    Part::Pattern => Some(if drawn[BLOCK_TRANSLUCENT] {
+                        BLOCK_TRANSLUCENT
+                    } else {
+                        BLOCK
                     }),
                 };
                 let pack = program.is_some_and(|p| drawn[p]) && !span.hidden;
@@ -462,6 +483,7 @@ impl PackEntities {
                     casts,
                     overlay,
                     portal,
+                    part == Part::Pattern,
                 );
             }
         }
@@ -511,9 +533,10 @@ impl PackEntities {
         casts: bool,
         overlay: u32,
         portal: bool,
+        pattern: bool,
     ) {
         let (entity_id, block_id) = match program {
-            BLOCK => (0, span.id),
+            BLOCK | BLOCK_TRANSLUCENT => (0, span.id),
             _ => (span.id, 0),
         };
         let mut bytes = [0u8; SLOT as usize];
@@ -535,6 +558,7 @@ impl PackEntities {
             shadow: casts,
             slot: self.draws.len() as u32,
             portal,
+            pattern,
         });
     }
 }
@@ -569,6 +593,7 @@ enum Part {
     Plain,
     Portal,
     Beam,
+    Pattern,
 }
 
 /// Beam faces (`block_entity_render::beam`: layer 6, v counting the sprite's repeats up the
@@ -633,7 +658,10 @@ fn beam_segments(run: &[Vertex], out: &mut Vec<Vertex>) {
 fn extend_without_portals(rest: &mut Vec<Vertex>, run: &[Vertex]) {
     for quad in run.chunks(4) {
         if !quad.iter().all(|v| matches!(v.layer & 0xffff, 6 | 9 | 10)) {
-            rest.extend_from_slice(quad);
+            rest.extend(quad.iter().map(|v| Vertex {
+                layer: v.layer & !super::entity_batch::BANNER_PATTERN,
+                ..*v
+            }));
         }
     }
 }
@@ -660,7 +688,29 @@ pub const PARTICLE: usize = 3;
 pub const DESTROY: usize = 4;
 /// Beacon and End gateway beams (`gbuffers_beaconbeam`).
 pub const BEAM: usize = 5;
-pub const PROGRAMS: usize = 6;
+/// Banner patterns when a pack has `gbuffers_block_translucent`.
+pub const BLOCK_TRANSLUCENT: usize = 6;
+pub const PROGRAMS: usize = 7;
+/// Shader-pack draw order. Keep the translucent banner pass beside the opaque block pass,
+/// regardless of the stable program-slot indices used by `Pass` arrays.
+pub const DRAW_ORDER: [usize; PROGRAMS] = [
+    ENTITY,
+    BLOCK,
+    BLOCK_TRANSLUCENT,
+    TRANSLUCENT,
+    PARTICLE,
+    DESTROY,
+    BEAM,
+];
+
+/// Translucent banner patterns still use the ordinary block-entity shadow program.
+pub fn shadow_program(program: usize) -> usize {
+    if program == BLOCK_TRANSLUCENT {
+        BLOCK
+    } else {
+        program
+    }
+}
 
 /// Which program draws `span`'s run, given which of them (or their fallbacks) the pack has;
 /// `None`: Horizon draws it.
@@ -737,11 +787,11 @@ mod tests {
         assert_eq!(drawn_by_pack(&spans[0], all), Some(ENTITY));
         assert_eq!(drawn_by_pack(&spans[1], all), Some(PARTICLE));
         assert_eq!(
-            drawn_by_pack(&spans[1], [true, true, true, false, true, true]),
+            drawn_by_pack(&spans[1], [true, true, true, false, true, true, true]),
             None
         );
         assert_eq!(
-            drawn_by_pack(&spans[2], [true, false, true, true, true, true]),
+            drawn_by_pack(&spans[2], [true, false, true, true, true, true, true]),
             None
         );
         assert_eq!(drawn_by_pack(&spans[2], all), Some(BLOCK));
@@ -772,6 +822,8 @@ mod tests {
             ..spans[2]
         };
         assert!(all.cast(&spans[0], ENTITY) && all.cast(&spans[2], BLOCK));
+        assert!(all.cast(&spans[2], BLOCK_TRANSLUCENT));
+        assert_eq!(shadow_program(BLOCK_TRANSLUCENT), BLOCK);
         assert!(!all.cast(&spans[1], PARTICLE));
         let some = Casters {
             only_player: true,
@@ -967,6 +1019,24 @@ fn skin_runs(skin: &super::entity_skin::SkinFrame) -> Vec<(EntitySpan, Range<u32
 mod gpu_span_tests {
     use super::*;
     use crate::gfx::entity_skin::{SkinFrame, SkinJob};
+
+    #[test]
+    fn entity_programs_draw_in_shader_layer_order() {
+        assert_eq!(
+            DRAW_ORDER,
+            [
+                ENTITY,
+                BLOCK,
+                BLOCK_TRANSLUCENT,
+                TRANSLUCENT,
+                PARTICLE,
+                DESTROY,
+                BEAM
+            ]
+        );
+        assert_eq!(shadow_program(BLOCK_TRANSLUCENT), BLOCK);
+    }
+
     #[test]
     fn posed_draws_preserve_subject_ids_overlays_and_hidden_shadow_casters() {
         let mut skin = SkinFrame {
@@ -1087,6 +1157,98 @@ mod gpu_span_tests {
             [(false, true), (true, true)],
             "the portal face casts as its block entity does"
         );
+    }
+
+    #[test]
+    fn banner_patterns_split_after_the_flag_for_the_no_depth_write_draw() {
+        let instance = crate::gfx::test_gpu::instance();
+        let Ok(adapter) = pollster::block_on(instance.request_adapter(&Default::default())) else {
+            return;
+        };
+        let Ok((device, queue)) = pollster::block_on(adapter.request_device(&Default::default()))
+        else {
+            return;
+        };
+        let layout = super::super::pack_draw::DrawUniforms::new(&device);
+        let mut geometry = PackEntities::new(&device, &layout.layout);
+        let pattern = super::entity_batch::BANNER_PATTERN;
+        let cpu: Vec<Vertex> = [0, pattern, pattern]
+            .into_iter()
+            .flat_map(|layer| {
+                [0; 4].map(|_| Vertex {
+                    layer,
+                    ..bytemuck::Zeroable::zeroed()
+                })
+            })
+            .collect();
+        let spans = [EntitySpan {
+            start: 0,
+            id: 7,
+            stage: render_stage("BLOCK_ENTITIES"),
+            ..Default::default()
+        }];
+        let mut rest = Vec::new();
+        let mut drawn = [false; PROGRAMS];
+        drawn[BLOCK] = true;
+        drawn[BLOCK_TRANSLUCENT] = true;
+        geometry.prepare(
+            &device,
+            &queue,
+            &layout.layout,
+            &cpu,
+            &spans,
+            drawn,
+            ([0.; 4], [1; 2]),
+            Casters::default(),
+            &mut rest,
+            None,
+        );
+        assert_eq!(
+            geometry
+                .draws
+                .iter()
+                .map(|draw| (draw.base, draw.quads, draw.pattern, draw.program))
+                .collect::<Vec<_>>(),
+            [(0, 1, false, BLOCK), (4, 2, true, BLOCK_TRANSLUCENT)]
+        );
+        assert!(rest.is_empty());
+
+        drawn[BLOCK_TRANSLUCENT] = false;
+        geometry.prepare(
+            &device,
+            &queue,
+            &layout.layout,
+            &cpu,
+            &spans,
+            drawn,
+            ([0.; 4], [1; 2]),
+            Casters::default(),
+            &mut rest,
+            None,
+        );
+        assert_eq!(
+            geometry
+                .draws
+                .iter()
+                .map(|draw| (draw.base, draw.quads, draw.pattern, draw.program))
+                .collect::<Vec<_>>(),
+            [(0, 1, false, BLOCK), (4, 2, true, BLOCK)]
+        );
+
+        geometry.prepare(
+            &device,
+            &queue,
+            &layout.layout,
+            &cpu,
+            &spans,
+            [false; PROGRAMS],
+            ([0.; 4], [1; 2]),
+            Casters::default(),
+            &mut rest,
+            None,
+        );
+        assert_eq!(rest.len(), cpu.len());
+        assert!(rest.iter().all(|vertex| vertex.layer & pattern == 0));
     }
 
     #[test]
