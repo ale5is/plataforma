@@ -71,6 +71,96 @@ fn native_registry_entries_are_mods_that_say_they_run_native_code() {
 }
 
 #[test]
+fn archived_official_zoom_fixture_passes_the_install_guard() {
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/zoom-2.0.0.hnmod");
+    check_archived_zoom_bundle(&fixture).unwrap();
+}
+
+#[test]
+fn archived_zoom_uses_the_native_installer_and_keeps_the_old_hmod_until_build() {
+    let dir = scratch("archived-zoom-install");
+    let home = dir.join("home");
+    fs::create_dir_all(&home).unwrap();
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/zoom-2.0.0.hnmod");
+
+    let mut index = sample();
+    let mut project = index.projects[0].clone();
+    project.id = "zoom".into();
+    project.name = "Zoom".into();
+    project.authors = vec!["Horizon".into()];
+    project.source = "https://github.com/horizon-rust/horizon-mods".into();
+    project.kind = index::Kind::NativeMod;
+    project.key = None;
+    let mut version = project.versions[0].clone();
+    version.version = ARCHIVED_ZOOM_VERSION.into();
+    version.api = format!(
+        "native-1/{}/{}",
+        crate::native_fit::ARCHIVED_ZOOM_HORIZON,
+        ARCHIVED_ZOOM_MIXINS
+    );
+    version.game = GAME.into();
+    version.side = None;
+    version.capabilities.clear();
+    version.api_level = None;
+    version.hooks = Some(crate::native_fit::ARCHIVED_ZOOM_HOOKS);
+    version.broken_on.clear();
+    version.requires.clear();
+    version.file = index::File {
+        name: "zoom-2.0.0.hnmod".into(),
+        url: format!("file://{}", fixture.canonicalize().unwrap().display()),
+        size: fs::metadata(&fixture).unwrap().len(),
+        sha256: index::sha256_file(&fixture).unwrap(),
+        signature: None,
+    };
+    project.versions = vec![version];
+    index.projects = vec![project];
+
+    let old_path = home.join("horizon-mods/zoom.hmod");
+    fs::create_dir_all(old_path.parent().unwrap()).unwrap();
+    fs::write(&old_path, b"previous official WASM package").unwrap();
+    let old = serde_json::from_value::<installed::Entry>(serde_json::json!({
+        "source": "horizon", "project": "zoom", "slug": "zoom", "title": "Zoom",
+        "kind": "mod", "version": "3.0.3", "number": "3.0.3",
+        "file": "horizon-mods/zoom.hmod", "checksum": "SHA-256:old", "page": ""
+    }))
+    .unwrap();
+    let mut installed = installed::Installed::load(&home);
+    installed.entries.push(old);
+    installed.save(&home).unwrap();
+    java::set_enabled(&home, "zoom", false).unwrap();
+
+    let project = index.project("zoom").unwrap();
+    let version = &project.versions[0];
+    let entry = install_version_guarded(
+        &index,
+        true,
+        project,
+        version,
+        &home,
+        &check_archived_zoom_bundle,
+        &|_, _| {},
+    )
+    .unwrap();
+    assert_eq!(entry.file, "horizon-native-mods/zoom.hnmod");
+    assert_eq!(entry.verdict.as_deref(), Some("Unsigned"));
+    assert!(entry.skipped.is_empty());
+    assert!(home.join(&entry.file).is_file());
+    assert!(
+        old_path.is_file(),
+        "the old .hmod stays until the native build succeeds"
+    );
+    assert!(
+        !java::is_enabled(&home, "zoom"),
+        "native install preserves the player's off state"
+    );
+    let installed = installed::Installed::load(&home);
+    assert_eq!(installed.entries.len(), 1);
+    assert_eq!(installed.entries[0].file, entry.file);
+
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn chosen_native_versions_are_kept_per_game_folder_until_recommended_is_picked() {
     let home = scratch("chosen-native-versions");
     remember_chosen(&home, "zoom", "1.2.0", false).unwrap();
