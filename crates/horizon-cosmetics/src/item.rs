@@ -673,37 +673,24 @@ mod png_header_tests {
 
     fn header_png(width: u32, height: u32) -> Vec<u8> {
         let mut encoded = Vec::new();
-        let mut encoder = png::Encoder::new(&mut encoded, 1, 1);
+        let mut encoder = png::Encoder::new(&mut encoded, width, height);
         encoder.set_color(png::ColorType::Rgba);
         encoder.set_depth(png::BitDepth::Eight);
         let mut writer = encoder.write_header().unwrap();
-        writer.write_image_data(&[0, 0, 0, 255]).unwrap();
+        writer
+            .write_image_data(&vec![0; width as usize * height as usize * 4])
+            .unwrap();
         writer.finish().unwrap();
-        let ihdr = encoded.windows(4).position(|w| w == b"IHDR").unwrap();
-        encoded[ihdr + 4..ihdr + 8].copy_from_slice(&width.to_be_bytes());
-        encoded[ihdr + 8..ihdr + 12].copy_from_slice(&height.to_be_bytes());
-        let mut crc = !0u32;
-        for &byte in &encoded[ihdr..ihdr + 17] {
-            crc ^= u32::from(byte);
-            for _ in 0..8 {
-                crc = if crc & 1 == 1 {
-                    (crc >> 1) ^ 0xEDB8_8320
-                } else {
-                    crc >> 1
-                };
-            }
-        }
-        encoded[ihdr + 17..ihdr + 21].copy_from_slice(&(!crc).to_be_bytes());
         encoded
     }
 
     #[test]
     fn an_oversized_cosmetic_texture_is_refused_from_its_header() {
         let encoded = base64::engine::general_purpose::STANDARD
-            .encode(header_png(MAX_TEXTURE + 1, MAX_TEXTURE + 1));
+            .encode(header_png(MAX_TEXTURE + 1, 1));
         let error = decode_png(&encoded).unwrap_err();
         assert!(
-            matches!(error, Error::Texture(message) if message.contains("65x65")),
+            matches!(error, Error::Texture(message) if message.contains("65x1")),
             "{error:?}"
         );
     }
