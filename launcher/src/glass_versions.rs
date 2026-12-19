@@ -172,8 +172,8 @@ impl Launcher {
         page
     }
 
-    /// The official PavoHorizon releases, newest first, using the same install/select/remove
-    /// card behavior as the reference launcher's Versions page.
+    /// The three newest official PavoHorizon releases, newest first. Installed releases stay in
+    /// their catalog position so installing one never makes the list jump or reshuffle.
     fn glass_pavo_releases(
         &self,
         on_disk: &dyn Fn(&String) -> Option<u64>,
@@ -213,27 +213,18 @@ impl Launcher {
             ),
             Load::Ready(releases) => {
                 let newest = releases.first().map(|release| release.tag.as_str());
-                let available: Vec<_> = releases
-                    .iter()
-                    .filter(|release| {
-                        !self.installed.contains(&release.tag)
-                            && !self.removing.contains(&release.tag)
-                    })
-                    .collect();
-                if available.is_empty() {
-                    return section.child(
-                        ui::text(13., FontWeight::NORMAL, ink::QUIET)
-                            .child(tr("All published PavoHorizon releases are installed.")),
-                    );
-                }
-                for release in available {
+                for release in releases.iter().take(3) {
                     let tag = release.tag.clone();
-                    let version = tag.strip_prefix("client@").unwrap_or(&tag);
-                    let title = format!("PavoHorizon {version}");
+                    // The validated GitHub release name is the user-facing identity.
+                    let title = release.name.clone();
                     let mut line = published(&release.date, &release.time);
-                    let right = if self.pavo_installing_tag.as_deref() == Some(tag.as_str()) {
+                    let right = if self.removing.contains(&tag) {
+                        self.glass_progress(None, tr("Removing…")).into_any_element()
+                    } else if self.pavo_installing_tag.as_deref() == Some(tag.as_str()) {
                         self.glass_progress(self.pavo_download_progress, tr("Installing"))
                             .into_any_element()
+                    } else if self.installed.contains(&tag) {
+                        self.glass_version_actions(&tag, cx).into_any_element()
                     } else {
                         let button = ui::quiet(
                             SharedString::from(format!("install-{tag}")),
