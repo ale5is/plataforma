@@ -267,6 +267,13 @@ fn valid_sha512(value: &str) -> bool {
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
+fn valid_manifest_id(id: &str) -> bool {
+    (1..=64).contains(&id.len())
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+}
+
 fn valid_revision(value: &str) -> bool {
     value.len() == 40
         && value
@@ -553,8 +560,8 @@ impl Manifest {
                 .keys()
                 .chain(m.incompatible.keys())
                 .chain(m.discouraged.keys())
-                .any(|id| !valid_id(id))
-            || m.load_before.iter().any(|id| !valid_id(id))
+                .any(|id| !valid_manifest_id(id))
+            || m.load_before.iter().any(|id| !valid_manifest_id(id))
             || m.incompatible.values().any(|value| !valid_rule(value))
             || m.discouraged.values().any(|value| !valid_rule(value))
             || m.jar.iter().any(|jar| !valid_jar(jar))
