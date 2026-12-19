@@ -987,21 +987,20 @@ fn install_version_guarded(
     let file = &version_of(index, p, v, None).files[0];
     let staging = home.join("mod-browser/downloads");
     let path = fetch(file, &staging, local, &|f| progress(&line, f))?;
-    let checked = index::check_file(index, p, v, &path).and_then(|trust| {
-        // Only Rust and TOML sources, for the mod the index names: nothing in it runs here.
-        match native {
-            true => index::native::Bundle::read(&path).and_then(|b| match b.manifest.id == p.id {
-                true => Ok(trust),
-                false => Err(format!("it is {}, not {}", b.manifest.id, p.id)),
-            }),
-            false => Ok(trust),
-        }
-    });
-    let trust = checked
-        .and_then(|t| guard(&path).map(|()| t))
+    let trust = index::check_file(index, p, v, &path)
+        .and_then(|trust| guard(&path).map(|()| trust))
         .inspect_err(|_| {
             let _ = fs::remove_file(&path);
         })?;
+    // Current official native `.hmod`s are installable, but this Pavo build's
+    // native builder still consumes the legacy horizon-native.json layout.
+    let native_needs_builder = native && index::native::registry_holds(&path);
+    // A WASM `.hmod` can be installed from the registry, but this Pavo client
+    // no longer executes its code (even when its only declared capability is registries).
+    let wasm_needs_port = !native
+        && horizon_mods::Package::read(&path)
+            .ok()
+            .is_some_and(|package| package.wasm.is_some());
     if let Some(dir) = target.parent() {
         fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     }
@@ -1013,8 +1012,8 @@ fn install_version_guarded(
     {
         let _ = fs::remove_file(old);
     }
-    if project.kind == Kind::Mod {
-        java::set_enabled(home, &p.id, true)?;
+    if project.kind == Kind::Mod && !native {
+        java::set_enabled(home, &p.id, !wasm_needs_port && !needs_port(v))?;
     }
     let entry = installed::Entry {
         source: SourceId::Horizon,
@@ -1029,9 +1028,15 @@ fn install_version_guarded(
         page: project.page.clone(),
         dependency: false,
         verdict: Some(trust_label(trust).into()),
-        skipped: match needs_port(v) {
-            true => vec![format!("its code ({NEEDS_PORT})")],
-            false => Vec::new(),
+        skipped: if native_needs_builder {
+            vec![crate::i18n::tr(
+                "Installed, but this official native SDK package needs a newer native builder before it can run.",
+            )
+            .into()]
+        } else if wasm_needs_port || needs_port(v) {
+            vec![format!("its code ({NEEDS_PORT})")]
+        } else {
+            Vec::new()
         },
         namespaces: Vec::new(),
     };

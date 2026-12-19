@@ -274,6 +274,117 @@ impl Bundle {
     }
 }
 
+/// Validates a current official SDK `.hmod` native package without compiling
+/// or executing its Rust source. The old `horizon-native.json` bundles remain
+/// handled by [`Bundle::read`] so local and previously installed packages keep
+/// their existing format.
+pub fn registry_facts(path: &Path) -> Result<Facts, String> {
+    let package = crate::Package::read(path)?;
+    let manifest = package.manifest;
+    let native = manifest
+        .native
+        .as_ref()
+        .ok_or("native .hmod is missing its [native] declaration")?;
+    if package.wasm.is_some() {
+        return Err("a native package cannot carry mod.wasm".into());
+    }
+
+    let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
+    let mut zip = zip::ZipArchive::new(file).map_err(|e| e.to_string())?;
+    let mut names = std::collections::BTreeSet::new();
+    let mut source_files = 0usize;
+    let mut total = 0u64;
+    let mut cargo = false;
+    let mut entry_point = false;
+    for i in 0..zip.len() {
+        let mut entry = zip.by_index(i).map_err(|e| e.to_string())?;
+        let name = entry.name().map_err(|e| e.to_string())?.into_owned();
+        if entry.is_dir() {
+            continue;
+        }
+        if entry
+            .unix_mode()
+            .is_some_and(|mode| mode & 0o170000 != 0 && mode & 0o170000 != 0o100000)
+            || name.contains('\\')
+            || name
+                .split('/')
+                .any(|part| part.is_empty() || part == "." || part == "..")
+            || name.starts_with('/')
+            || name.contains(':')
+        {
+            return Err(format!("invalid native package path: {name}"));
+        }
+        if !names.insert(name.clone()) {
+            return Err(format!("duplicate native package path: {name}"));
+        }
+        let allowed = content(&name)
+            || name == "Cargo.toml"
+            || name.ends_with("/Cargo.toml")
+            || name == "Cargo.lock"
+            || name.ends_with("/Cargo.lock")
+            || name == "uses.json"
+            || name == "icon.png"
+            || name.ends_with(".rs")
+            || name.ends_with(".toml")
+            || (name.starts_with("src/") && name.ends_with(".json"))
+            || text(&name);
+        if !allowed {
+            return Err(format!("unexpected native package file: {name}"));
+        }
+        // Content has its own larger, per-file and per-mod limits in
+        // Content::read; the 64 MiB source budget applies only to Cargo/Rust
+        // and the small root metadata files.
+        if content(&name) {
+            continue;
+        }
+        source_files += 1;
+        if source_files > 65_536 {
+            return Err("native package has too many source files".into());
+        }
+        let mut bytes = Vec::new();
+        (&mut entry)
+            .take(super::MAX_FILE + 1)
+            .read_to_end(&mut bytes)
+            .map_err(|e| e.to_string())?;
+        if bytes.len() as u64 > super::MAX_FILE {
+            return Err("native package file exceeds 64 MiB".into());
+        }
+        if name == "uses.json" && bytes.len() as u64 > (4 << 20) {
+            return Err("native package uses.json exceeds 4 MiB".into());
+        }
+        total += bytes.len() as u64;
+        if total > super::MAX_FILE {
+            return Err("native package expands beyond 64 MiB".into());
+        }
+        cargo |= name == "Cargo.toml";
+        entry_point |= name == "src/lib.rs";
+    }
+    if !cargo || !entry_point {
+        return Err("native .hmod needs Cargo.toml and src/lib.rs".into());
+    }
+
+    crate::Content::read(path, &manifest)?;
+    Ok(Facts {
+        id: Some(manifest.id),
+        version: Some(manifest.version),
+        api: format!("native-1/{}/{}", native.horizon, native.mixins),
+        game: Some(native.game.clone()),
+        ..Facts::default()
+    })
+}
+
+/// Whether `path` is a current official SDK native `.hmod` rather than one
+/// of the legacy `horizon-native.json` bundles.
+pub fn registry_holds(path: &Path) -> bool {
+    !holds(path)
+        && path
+            .extension()
+            .is_some_and(|extension| extension == "hmod")
+        && crate::Package::read(path)
+            .ok()
+            .is_some_and(|package| package.manifest.native.is_some())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -321,6 +432,54 @@ mod tests {
         std::fs::remove_file(path).unwrap();
         result
     }
+    fn read_registry(
+        name: &str,
+        extras: &[(&str, &[u8])],
+        manifest: &str,
+    ) -> Result<Facts, String> {
+        let path = std::env::temp_dir().join(format!(
+            "native-registry-{name}-{}.hmod",
+            std::process::id()
+        ));
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+        let options = zip::write::SimpleFileOptions::default();
+        zip.start_file(crate::manifest::MANIFEST, options).unwrap();
+        zip.write_all(manifest.as_bytes()).unwrap();
+        zip.start_file("Cargo.toml", options).unwrap();
+        zip.write_all(
+            b"[package]\nname = \"accel_torch\"\nversion = \"0.2.1\"\nedition = \"2021\"\n",
+        )
+        .unwrap();
+        zip.start_file("src/lib.rs", options).unwrap();
+        zip.write_all(b"pub struct Hooks;\n").unwrap();
+        zip.start_file("uses.json", options).unwrap();
+        zip.write_all(b"{}\n").unwrap();
+        for (name, bytes) in extras {
+            zip.start_file(*name, options).unwrap();
+            zip.write_all(bytes).unwrap();
+        }
+        zip.finish().unwrap();
+        assert!(registry_holds(&path));
+        let result = crate::index::inspect(&crate::index::Kind::NativeMod, &path);
+        std::fs::remove_file(path).unwrap();
+        result
+    }
+    fn registry_manifest() -> &'static str {
+        r#"id = "accel_torch"
+name = "加速火把 (Accel Torch)"
+version = "0.2.1"
+description = "Three accelerating torches after Torcherino."
+authors = ["Wen"]
+api = "0.2"
+side = "both"
+capabilities = ["registries"]
+
+[native]
+game = "26.3"
+horizon = "0a875da91dbb0fdcb7ba8c42c11341aa229af51a"
+mixins = "e59da9094f0c2fdda6c627fe9eff22dec6a906f0"
+"#
+    }
     fn mixin() -> String {
         format!(
             "[mod]\nid = \"veinminer\"\nversion = \"0.3.0\"\n[compatibility]\nhorizon_revision = \"{}\"\n",
@@ -344,6 +503,48 @@ mod tests {
         assert_eq!(facts.id.as_deref(), Some("veinminer"));
         assert_eq!(facts.hooks, None);
         assert!(facts.capabilities.is_empty());
+    }
+    #[test]
+    fn current_official_native_hmod_is_checked_without_running_its_source() {
+        let facts = read_registry(
+            "official",
+            &[
+                ("Cargo.lock", b"version = 4\n"),
+                ("README.md", b"Official native package fixture"),
+                ("LICENSE", b"MIT"),
+                ("icon.png", b"PNG fixture"),
+                (
+                    "assets/accel_torch/lang/en_us.json",
+                    b"{\"item.accel_torch.test\":\"Test\"}",
+                ),
+                (
+                    "data/accel_torch/horizon/item/accel_clock.json",
+                    b"{\"template\":\"minecraft:clock\"}",
+                ),
+            ],
+            registry_manifest(),
+        )
+        .unwrap();
+        assert_eq!(facts.id.as_deref(), Some("accel_torch"));
+        assert_eq!(facts.version.as_deref(), Some("0.2.1"));
+        assert_eq!(facts.game.as_deref(), Some("26.3"));
+        assert_eq!(facts.side, None);
+        assert!(facts.capabilities.is_empty());
+        assert_eq!(
+            facts.api,
+            "native-1/0a875da91dbb0fdcb7ba8c42c11341aa229af51a/e59da9094f0c2fdda6c627fe9eff22dec6a906f0"
+        );
+    }
+    #[test]
+    fn current_official_native_hmod_rejects_unexpected_payloads() {
+        let error = read_registry(
+            "unexpected",
+            &[("payload.dll", b"not source")],
+            registry_manifest(),
+        )
+        .err()
+        .expect("unexpected binary payload is refused");
+        assert!(error.contains("unexpected native package file"), "{error}");
     }
     #[test]
     fn combined_content_is_validated_and_kept_separate_from_native_sources() {
