@@ -251,6 +251,9 @@ jobs:
       - name: Test Horizon content and native mod package validation
         run: cargo test --locked -p horizon-mods --lib
 
+      - name: Test current native SDK package status in the game Mods page
+        run: cargo test --locked -p horizon-client --lib game::mods::tests::current_sdk_native_packages_are_not_misreported_as_runnable
+
       - name: Test Java modpack carry and data-pack installation
         run: cargo test --locked -p horizon-port-pack --lib --tests
 

@@ -60,6 +60,7 @@
   "{count} versions that don't work on this instance are hidden": "Se ocultan {count} versiones que no son compatibles con esta instancia",
   "Builds on the Horizon you play": "Compila para la versión de Horizon que estás usando",
   "Needs native hook points v{needs}, the Horizon you play has v{has}: update Horizon first": "Necesita puntos de enlace nativos v{needs}; la versión de Horizon que usas tiene v{has}: actualiza Horizon primero",
+  "Native mod {id} uses the current Horizon SDK package format. This PavoHorizon build can only compile legacy .hnmod bundles.": "El mod nativo {id} usa el formato actual de paquetes del SDK de Horizon. Esta compilación de PavoHorizon solo puede compilar paquetes .hnmod antiguos.",
   "Made for Horizon {pin}, but {mods} pin another commit: the build will ask you to Build anyway and may not compile": "Hecho para Horizon {pin}, pero {mods} fijan otro commit: el launcher te permitirá compilar de todos modos y puede que no compile",
   "Made for Horizon {pin}: the launcher builds it on {yours}, the one you play, and on {pin} only if it doesn't compile there": "Hecho para Horizon {pin}: el launcher lo compila en {yours}, la versión que usas, y en {pin} solo si no compila allí",
   "Doesn't build on the Horizon you play ({code}): a build leaves it out until its author updates it": "No compila en la versión de Horizon que usas ({code}): la compilación lo excluye hasta que su autor lo actualice",

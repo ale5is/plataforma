@@ -614,11 +614,24 @@ fn installed_mods_into(home: &Path, out: &Path) -> Result<PathBuf, String> {
         path.extension()
             .is_some_and(|extension| extension == "hnmod")
             || horizon_mods::index::native::holds(path)
+            || horizon_mods::index::native::registry_holds(path)
     });
     paths.sort();
     let mut ids = BTreeMap::<String, PathBuf>::new();
     let mut enabled = Vec::new();
     for path in paths {
+        if horizon_mods::index::native::registry_holds(&path) {
+            let facts = horizon_mods::index::native::registry_facts(&path)
+                .map_err(|e| format!("{}: {e}", path.display()))?;
+            let id = facts.id.unwrap_or_else(|| path.display().to_string());
+            if !crate::browser::java::is_enabled(home, &id) {
+                continue;
+            }
+            return Err(trf(
+                "Native mod {id} uses the current Horizon SDK package format. This PavoHorizon build can only compile legacy .hnmod bundles.",
+                &[("id", &id)],
+            ));
+        }
         let bundle = horizon_mods::index::native::Bundle::read(&path)
             .map_err(|e| format!("{}: {e}", path.display()))?;
         if !crate::browser::java::is_enabled(home, &bundle.manifest.id) {
@@ -3624,6 +3637,44 @@ mod tests {
         let _ = fs::remove_dir_all(duplicate_out);
         fs::remove_dir_all(selected_home).unwrap();
         fs::remove_dir_all(selected_out).unwrap();
+    }
+
+    #[test]
+    fn current_sdk_native_hmods_are_detected_and_fail_closed() {
+        let home = dir("current-sdk-native-home");
+        fs::create_dir_all(home.join(INSTALLED)).unwrap();
+        let path = home.join(INSTALLED).join("official_native.hmod");
+        let manifest = format!(
+            "id = 'official_native'\nname = 'Official Native'\nversion = '1.0.0'\napi = '0.2'\n\
+             [native]\ngame = '26.3'\nhorizon = '{}'\nmixins = '{}'\n",
+            "a".repeat(40),
+            "b".repeat(40)
+        );
+        let mut zip = zip::ZipWriter::new(fs::File::create(&path).unwrap());
+        for (name, bytes) in [
+            ("horizon-mod.toml", manifest.as_bytes()),
+            (
+                "Cargo.toml",
+                &b"[package]\nname = 'official-native'\nversion = '1.0.0'\nedition = '2024'\n"[..],
+            ),
+            ("src/lib.rs", &b"pub struct Mod;\n"[..]),
+        ] {
+            zip.start_file(name, zip::write::SimpleFileOptions::default())
+                .unwrap();
+            zip.write_all(bytes).unwrap();
+        }
+        zip.finish().unwrap();
+        assert!(horizon_mods::index::native::registry_holds(&path));
+        assert!(horizon_mods::index::native::registry_facts(&path).is_ok());
+
+        crate::browser::java::set_enabled(&home, "official_native", true).unwrap();
+        let out = dir("current-sdk-native-out");
+        let error = installed_mods_into(&home, &out).unwrap_err();
+        assert!(error.contains("official_native"), "{error}");
+        assert!(error.contains(".hnmod"), "{error}");
+
+        fs::remove_dir_all(home).unwrap();
+        let _ = fs::remove_dir_all(out);
     }
 
     #[test]
