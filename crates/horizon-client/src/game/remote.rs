@@ -38,7 +38,6 @@ use horizon_protocol::{
         play::{self, Clientbound as C, Serverbound as S},
     },
     registry::{Builtin, DimensionType, Dynamic, SyncedNames, ceil_log2},
-    rsa::RsaPublicKey,
     secure_chat::{self, Signature},
     text::{Language, plain},
 };
@@ -460,12 +459,12 @@ enum Received {
     Chunk(Arc<ChunkFormat>),
 }
 
-/// `Minecraft.services().profileKeySignatureValidator()`: the services' profile-key keys, which a
-/// player's chat key must be signed by. Asked for once per connection to a server, off the game
-/// thread.
+/// The services' profile-property and player-certificate keys. Fetched once
+/// per connection off the game thread; each set is used only for its own
+/// signature purpose.
 pub(super) enum ServicesKeys {
     Pending,
-    Ready(Vec<RsaPublicKey>),
+    Ready(horizon_server_files::profiles::ServicesKeySets),
     /// `canValidateProfileKeys()` is false: none could be had.
     Missing,
 }
@@ -632,8 +631,9 @@ pub(super) struct Remote {
     /// `ClientPacketListener.playerInfoMap` as player-list entries, and
     /// which of them are listed.
     tab_players: HashMap<u128, horizon_client::tab_list::TabPlayer>,
-    /// Each listed profile's unpacked `textures` property.
-    skin_textures: HashMap<u128, horizon_client::skins::Textures>,
+    /// Each listed profile's raw `textures` property, retained until the
+    /// services' profile-property keys have settled.
+    skin_textures: HashMap<u128, horizon_client::skins::TextureProperty>,
     /// Active skin and cape from the services profile when the server sent none.
     own_profile: OwnProfile,
     /// The skin texture each profile's players show, once its download is ready.
@@ -649,7 +649,7 @@ pub(super) struct Remote {
     /// The `textures` each player entity found in the player list first
     /// (`AbstractClientPlayer.getPlayerInfo` keeps that `PlayerInfo`): its skin
     /// outlives the entry, which NPC plugins remove a moment after spawning.
-    level_player_textures: HashMap<i32, horizon_client::skins::Textures>,
+    level_player_textures: HashMap<i32, horizon_client::skins::TextureProperty>,
     /// Entities with shared flag 6 (`Entity.isCurrentlyGlowing` on a client); mobs keep
     /// theirs in `Mob::glowing`.
     glowing: std::collections::HashSet<i32>,
@@ -1048,9 +1048,14 @@ impl Game<'_> {
             .name("Services keys".into())
             .spawn(move || {
                 use horizon_server_files::profiles;
-                let keys = profiles::fetch_profile_key_keys(&profiles::discovery_url());
+                let keys = profiles::fetch_services_key_sets(&profiles::discovery_url());
                 *slot.lock().unwrap_or_else(|e| e.into_inner()) = match keys {
-                    Ok(keys) if !keys.is_empty() => ServicesKeys::Ready(keys),
+                    Ok(keys)
+                        if !keys.profile_property.is_empty()
+                            || !keys.player_certificate.is_empty() =>
+                    {
+                        ServicesKeys::Ready(keys)
+                    }
                     Ok(_) => ServicesKeys::Missing,
                     Err(why) => {
                         log::error!("Horizon: {why}");
@@ -4925,18 +4930,11 @@ impl Game<'_> {
                                 });
                                 if let Some(t) = e.properties.iter().find(|p| p.name == "textures")
                                 {
-                                    // Without the services' profile property keys a
-                                    // signature can't be checked; a signed property
-                                    // counts as genuine.
-                                    use horizon_client::skins::{self, Signature};
-                                    let signature = if t.signature.is_some() {
-                                        Signature::Signed
-                                    } else {
-                                        Signature::Unsigned
-                                    };
-                                    let textures =
-                                        skins::unpack(&t.value, signature, &skins::TEXTURE_URIS);
-                                    r.skin_textures.entry(e.uuid).or_insert(textures);
+                                    let property = horizon_client::skins::TextureProperty::new(
+                                        t.value.clone(),
+                                        t.signature.clone(),
+                                    );
+                                    r.skin_textures.entry(e.uuid).or_insert(property);
                                 }
                             }
                         }
@@ -5384,11 +5382,22 @@ impl Game<'_> {
             return;
         };
         let local = local.unwrap_or(r.profile);
+        let keys = r
+            .services_keys
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let profile_property_keys = match &*keys {
+            ServicesKeys::Ready(keys) => Some(keys.profile_property.as_slice()),
+            ServicesKeys::Missing => Some(&[]),
+            ServicesKeys::Pending => None,
+        };
         let mut entries = skin_entries(
             &r.level_players,
             &r.skin_textures,
             &mut r.level_player_textures,
+            profile_property_keys,
         );
+        drop(keys);
         let own = match &r.own_profile {
             OwnProfile::Done(Some(t)) => Some(t.clone()),
             _ => None,
@@ -5422,18 +5431,24 @@ impl Game<'_> {
             // may be unsigned.
             let skin = {
                 let mut downloads = self.skin_downloads.borrow_mut();
-                horizon_client::skins::lookup(&textures, uuid != local, |kind, url| {
+                let skin = horizon_client::skins::lookup(&textures, uuid != local, |kind, url| {
                     downloads.state(kind, url)
-                })
+                });
+                match skin {
+                    horizon_client::skins::TextureLookup::Ready(skin) => Some(skin),
+                    horizon_client::skins::TextureLookup::Pending => None,
+                }
             };
             if let Some(skin) = skin {
-                if textures.slim {
+                if skin.is_some() && textures.slim {
                     slim.insert(uuid);
                 }
                 if let Some(cape) = horizon_client::skins::cape(&textures) {
                     capes.insert(uuid, cape);
                 }
-                resolved.push((uuid, skin));
+                if let Some(skin) = skin {
+                    resolved.push((uuid, skin));
+                }
             }
         }
         // An offline name's skin from the launcher, where neither the server
@@ -5532,14 +5547,9 @@ impl Game<'_> {
                 let profile = m.profile.as_ref();
                 let t = profile.and_then(|p| p.properties.iter().find(|p| p.name == "textures"));
                 let textures = if let Some(t) = t {
-                    let signature = if t.signature.is_some() {
-                        horizon_client::skins::Signature::Signed
-                    } else {
-                        horizon_client::skins::Signature::Unsigned
-                    };
                     horizon_client::skins::unpack(
                         &t.value,
-                        signature,
+                        horizon_client::skins::Signature::Unsigned,
                         &horizon_client::skins::TEXTURE_URIS,
                     )
                 } else {
@@ -5554,10 +5564,10 @@ impl Game<'_> {
                     });
                     key.and_then(|key| match self.skin_profiles.borrow_mut().state(&key) {
                         horizon_client::skins::Resolve::Done(Some(profile)) => {
-                            profile.textures().map(|(value, signature)| {
+                            profile.textures().map(|property| {
                                 horizon_client::skins::unpack(
-                                    &value,
-                                    signature,
+                                    &property.value,
+                                    horizon_client::skins::Signature::Unsigned,
                                     &horizon_client::skins::TEXTURE_URIS,
                                 )
                             })
@@ -5576,7 +5586,11 @@ impl Game<'_> {
                 horizon_client::skins::lookup(&textures, false, |kind, url| {
                     downloads.state(kind, url)
                 })
-            };
+            }
+            .and_then(|result| match result {
+                horizon_client::skins::TextureLookup::Ready(skin) => skin,
+                horizon_client::skins::TextureLookup::Pending => None,
+            });
             let slim = skin.is_some() && textures.slim;
             resolved.push((id, skin, slim));
         }
@@ -10786,7 +10800,7 @@ impl Remote {
     fn new_chat_validator(&self, sender: u128) -> (secure_chat::MessageValidator, bool) {
         let keys = self.services_keys.lock().unwrap_or_else(|e| e.into_inner());
         let (can_validate, settled) = match &*keys {
-            ServicesKeys::Ready(_) => (true, true),
+            ServicesKeys::Ready(keys) => (!keys.player_certificate.is_empty(), true),
             ServicesKeys::Missing => (false, true),
             ServicesKeys::Pending => (false, false),
         };
@@ -10804,12 +10818,20 @@ impl Remote {
             }
             return (fallback, settled);
         };
+        if keys.player_certificate.is_empty() {
+            return (fallback, settled);
+        }
         let profile_key = secure_chat::ProfileKey {
             expires_at: *expires_at,
             key: key.clone(),
             signature: signature.clone(),
         };
-        match secure_chat::ChatSession::validate(*id, profile_key, keys, sender) {
+        match secure_chat::ChatSession::validate(
+            *id,
+            profile_key,
+            &keys.player_certificate,
+            sender,
+        ) {
             Ok(session) => (secure_chat::MessageValidator::keyed(session), true),
             Err(why) => {
                 log::error!("Failed to validate profile key for player {sender:032x}: {why}");
@@ -10857,8 +10879,9 @@ impl Remote {
 /// looks the PlayerInfo up once and holds it, removed from the list or not).
 fn skin_entries(
     level_players: &HashMap<i32, u128>,
-    listed: &HashMap<u128, horizon_client::skins::Textures>,
-    kept: &mut HashMap<i32, horizon_client::skins::Textures>,
+    listed: &HashMap<u128, horizon_client::skins::TextureProperty>,
+    kept: &mut HashMap<i32, horizon_client::skins::TextureProperty>,
+    keys: Option<&[horizon_protocol::rsa::RsaPublicKey]>,
 ) -> Vec<(u128, horizon_client::skins::Textures)> {
     for (id, uuid) in level_players {
         if !kept.contains_key(id)
@@ -10867,13 +10890,16 @@ fn skin_entries(
             kept.insert(*id, textures.clone());
         }
     }
-    let mut entries: Vec<_> = listed.iter().map(|(u, t)| (*u, t.clone())).collect();
+    let mut entries: Vec<_> = listed
+        .iter()
+        .map(|(u, t)| (*u, t.textures(keys)))
+        .collect();
     for (id, textures) in kept.iter() {
         if let Some(uuid) = level_players.get(id)
             && !listed.contains_key(uuid)
             && !entries.iter().any(|(u, _)| u == uuid)
         {
-            entries.push((*uuid, textures.clone()));
+            entries.push((*uuid, textures.textures(keys)));
         }
     }
     entries
@@ -11286,18 +11312,21 @@ mod tests {
         use std::collections::HashMap;
         let npc = Textures {
             skin: Some("http://textures.minecraft.net/texture/npc".into()),
-            signed: true,
             ..Textures::default()
         };
-        let (mut listed, mut kept) = (HashMap::from([(7u128, npc.clone())]), HashMap::new());
+        let property = horizon_client::skins::TextureProperty::new(
+            "eyJ0ZXh0dXJlcyI6eyJTS0lOIjp7InVybCI6Imh0dHA6Ly90ZXh0dXJlcy5taW5lY3JhZnQubmV0L3RleHR1cmUvbnBjIn19fQ==".into(),
+            None,
+        );
+        let (mut listed, mut kept) = (HashMap::from([(7u128, property)]), HashMap::new());
         let mut players = HashMap::from([(2i32, 7u128), (3, 8)]);
         assert_eq!(
-            super::skin_entries(&players, &listed, &mut kept),
+            super::skin_entries(&players, &listed, &mut kept, None),
             [(7, npc.clone())]
         );
         listed.remove(&7);
         assert_eq!(
-            super::skin_entries(&players, &listed, &mut kept),
+            super::skin_entries(&players, &listed, &mut kept, None),
             [(7, npc.clone())]
         );
         // Player 8's entry comes after its entity.
@@ -11305,15 +11334,21 @@ mod tests {
             skin: Some("http://textures.minecraft.net/texture/late".into()),
             ..npc.clone()
         };
-        listed.insert(8, late.clone());
-        let mut entries = super::skin_entries(&players, &listed, &mut kept);
+        listed.insert(
+            8,
+            horizon_client::skins::TextureProperty::new(
+                "eyJ0ZXh0dXJlcyI6eyJTS0lOIjp7InVybCI6Imh0dHA6Ly90ZXh0dXJlcy5taW5lY3JhZnQubmV0L3RleHR1cmUvbGF0ZSJ9fX0=".into(),
+                None,
+            ),
+        );
+        let mut entries = super::skin_entries(&players, &listed, &mut kept, None);
         entries.sort_by_key(|(u, _)| *u);
         assert_eq!(entries, [(7, npc), (8, late)]);
         // A removed entity forgets its profile with it.
         players.remove(&2);
         kept.remove(&2);
         listed.clear();
-        assert_eq!(super::skin_entries(&players, &listed, &mut kept).len(), 1);
+        assert_eq!(super::skin_entries(&players, &listed, &mut kept, None).len(), 1);
     }
 
     /// An NPC plugin's scale: a base the plugin sets, or a modifier on 1.

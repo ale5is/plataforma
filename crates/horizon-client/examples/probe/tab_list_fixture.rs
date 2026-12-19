@@ -132,7 +132,9 @@ pub fn main() -> Result<()> {
                         _ => skins::Download::Ready,
                     }
                 };
-                if let Some(skin) = skins::lookup(&textures, !local, download) {
+                if let skins::TextureLookup::Ready(Some(skin)) =
+                    skins::lookup(&textures, !local, download)
+                {
                     player.skin = skin;
                 }
             }

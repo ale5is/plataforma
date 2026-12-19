@@ -73,12 +73,18 @@ pub fn find_by_id(discovery: &str, id: u128) -> Option<NameAndId> {
     found(&answer, &name).filter(|user| user.id == id)
 }
 
+/// The services' public keys, separated by purpose: `profilePropertyKeys`
+/// verify profile properties such as `textures`; `playerCertificateKeys`
+/// sign players' chat keys.
+#[derive(Clone, Debug, Default)]
+pub struct ServicesKeySets {
+    pub profile_property: Vec<RsaPublicKey>,
+    pub player_certificate: Vec<RsaPublicKey>,
+}
+
 /// MinecraftServicesKeyInfo.get: the services' public keys from the
-/// discovery document's `authentication` / `getPublicKeys` endpoint. The
-/// profile-key keys (`playerCertificateKeys`, ServicesKeyType.PROFILE_KEY)
-/// sign the players' chat keys; secure chat checks them. The error is the
-/// line vanilla logs, after which it has no keys.
-pub fn fetch_profile_key_keys(discovery: &str) -> Result<Vec<RsaPublicKey>, &'static str> {
+/// discovery document's `authentication` / `getPublicKeys` endpoint.
+pub fn fetch_services_key_sets(discovery: &str) -> Result<ServicesKeySets, &'static str> {
     const FAILED: &str = "Failed to request Minecraft Services public key";
     let agent = ureq::AgentBuilder::new()
         .timeout(Duration::from_secs(15))
@@ -89,13 +95,19 @@ pub fn fetch_profile_key_keys(discovery: &str) -> Result<Vec<RsaPublicKey>, &'st
         .and_then(|d| json::parse(&d, true).ok())
         .ok_or(FAILED)?;
     let url = endpoint(&doc, "authentication", "getPublicKeys").ok_or(FAILED)?;
-    profile_key_keys(&get(&url).ok_or(FAILED)?)
+    services_key_sets(&get(&url).ok_or(FAILED)?)
+}
+
+/// Compatibility entry point for secure chat: only player-certificate keys
+/// may validate chat sessions.
+pub fn fetch_profile_key_keys(discovery: &str) -> Result<Vec<RsaPublicKey>, &'static str> {
+    fetch_services_key_sets(discovery).map(|sets| sets.player_certificate)
 }
 
 /// The key set answer: `{"profilePropertyKeys": [...], "playerCertificateKeys":
 /// [...]}`, each `{"publicKey": base64 X.509}`. One bad key makes the whole
 /// answer malformed (parseList throws).
-pub fn profile_key_keys(answer: &str) -> Result<Vec<RsaPublicKey>, &'static str> {
+pub fn services_key_sets(answer: &str) -> Result<ServicesKeySets, &'static str> {
     use base64::Engine;
     const MALFORMED: &str = "Received malformed Minecraft Services public key data";
     let doc = json::parse(answer, true).map_err(|_| MALFORMED)?;
@@ -120,8 +132,16 @@ pub fn profile_key_keys(answer: &str) -> Result<Vec<RsaPublicKey>, &'static str>
             })
             .collect()
     };
-    list("profilePropertyKeys")?;
-    list("playerCertificateKeys")
+    Ok(ServicesKeySets {
+        profile_property: list("profilePropertyKeys")?,
+        player_certificate: list("playerCertificateKeys")?,
+    })
+}
+
+/// Player-certificate keys only; profile-property keys must never validate
+/// secure chat sessions.
+pub fn profile_key_keys(answer: &str) -> Result<Vec<RsaPublicKey>, &'static str> {
+    services_key_sets(answer).map(|sets| sets.player_certificate)
 }
 
 /// MinecraftServicesDiscoveryService.getUrl(service, endpoint).
@@ -172,18 +192,25 @@ mod tests {
     }
 
     #[test]
-    fn services_key_sets() {
+    fn services_key_sets_are_split_by_purpose() {
         // The 1024-bit test key of horizon-protocol's RSA tests, base64.
         let key = "MIGfMA0GCSqGSIb3DQEBAQUAA4GNADCBiQKBgQCrAmB0+SRQqPcm84lbsRF2yo8GXzEAzUFDusT302dO3P+VtBoFJdI2WlScEG7GaFiBs5IXdCD9Mf9cFE/xG6JDEedRzSxrXRgXtq9mhqQ8ldYSQ2EwBeaUW2CTzZUiPOxeiFaCbanS7hsyM2KsHOvqs2WcvEUxmptUDdqBakeY/wIDAQAB";
         let answer = format!(
             r#"{{"profilePropertyKeys":[{{"publicKey":"{key}"}}],"playerCertificateKeys":[{{"publicKey":"{key}"}},{{"publicKey":"{key}"}}]}}"#
         );
+        let sets = services_key_sets(&answer).unwrap();
+        assert_eq!(sets.profile_property.len(), 1);
+        assert_eq!(sets.player_certificate.len(), 2);
+        assert_eq!(sets.profile_property[0].size(), 128);
+        assert_eq!(sets.player_certificate[0].size(), 128);
         let keys = profile_key_keys(&answer).unwrap();
         assert_eq!(keys.len(), 2);
         assert_eq!(keys[0].size(), 128);
         assert_eq!(profile_key_keys("{}").unwrap().len(), 0);
+        assert!(services_key_sets("{}").unwrap().profile_property.is_empty());
         let bad = r#"{"profilePropertyKeys":[{"publicKey":"AAAA"}],"playerCertificateKeys":[]}"#;
         assert!(profile_key_keys(bad).is_err());
+        assert!(services_key_sets(bad).is_err());
         assert!(profile_key_keys("not json").is_err());
     }
 }

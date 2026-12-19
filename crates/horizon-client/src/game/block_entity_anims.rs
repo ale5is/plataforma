@@ -905,8 +905,15 @@ impl Game<'_> {
             else {
                 return None;
             };
-            let (value, signature) = profile.textures()?;
-            let url = skins::unpack(&value, signature, &skins::TEXTURE_URIS).skin?;
+            let property = profile.textures()?;
+            // Player heads resolve profiles through the insecure skin path;
+            // the raw signature remains available to secure player consumers.
+            let url = skins::unpack(
+                &property.value,
+                skins::Signature::Unsigned,
+                &skins::TEXTURE_URIS,
+            )
+            .skin?;
             let location = skins::skin_location(&skins::texture_hash(&url)?);
             Some((url, location))
         });
