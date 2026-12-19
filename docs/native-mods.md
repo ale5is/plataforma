@@ -12,6 +12,12 @@ is a `horizon-mixin.toml` and a few `.rs` helpers that hook into named functions
 RETURN, MODIFY_ARG, OVERWRITE...; the tool's README lists them). A port such as Veinminer is three HEAD hooks and
 one module. Start a mod from [horizon-native-mod-template](https://github.com/horizon-rust/horizon-native-mod-template).
 
+There is one narrowly pinned source-only SDK exception: official WhenChat 0.2.0 is adapted into this same static
+`Hooks` route and linked into `native-game`; it is not a DLL and does not imply support for the current SDK runtime.
+Only the published archive hash, source snapshot, manifest and `uses.json` table are accepted. Its manifest declares
+`registries`, but the source has no `data/` or `assets/` and makes no registry calls; that capability is not carried
+into Pavo's bundle. All other current SDK `.hmod` native packages remain unsupported until their APIs are adapted.
+
 Native mods are native code with the player's rights, not sandboxed. They are always on in the launcher: there is no
 switch. The first install shows a trust notice, and every build waits behind a red warning; the registry lists one only
 after a review (its later releases are checked by machine); and they play in a game of their own, built for the

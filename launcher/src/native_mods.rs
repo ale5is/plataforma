@@ -3705,6 +3705,36 @@ mod tests {
     }
 
     #[test]
+    fn official_whenchat_hmod_is_staged_through_static_hooks() {
+        let home = dir("official-whenchat-home");
+        fs::create_dir_all(home.join(INSTALLED)).unwrap();
+        let path = home.join(INSTALLED).join("whenchat.hmod");
+        fs::write(
+            &path,
+            include_bytes!("../../crates/horizon-mods/testdata/whenchat-0.2.0.hmod"),
+        )
+        .unwrap();
+
+        assert!(horizon_mods::index::native::holds(&path));
+        assert!(!horizon_mods::index::native::registry_holds(&path));
+        crate::browser::java::set_enabled(&home, "whenchat", true).unwrap();
+
+        let out = dir("official-whenchat-out");
+        let unpacked = installed_mods_into(&home, &out).unwrap();
+        let root = unpacked.join("whenchat");
+        let manifest: serde_json::Value =
+            serde_json::from_slice(&fs::read(root.join(NATIVE_MANIFEST)).unwrap()).unwrap();
+        assert_eq!(manifest["hooks"].as_u64(), Some(403));
+        assert!(root.join("mixins/whenchat/horizon-mixin.toml").is_file());
+        assert!(root.join("mixins/whenchat/api/Cargo.toml").is_file());
+        assert!(root.join("mixins/whenchat/api/src/lib.rs").is_file());
+        assert!(root.join("mixins/whenchat/api/src/local_time.rs").is_file());
+
+        fs::remove_dir_all(home).unwrap();
+        let _ = fs::remove_dir_all(out);
+    }
+
+    #[test]
     fn the_mods_of_one_build_pin_one_revision() {
         let pinned = |id: &str, horizon: Option<&str>| Bundle {
             id: id.into(),
