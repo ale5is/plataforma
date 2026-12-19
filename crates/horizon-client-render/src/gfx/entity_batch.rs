@@ -21,6 +21,9 @@ const MATERIALS: usize = 12;
 /// (`RenderTypes.entityTranslucent`, `entityTranslucentEmissive`, `eyes`,
 /// `breezeWind`). Only the improved transparency path reads it.
 pub const OIT_ENTITY: u32 = 1 << 24;
+/// Banner pattern quads (`RenderTypes.bannerPattern`): drawn with the block program's
+/// translucent, no-depth-write pipeline after the banner flag.
+pub const BANNER_PATTERN: u32 = 1 << 25;
 /// `RenderPipelines.DRAGON_RAYS`: untextured colour, additive with depth writes.
 pub const DRAGON_RAYS_OVERLAY: u32 = 37;
 /// `RenderPipelines.ENTITY_CUTOUT_DISSOLVE` (the dying dragon): a pixel is dropped where the

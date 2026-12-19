@@ -172,6 +172,7 @@ const BLOCK: [&str; 5] = [
     "gbuffers_textured",
     "gbuffers_basic",
 ];
+const BLOCK_TRANSLUCENT: [&str; 1] = ["gbuffers_block_translucent"];
 
 /// `gbuffers_clouds` and its fallbacks, as in Iris (its ShaderDoc's gbuffers table): without
 /// any of them the game draws its clouds.
@@ -243,6 +244,10 @@ pub struct PostProgram {
     pub flips: Vec<(u32, bool)>,
     /// How the program's output blends into its buffers; `None` writes them.
     pub blend: Option<Blend>,
+    /// `gbuffers_block` also draws banner patterns with blending and no depth writes.
+    pub banner_patterns: bool,
+    /// Whether banner patterns use the vanilla translucent blend when no buffer override exists.
+    pub banner_patterns_blend: bool,
     /// Per-buffer blend overrides, keyed by colortex index (not output location).
     pub buffer_blends: Vec<(u32, Option<Blend>)>,
     /// Bit n: `colortex<n>MipmapEnabled` in its fragment stage, so buffer n's mip chain is
@@ -434,6 +439,8 @@ pub struct Post {
     pub entities: Option<PostProgram>,
     /// What draws block entities, after terrain.
     pub block: Option<PostProgram>,
+    /// What draws banner patterns when the pack supplies `gbuffers_block_translucent`.
+    pub block_translucent: Option<PostProgram>,
     /// What draws translucent entities (name tags, shadows), after the others.
     pub entities_translucent: Option<PostProgram>,
     /// What draws particles.
@@ -508,6 +515,7 @@ impl Post {
             &self.sky_textured,
             &self.entities,
             &self.block,
+            &self.block_translucent,
             &self.entities_translucent,
             &self.particles,
             &self.damaged_block,
@@ -643,6 +651,7 @@ pub fn load_post(
         sky_textured: None,
         entities: None,
         block: None,
+        block_translucent: None,
         entities_translucent: None,
         particles: None,
         beacon_beam: None,
@@ -790,12 +799,29 @@ pub fn load_post(
             p
         })
     };
-    let (entities, block) = match &inputs.entities {
+    let (entities, block, block_translucent) = match &inputs.entities {
         Some(i) => (
             entity_blend(gbuffers(&ENTITIES, Group::Gbuffers, i)),
-            entity_blend(gbuffers(&BLOCK, Group::Gbuffers, i)),
+            entity_blend(gbuffers(&BLOCK, Group::Gbuffers, i)).map(|mut p| {
+                p.banner_patterns = true;
+                p.banner_patterns_blend = blend(properties, &p.name).is_none();
+                p
+            }),
+            {
+                let mut translucent = i.clone();
+                translucent.alpha_test = Some(crate::AlphaTest {
+                    op: ">",
+                    reference: 0.0,
+                });
+                gbuffers(&BLOCK_TRANSLUCENT, Group::Translucent, &translucent).map(|mut p| {
+                    p.blend = blend(properties, &p.name).unwrap_or(Some(TRANSLUCENT_BLEND));
+                    p.banner_patterns = true;
+                    p.banner_patterns_blend = false;
+                    p
+                })
+            },
         ),
-        None => (None, None),
+        None => (None, None, None),
     };
     let damaged_block = inputs
         .entities
@@ -954,6 +980,7 @@ pub fn load_post(
     loader.post.sky_textured = sky_textured;
     loader.post.entities = entities;
     loader.post.block = block;
+    loader.post.block_translucent = block_translucent;
     loader.post.entities_translucent = entities_translucent;
     loader.post.particles = particles;
     loader.post.beacon_beam = beacon_beam;
@@ -1001,6 +1028,7 @@ fn load_shadow(
         &post.sky_textured,
         &post.entities,
         &post.block,
+        &post.block_translucent,
         &post.entities_translucent,
         &post.particles,
         &post.beacon_beam,
@@ -1186,6 +1214,8 @@ impl Loader<'_> {
                 program: None,
                 buffers: Vec::new(),
                 blend: None,
+                banner_patterns: false,
+                banner_patterns_blend: false,
                 mipmaps: 0,
                 compute,
                 geometry_triangles: 0,
@@ -1283,6 +1313,8 @@ impl Loader<'_> {
             program: Some(program),
             buffers,
             blend: None,
+            banner_patterns: false,
+            banner_patterns_blend: false,
             mipmaps,
             compute,
             geometry_triangles: 0,
@@ -1414,6 +1446,8 @@ impl Loader<'_> {
             program: Some(program),
             buffers,
             blend: None,
+            banner_patterns: false,
+            banner_patterns_blend: false,
             mipmaps: 0,
             compute: Vec::new(),
             geometry_triangles: triangles,
@@ -2897,6 +2931,15 @@ blend.composite1.colortex3 = ONE ONE ONE ONE
             (block.name.as_str(), block.blend),
             ("gbuffers_terrain", None)
         );
+        assert!(block.banner_patterns);
+        assert!(block.banner_patterns_blend);
+        let block_blend_off = Properties::parse("blend.gbuffers_terrain = off\n", &macros);
+        let block = load_post(&pack, "", &block_blend_off, &macros, &inputs)
+            .block
+            .unwrap();
+        assert!(block.banner_patterns);
+        assert!(!block.banner_patterns_blend);
+        assert_eq!(block.blend, None);
         // Translucent entity parts and particles blend; particles draw after deferred unless
         // the pack says otherwise, translucent entities before unless `separateEntityDraws`.
         let (translucent, particles) = (
@@ -2948,6 +2991,74 @@ blend.composite1.colortex3 = ONE ONE ONE ONE
         );
         assert_eq!(blend(&properties, "gbuffers_water"), Some(None));
         assert_eq!(blend(&properties, "gbuffers_basic"), None);
+    }
+
+    #[test]
+    fn block_translucent_program_loads_with_its_own_alpha_and_blend_rules() {
+        let pack = Pack::from_zip_bytes(
+            "block-translucent-parser",
+            crate::pack::tests::zip(&[
+                (
+                    "shaders/gbuffers_block_translucent.vsh",
+                    "#version 120\nvoid main() { gl_Position = ftransform(); }\n",
+                ),
+                (
+                    "shaders/gbuffers_block_translucent.fsh",
+                    "#version 120\nvoid main() { gl_FragColor = vec4(1.0); }\n",
+                ),
+            ]),
+        )
+        .unwrap();
+        let game = GbuffersInputs {
+            declarations: "layout(location = 0) in vec3 hz_v_pos;".into(),
+            body: "    hz_Vertex = vec4(hz_v_pos, 1.0);\n    hz_Color = vec4(1.0);\n".into(),
+            ..Default::default()
+        };
+        let inputs = GameInputs {
+            entities: Some(game),
+            ..Default::default()
+        };
+        let macros = Macros::standard();
+        let load = |properties: &str| {
+            let properties = Properties::parse(properties, &macros);
+            load_post(&pack, "", &properties, &macros, &inputs)
+        };
+
+        let default = load("");
+        let translucent = default
+            .block_translucent
+            .as_ref()
+            .expect("the pack's gbuffers_block_translucent should load");
+        assert_eq!(translucent.name, "gbuffers_block_translucent");
+        assert_eq!(translucent.group, Group::Translucent);
+        assert_eq!(translucent.blend, Some(TRANSLUCENT_BLEND));
+        let fragment = format!(
+            "{:?}",
+            translucent.program.as_ref().unwrap().fragment.entry_points[0]
+        );
+        assert!(
+            fragment.contains("Greater") && fragment.contains("Kill"),
+            "the parser must inject the > 0.0 alpha test; fragment entry point: {fragment}"
+        );
+
+        let overridden = load(
+            "blend.gbuffers_block_translucent = off\n\
+             blend.gbuffers_block_translucent.colortex0 = ONE ONE_MINUS_SRC_ALPHA ONE ONE_MINUS_SRC_ALPHA\n",
+        );
+        let translucent = overridden.block_translucent.as_ref().unwrap();
+        assert_eq!(translucent.blend, None);
+        assert_eq!(
+            translucent.buffer_blends,
+            vec![(
+                0,
+                Some([
+                    Factor::One,
+                    Factor::OneMinusSrcAlpha,
+                    Factor::One,
+                    Factor::OneMinusSrcAlpha,
+                ])
+            )]
+        );
     }
 
     #[test]

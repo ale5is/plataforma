@@ -1321,6 +1321,12 @@ fn banner_cache_keeps_the_pole_static_while_the_flag_and_patterns_update() {
         16,
         "pole, flag, base pattern, and overlay pattern"
     );
+    assert!(first[..8]
+        .iter()
+        .all(|vertex| vertex.layer & crate::gfx::BANNER_PATTERN == 0));
+    assert!(first[8..]
+        .iter()
+        .all(|vertex| vertex.layer & crate::gfx::BANNER_PATTERN != 0));
     assert_same_vertices(&first, &render_direct(&renderer, &scene, &blocks));
     assert_eq!(renderer.static_geometry.lock().unwrap().len, 1);
 

@@ -364,6 +364,8 @@ struct Pass {
     name: String,
     group: Group,
     pipeline: Pipeline,
+    /// `gbuffers_block`'s banner patterns: translucent blend, with depth writes disabled.
+    pattern_pipeline: Option<wgpu::RenderPipeline>,
     layout: wgpu::BindGroupLayout,
     ubo: wgpu::Buffer,
     block: Vec<u8>,
@@ -423,6 +425,10 @@ impl Pass {
             Pipeline::Render(p) => p,
             Pipeline::Compute { .. } => unreachable!("a compute pass draws nothing"),
         }
+    }
+
+    fn pattern_render(&self) -> Option<&wgpu::RenderPipeline> {
+        self.pattern_pipeline.as_ref()
     }
 }
 
@@ -1779,9 +1785,72 @@ fn build_pass(
             multiview_mask: None,
             cache: None,
         });
-        (layout, pipeline)
+        let pattern_pipeline = p.banner_patterns.then(|| {
+            let mut pattern_targets = targets.clone();
+            if p.banner_patterns_blend {
+                for (location, target) in pattern_targets.iter_mut().enumerate() {
+                    let Some(target) = target else {
+                        continue;
+                    };
+                    let Some(&buffer) = p.buffers.get(location) else {
+                        continue;
+                    };
+                    let own = p
+                        .buffer_blends
+                        .iter()
+                        .find(|(n, _)| *n == buffer)
+                        .map(|(_, blend)| *blend);
+                    let blend = own.unwrap_or(Some(horizon_shaders::TRANSLUCENT_BLEND));
+                    let format = formats[buffer as usize];
+                    target.blend = blend
+                        .filter(|_| {
+                            format
+                                .guaranteed_format_features(features)
+                                .flags
+                                .contains(wgpu::TextureFormatFeatureFlags::BLENDABLE)
+                        })
+                        .map(blend_state);
+                }
+            }
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("gbuffers_block banner patterns"),
+                layout: Some(&pipeline_layout),
+                vertex: wgpu::VertexState {
+                    module: &vs,
+                    entry_point: Some("main"),
+                    compilation_options: Default::default(),
+                    buffers: geometry
+                        .filter(|_| p.geometry_triangles == 0)
+                        .map_or(&[], |g| g.buffers),
+                },
+                primitive: wgpu::PrimitiveState {
+                    front_face: wgpu::FrontFace::Cw,
+                    cull_mode: geometry
+                        .filter(|g| g.cull && p.geometry_triangles == 0)
+                        .map(|_| wgpu::Face::Back),
+                    ..Default::default()
+                },
+                depth_stencil: geometry.map(|_| wgpu::DepthStencilState {
+                    format: wgpu::TextureFormat::Depth32Float,
+                    depth_write_enabled: Some(false),
+                    depth_compare: Some(wgpu::CompareFunction::LessEqual),
+                    stencil: Default::default(),
+                    bias: Default::default(),
+                }),
+                multisample: Default::default(),
+                fragment: Some(wgpu::FragmentState {
+                    module: &fs,
+                    entry_point: Some("main"),
+                    compilation_options: Default::default(),
+                    targets: &pattern_targets,
+                }),
+                multiview_mask: None,
+                cache: None,
+            })
+        });
+        (layout, pipeline, pattern_pipeline)
     });
-    let (layout, pipeline) = match created {
+    let (layout, pipeline, pattern_pipeline) = match created {
         Ok(created) => created,
         Err(e) => {
             notes.push(format!("{}: skipped: {e}", p.name));
@@ -1819,6 +1888,7 @@ fn build_pass(
         name: p.name,
         group: p.group,
         pipeline: Pipeline::Render(pipeline),
+        pattern_pipeline,
         layout,
         samplers,
         writes,
@@ -1950,6 +2020,7 @@ fn build_compute(
             render: c.work_groups_render,
             local,
         },
+        pattern_pipeline: None,
         layout,
         samplers,
         writes: Vec::new(),
@@ -2326,6 +2397,7 @@ impl PackPost {
             post.particles,
             post.damaged_block,
             post.beacon_beam,
+            post.block_translucent,
         ];
         let late = [
             false,
@@ -2334,6 +2406,7 @@ impl PackPost {
             post.particles_late,
             false,
             true,
+            false,
         ];
         let shadow_only = (post.shadow_only_player, post.shadow_only_lit_blocks);
         let shadow_programs = [post.shadow_entities, post.shadow_block];
@@ -3459,7 +3532,8 @@ impl PackPost {
             return;
         };
         let geometry = &entities.geometry;
-        for (program, pass) in entities.passes.iter_mut().enumerate() {
+        for &program in &super::pack_entities::DRAW_ORDER {
+            let pass = &mut entities.passes[program];
             let Some(pass) = pass.as_mut().filter(|_| entities.late[program] == late) else {
                 continue;
             };
@@ -3496,6 +3570,7 @@ impl PackPost {
                 rp.set_vertex_buffer(0, geometry.vertices());
                 rp.set_index_buffer(geometry.indices.slice(..), wgpu::IndexFormat::Uint32);
                 let mut on_portal = false;
+                let mut on_pattern = false;
                 for d in draws {
                     if let Some(portal) = &portal_group
                         && d.portal != on_portal
@@ -3505,6 +3580,14 @@ impl PackPost {
                     }
                     if pass.draw {
                         rp.set_bind_group(2, &geometry.group, &[geometry.offset(d.slot)]);
+                    }
+                    if d.pattern != on_pattern {
+                        rp.set_pipeline(if d.pattern {
+                            pass.pattern_render().unwrap_or_else(|| pass.render())
+                        } else {
+                            pass.render()
+                        });
+                        on_pattern = d.pattern;
                     }
                     rp.draw_indexed(0..d.quads * 6, d.base as i32, 0..1);
                 }
@@ -3573,7 +3656,9 @@ impl PackPost {
                 continue;
             };
             let mut draws = (geometry.draws.iter())
-                .filter(|d| d.shadow && d.program == program)
+                .filter(|d| {
+                    d.shadow && super::pack_entities::shadow_program(d.program) == program
+                })
                 .peekable();
             if draws.peek().is_none() {
                 continue;

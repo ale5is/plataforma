@@ -3278,6 +3278,9 @@ impl BlockEntityRenderer {
         if crumbling {
             return;
         }
+        // Banner patterns use RenderTypes.bannerPattern: blend after the flag without writing
+        // depth. Keep the flag base in the ordinary block-entity draw.
+        let patterns = out.len();
         if let Some(paint) = paint("entity/banner/base", *color) {
             draw_part(flag, "root", transform, &wave, paint, out);
         }
@@ -3285,6 +3288,9 @@ impl BlockEntityRenderer {
             if let Some(paint) = paint(texture, *tint) {
                 draw_part(flag, "root", transform, &wave, paint, out);
             }
+        }
+        for vertex in &mut out[patterns..] {
+            vertex.layer |= crate::gfx::BANNER_PATTERN;
         }
     }
 }
