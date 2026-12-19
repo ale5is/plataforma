@@ -123,24 +123,36 @@ jobs:
           Compress-Archive -LiteralPath (Join-Path $stage "horizon-launcher.exe") -DestinationPath ..\dist\PavoHorizon-windows-x64.zip -CompressionLevel Optimal -Force
           if ((Get-Item ..\dist\PavoHorizon-windows-x64.zip).Length -le 0) { throw "Launcher update ZIP is empty" }
 
-      - name: Upload Windows installer
-        uses: actions/upload-artifact@v4
-        with:
-          name: PavoHorizon-Setup
-          path: dist/PavoHorizon-Setup.exe
-          if-no-files-found: error
+      - name: Validate Windows executable headers
+        run: |
+          function Get-PeMachine([string]$file) {
+            $stream = [System.IO.File]::OpenRead((Resolve-Path $file))
+            try {
+              $reader = [System.IO.BinaryReader]::new($stream)
+              if ($reader.ReadUInt16() -ne 0x5A4D) { throw "$file is not a PE executable" }
+              $stream.Position = 0x3c
+              $peOffset = $reader.ReadInt32()
+              if ($peOffset -lt 64 -or $peOffset -gt ($stream.Length - 6)) { throw "$file has an invalid PE header offset" }
+              $stream.Position = $peOffset
+              if ($reader.ReadUInt32() -ne 0x00004550) { throw "$file has an invalid PE signature" }
+              return $reader.ReadUInt16()
+            } finally {
+              $stream.Dispose()
+            }
+          }
+          $appMachine = Get-PeMachine "..\dist\PavoHorizon.exe"
+          if ($appMachine -ne 0x8664) { throw "PavoHorizon.exe must be x64 (machine 0x8664); got 0x$($appMachine.ToString('x4'))" }
+          $installerMachine = Get-PeMachine "..\dist\PavoHorizon-Setup.exe"
+          if ($installerMachine -notin @(0x014c, 0x8664)) { throw "Installer has an unsupported PE machine type: 0x$($installerMachine.ToString('x4'))" }
 
-      - name: Upload standalone executable
+      - name: Upload the single verified launcher release bundle
         uses: actions/upload-artifact@v4
         with:
-          name: PavoHorizon-standalone-windows-x64
-          path: dist/PavoHorizon.exe
+          name: PavoHorizon-launcher-unsigned
+          path: |
+            dist/PavoHorizon-Setup.exe
+            dist/PavoHorizon.exe
+            dist/PavoHorizon-windows-x64.zip
           if-no-files-found: error
-
-      - name: Upload unsigned launcher update archive
-        uses: actions/upload-artifact@v4
-        with:
-          name: PavoHorizon-windows-x64
-          path: dist/PavoHorizon-windows-x64.zip
-          if-no-files-found: error
+          retention-days: 7
 

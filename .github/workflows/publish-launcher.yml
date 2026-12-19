@@ -9,16 +9,12 @@ on:
       - "crates/**"
       - "Cargo.toml"
       - "Cargo.lock"
-  push:
-    branches:
-      - main
-    paths:
-      - ".github/workflows/publish-launcher.yml"
-      - "launcher/**"
-      - "crates/horizon-release-sign/**"
-      - "packaging/windows/**"
+  workflow_run:
+    workflows: [Build PavoHorizon launcher (Windows)]
+    types: [completed]
 
 permissions:
+  actions: read
   contents: read
 
 concurrency:
@@ -51,120 +47,66 @@ jobs:
         working-directory: launcher
         run: cargo test --locked
 
-  build:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: windows-latest
-    timeout-minutes: 90
+  prepare-release:
+    if: >-
+      github.event_name == 'workflow_run' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
     outputs:
-      version: ${{ steps.build-installer.outputs.version }}
-    defaults:
-      run:
-        working-directory: launcher
-        shell: pwsh
-    env:
-      HORIZON_MSA_CLIENT_ID: ${{ vars.HORIZON_MSA_CLIENT_ID }}
+      has_bundle: ${{ steps.artifact.outputs.has_bundle }}
     steps:
-      - uses: actions/checkout@v4
-
-      - name: Install stable Rust
-        uses: dtolnay/rust-toolchain@stable
-
-      - name: Check launcher formatting
-        run: cargo fmt --check
-
-      - name: Cache launcher build
-        uses: Swatinem/rust-cache@v2
+      - name: Check whether the successful build produced a launcher bundle
+        id: artifact
+        uses: actions/github-script@v7
         with:
-          workspaces: launcher -> target
-          shared-key: pavohorizon-launcher-windows
-
-      - name: Test the complete launcher suite
-        run: cargo test --locked
-
-      - name: Build PavoHorizon launcher
-        run: cargo build --release --locked
-
-      - name: Build Windows installer
-        id: build-installer
-        run: |
-          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
-          if (-not (Test-Path $iscc)) {
-            choco install innosetup -y --no-progress
-            if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          }
-          if (-not (Test-Path $iscc)) { throw "Inno Setup compiler was not installed" }
-          $versionMatch = Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"' | Select-Object -First 1
-          $version = $versionMatch.Matches[0].Groups[1].Value
-          if (-not $version) { throw "Could not read launcher version from Cargo.toml" }
-          "HORIZON_LAUNCHER_VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
-          "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
-          New-Item -ItemType Directory -Force ..\dist | Out-Null
-          & $iscc /Q "/DAppVersion=$version" "/DSource=$PWD\target\release\horizon-launcher.exe" "/O$PWD\..\dist" ..\packaging\windows\setup.iss
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          if (-not (Test-Path ..\dist\PavoHorizon-Setup.exe)) { throw "PavoHorizon installer was not produced" }
-
-      - name: Prepare branded standalone executable
-        run: |
-          New-Item -ItemType Directory -Force ..\dist | Out-Null
-          Copy-Item target\release\horizon-launcher.exe ..\dist\PavoHorizon.exe
-          if (-not (Test-Path ..\dist\PavoHorizon.exe)) { throw "PavoHorizon.exe was not produced" }
-
-      - name: Package unsigned self-update archive
-        run: |
-          $stage = Join-Path $PWD "..\dist\launcher-update"
-          New-Item -ItemType Directory -Force $stage | Out-Null
-          Copy-Item target\release\horizon-launcher.exe (Join-Path $stage "horizon-launcher.exe")
-          Compress-Archive -LiteralPath (Join-Path $stage "horizon-launcher.exe") -DestinationPath ..\dist\PavoHorizon-windows-x64.zip -CompressionLevel Optimal -Force
-          if ((Get-Item ..\dist\PavoHorizon-windows-x64.zip).Length -le 0) { throw "Launcher update ZIP is empty" }
-
-      - name: Validate Windows executable headers
-        run: |
-          function Get-PeMachine([string]$file) {
-            $stream = [System.IO.File]::OpenRead((Resolve-Path $file))
-            try {
-              $reader = [System.IO.BinaryReader]::new($stream)
-              if ($reader.ReadUInt16() -ne 0x5A4D) { throw "$file is not a PE executable" }
-              $stream.Position = 0x3c
-              $peOffset = $reader.ReadInt32()
-              if ($peOffset -lt 64 -or $peOffset -gt ($stream.Length - 6)) { throw "$file has an invalid PE header offset" }
-              $stream.Position = $peOffset
-              if ($reader.ReadUInt32() -ne 0x00004550) { throw "$file has an invalid PE signature" }
-              return $reader.ReadUInt16()
-            } finally {
-              $stream.Dispose()
-            }
-          }
-          $appMachine = Get-PeMachine "..\dist\PavoHorizon.exe"
-          if ($appMachine -ne 0x8664) { throw "PavoHorizon.exe must be x64 (machine 0x8664); got 0x$($appMachine.ToString('x4'))" }
-          $installerMachine = Get-PeMachine "..\dist\PavoHorizon-Setup.exe"
-          if ($installerMachine -notin @(0x014c, 0x8664)) { throw "Installer has an unsupported PE machine type: 0x$($installerMachine.ToString('x4'))" }
-      - name: Upload unsigned launcher release bundle
-        uses: actions/upload-artifact@v4
-        with:
-          name: PavoHorizon-launcher-unsigned
-          path: |
-            dist/PavoHorizon-Setup.exe
-            dist/PavoHorizon.exe
-            dist/PavoHorizon-windows-x64.zip
-          if-no-files-found: error
-          retention-days: 7
+          script: |
+            const { data } = await github.rest.actions.listWorkflowRunArtifacts({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              run_id: context.payload.workflow_run.id,
+            });
+            const found = data.artifacts.some((artifact) =>
+              artifact.name === 'PavoHorizon-launcher-unsigned' && !artifact.expired
+            );
+            core.setOutput('has_bundle', String(found));
 
   publish:
-    needs: build
-    if: needs.build.result == 'success' && github.ref == 'refs/heads/main'
+    needs: prepare-release
+    if: >-
+      needs.prepare-release.result == 'success' &&
+      needs.prepare-release.outputs.has_bundle == 'true'
     runs-on: ubuntu-latest
     permissions:
+      actions: read
       contents: write
     env:
-      LAUNCHER_CANDIDATE_TAG: launcher-candidate-${{ github.run_id }}-${{ github.run_attempt }}
+      LAUNCHER_CANDIDATE_TAG: launcher-candidate-${{ github.event.workflow_run.id }}-${{ github.run_attempt }}
+      TARGET_SHA: ${{ github.event.workflow_run.head_sha }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
 
-      - name: Download unsigned launcher bundle
+      - name: Download the exact bundle from the successful build run
         uses: actions/download-artifact@v4
         with:
           name: PavoHorizon-launcher-unsigned
           path: dist
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          repository: ${{ github.repository }}
+          run-id: ${{ github.event.workflow_run.id }}
+
+      - name: Read launcher release version
+        id: version
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(sed -nE 's/^version[[:space:]]*=[[:space:]]*"([^"]+)"/\1/p' launcher/Cargo.toml | head -n1)"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Invalid launcher version: $version"; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
 
       - name: Verify unsigned launcher assets
         shell: bash
@@ -192,8 +134,8 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ env.LAUNCHER_CANDIDATE_TAG }}
-          target_commitish: ${{ github.sha }}
-          name: PavoHorizon Launcher v${{ needs.build.outputs.version }}
+          target_commitish: ${{ env.TARGET_SHA }}
+          name: PavoHorizon Launcher v${{ steps.version.outputs.version }}
           body: |
             Official PavoHorizon Windows x64 launcher — automatic self-update and manual downloads.
 
@@ -250,7 +192,7 @@ jobs:
           backup_tag="launcher-previous-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           if [[ -n "$old_release_id" ]]; then
             if [[ "$old_name" =~ ^PavoHorizon[[:space:]]Launcher[[:space:]]v([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
-              backup_tag="launcher@${BASH_REMATCH[1]}"
+              : # The immutable launcher@X.Y.Z release already preserves this version.
             else
               echo "::error::The existing launcher release title has no stable X.Y.Z version to preserve: $old_name"
               exit 1
@@ -359,12 +301,12 @@ jobs:
             git push origin "refs/tags/$backup_tag"
           fi
 
-          git tag -f launcher "$GITHUB_SHA"
+          git tag -f launcher "$TARGET_SHA"
           launcher_tag_moved=1
           git push origin refs/tags/launcher --force
 
           gh api --method PATCH "repos/$GITHUB_REPOSITORY/releases/$candidate_id" \
-            -f tag_name=launcher -f target_commitish="$GITHUB_SHA" -F draft=true -F make_latest=false >/dev/null
+            -f tag_name=launcher -f target_commitish="$TARGET_SHA" -F draft=true -F make_latest=false >/dev/null
 
           final_digest="$(gh api "repos/$GITHUB_REPOSITORY/releases/$candidate_id" --jq '.assets[] | select(.name == "PavoHorizon-windows-x64.zip") | .digest')"
           local_digest="sha256:$(sha256sum dist/PavoHorizon-windows-x64.zip | cut -d ' ' -f1)"
