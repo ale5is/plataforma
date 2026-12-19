@@ -26,8 +26,8 @@ const RESERVED_NAMESPACES: [&str; 3] = ["minecraft", "c", "horizon"];
 /// A mod's data (capability `storage`), in `horizon-mods/` beside the mods
 /// (`find` never mistakes it for a mod: it has no manifest).
 pub const STORAGE_DIR: &str = ".horizon-mod-data";
-/// The biggest `mod.wasm` a mod may ship.
-const MAX_WASM: u64 = 32 << 20;
+/// The biggest `mod.wasm` a mod may ship (the official package format limit).
+const MAX_WASM: u64 = 64 << 20;
 
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -38,10 +38,17 @@ pub struct Manifest {
     pub version: String,
     #[serde(default)]
     pub description: String,
-    /// Optional project page supplied by registry mods. The game does not
-    /// need it to load the mod, but must accept it when reading the manifest.
+    #[serde(default)]
+    pub license: String,
+    #[serde(default)]
+    pub license_url: Option<String>,
+    #[serde(default)]
+    pub credits: String,
+    /// Optional project links supplied by the official registry.
     #[serde(default)]
     pub homepage: Option<String>,
+    #[serde(default)]
+    pub issues: Option<String>,
     #[serde(default)]
     pub authors: Vec<String>,
     /// The API line the mod was built for: `0.1`, or `0.2` for content.
@@ -62,6 +69,269 @@ pub struct Manifest {
     /// accepted here, so the manifest keeps loading once it is promoted.
     #[serde(default)]
     pub experimental: Vec<Capability>,
+    /// Current registry metadata retained for the Mods page and dependency
+    /// planner. Pavo validates the table shapes but does not execute it.
+    #[serde(default)]
+    pub dependencies: std::collections::BTreeMap<String, DependencyMetadata>,
+    #[serde(default)]
+    pub incompatible: std::collections::BTreeMap<String, RuleMetadata>,
+    #[serde(default)]
+    pub discouraged: std::collections::BTreeMap<String, RuleMetadata>,
+    #[serde(default)]
+    pub load_before: Vec<String>,
+    #[serde(default)]
+    pub jar: Vec<JarMetadata>,
+    #[serde(default)]
+    pub wasm_memory_mib: Option<u32>,
+    #[serde(default)]
+    pub internals: Vec<InternalMetadata>,
+    #[serde(default)]
+    pub properties: std::collections::BTreeMap<String, Property>,
+    #[serde(default)]
+    pub ported_from: Option<PortedFrom>,
+    #[serde(default)]
+    pub builtin: bool,
+    #[serde(default = "default_true")]
+    pub default_enabled: bool,
+    #[serde(default)]
+    pub legacy_enabled_from: Vec<LegacyEnabledFrom>,
+    /// Metadata for current official WebAssembly packages. Pavo still treats
+    /// code WASM mods as stopped; parsing their manifest must not reject the
+    /// package before the launcher can install it.
+    #[serde(default)]
+    pub wasm: Option<WasmMetadata>,
+    /// Current official native packages use `[native]` in this same manifest.
+    /// Their source is inspected as data only; Pavo's legacy native builder
+    /// does not execute or compile this format.
+    #[serde(default)]
+    pub native: Option<NativeMetadata>,
+}
+
+/// The strict metadata table emitted by `cargo horizon-mod build --wasm`.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct WasmMetadata {
+    pub sha512: String,
+    pub toolchain: String,
+    #[serde(default)]
+    pub linked: std::collections::BTreeMap<String, String>,
+    #[serde(default)]
+    pub built_with: Option<String>,
+}
+
+/// The official SDK's native package declaration. Nested declarations are
+/// retained as TOML values because the launcher only needs the pinned build
+/// identity to verify an install; it never compiles or executes them here.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct NativeMetadata {
+    pub game: String,
+    pub horizon: String,
+    pub mixins: String,
+    #[serde(default)]
+    pub mixin: Vec<toml::Value>,
+    #[serde(default)]
+    pub module: Vec<toml::Value>,
+    #[serde(default)]
+    pub bridge: Vec<toml::Value>,
+    #[serde(default)]
+    pub state: Vec<toml::Value>,
+    #[serde(default)]
+    pub r#loop: Vec<toml::Value>,
+    #[serde(default)]
+    pub world_control: bool,
+    #[serde(default)]
+    pub level_reset: bool,
+    #[serde(default)]
+    pub level_unload: bool,
+    #[serde(default)]
+    pub http: bool,
+    #[serde(default)]
+    pub websocket: bool,
+    #[serde(default)]
+    pub microphone: bool,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(untagged)]
+pub enum DependencyMetadata {
+    Version(String),
+    Detailed(DependencyDetails),
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct DependencyDetails {
+    pub version: String,
+    #[serde(default)]
+    pub optional: bool,
+    #[serde(default)]
+    pub features: Vec<String>,
+    #[serde(default, rename = "default-features")]
+    pub default_features: Option<bool>,
+    #[serde(default = "default_both")]
+    pub side: Side,
+    #[serde(default)]
+    pub reason: Option<String>,
+    #[serde(default)]
+    pub url: Option<String>,
+    #[serde(default)]
+    pub order: Option<String>,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(untagged)]
+pub enum RuleMetadata {
+    Version(String),
+    Detailed(RuleDetails),
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct RuleDetails {
+    #[serde(default = "default_any_version")]
+    pub version: String,
+    #[serde(default)]
+    pub reason: Option<String>,
+    #[serde(default)]
+    pub url: Option<String>,
+    #[serde(default = "default_both")]
+    pub side: Side,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct JarMetadata {
+    pub id: String,
+    pub version: String,
+    pub sha512: String,
+    #[serde(default)]
+    pub url: Option<String>,
+    #[serde(default)]
+    pub take: Option<Vec<String>>,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct InternalMetadata {
+    pub path: String,
+    #[serde(default)]
+    pub kind: Option<String>,
+    #[serde(default)]
+    pub hash: Option<String>,
+}
+
+/// Values exposed to other mods; the official format deliberately excludes
+/// arrays, tables and TOML datetimes.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(untagged)]
+pub enum Property {
+    Boolean(bool),
+    Integer(i64),
+    Float(f64),
+    String(String),
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct PortedFrom {
+    pub id: String,
+    pub version: String,
+    pub license: String,
+    pub url: String,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct LegacyEnabledFrom {
+    pub file: String,
+    pub key: String,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+fn default_both() -> Side {
+    Side::Both
+}
+
+fn default_any_version() -> String {
+    "*".into()
+}
+
+fn valid_sha512(value: &str) -> bool {
+    value.len() == 128
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+fn valid_manifest_id(id: &str) -> bool {
+    (1..=64).contains(&id.len())
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+}
+
+fn valid_revision(value: &str) -> bool {
+    value.len() == 40
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+fn valid_http_url(value: &str) -> bool {
+    value.len() <= 2048 && (value.starts_with("https://") || value.starts_with("http://"))
+}
+
+fn valid_https_url(value: &str) -> bool {
+    let Some(authority) = value.strip_prefix("https://") else {
+        return false;
+    };
+    let authority = authority.split(['/', '?', '#']).next().unwrap_or_default();
+    !authority.is_empty() && !authority.contains(['@', ':']) && value.len() <= 2048
+}
+
+fn valid_dependency(value: &DependencyMetadata) -> bool {
+    match value {
+        DependencyMetadata::Version(version) => !version.is_empty(),
+        DependencyMetadata::Detailed(details) => {
+            !details.version.is_empty()
+                && details.features.iter().all(|feature| !feature.is_empty())
+                && details.url.as_deref().is_none_or(valid_https_url)
+                && details
+                    .order
+                    .as_deref()
+                    .is_none_or(|order| matches!(order, "before" | "after" | "none"))
+        }
+    }
+}
+
+fn valid_rule(value: &RuleMetadata) -> bool {
+    match value {
+        RuleMetadata::Version(version) => !version.is_empty(),
+        RuleMetadata::Detailed(details) => {
+            !details.version.is_empty() && details.url.as_deref().is_none_or(valid_https_url)
+        }
+    }
+}
+
+fn valid_jar(jar: &JarMetadata) -> bool {
+    !jar.id.is_empty()
+        && !jar.version.is_empty()
+        && valid_sha512(&jar.sha512)
+        && jar.url.as_deref().is_none_or(valid_https_url)
+        && jar.take.as_ref().is_none_or(|take| {
+            !take.is_empty()
+                && take.iter().all(|prefix| {
+                    (prefix.starts_with("assets/") || prefix.starts_with("data/"))
+                        && !prefix.contains('\\')
+                        && !prefix
+                            .split('/')
+                            .any(|part| part.is_empty() || part == "." || part == "..")
+                })
+        })
 }
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq)]
@@ -242,6 +512,112 @@ impl Manifest {
                 APIS.join(" and ")
             ));
         }
+        if let Some(wasm) = &m.wasm {
+            if !valid_sha512(&wasm.sha512) {
+                return Err(format!(
+                    "{MANIFEST}: [wasm] sha512 must be 128 lowercase hex digits"
+                ));
+            }
+            if wasm.toolchain.is_empty()
+                || wasm.built_with.as_deref().is_some_and(str::is_empty)
+                || wasm.linked.values().any(|hash| !valid_sha512(hash))
+            {
+                return Err(format!(
+                    "{MANIFEST}: invalid [wasm] toolchain or linked metadata"
+                ));
+            }
+        }
+        if let Some(native) = &m.native {
+            if m.wasm.is_some()
+                || native.game.is_empty()
+                || !valid_revision(&native.horizon)
+                || !valid_revision(&native.mixins)
+                || native
+                    .mixin
+                    .iter()
+                    .chain(&native.module)
+                    .chain(&native.bridge)
+                    .chain(&native.state)
+                    .chain(&native.r#loop)
+                    .any(|entry| !entry.is_table())
+            {
+                return Err(format!(
+                    "{MANIFEST}: [native] needs a game and exact lowercase Horizon/mixins revisions, and cannot accompany [wasm]"
+                ));
+            }
+        }
+        if m.wasm_memory_mib
+            .is_some_and(|memory| !(1..=4096).contains(&memory))
+        {
+            return Err(format!(
+                "{MANIFEST}: wasm_memory_mib must be between 1 and 4096"
+            ));
+        }
+        if m.dependencies
+            .values()
+            .any(|value| !valid_dependency(value))
+            || m.dependencies
+                .keys()
+                .chain(m.incompatible.keys())
+                .chain(m.discouraged.keys())
+                .any(|id| !valid_manifest_id(id))
+            || m.load_before.iter().any(|id| !valid_manifest_id(id))
+            || m.incompatible.values().any(|value| !valid_rule(value))
+            || m.discouraged.values().any(|value| !valid_rule(value))
+            || m.jar.iter().any(|jar| !valid_jar(jar))
+            || m.internals.iter().any(|internal| {
+                internal.path.is_empty()
+                    || internal.kind.as_ref().is_some_and(String::is_empty)
+                    || internal.hash.as_ref().is_some_and(String::is_empty)
+            })
+        {
+            return Err(format!("{MANIFEST}: invalid registry metadata table shape"));
+        }
+        let mut internals = std::collections::BTreeSet::new();
+        if m.internals
+            .iter()
+            .any(|internal| !internals.insert((&internal.path, &internal.kind)))
+        {
+            return Err(format!("{MANIFEST}: duplicate internal path and kind"));
+        }
+        if !m.internals.is_empty() && m.native.is_none() && m.wasm.is_none() {
+            return Err(format!(
+                "{MANIFEST}: internals need a [native] or [wasm] mod"
+            ));
+        }
+        if let Some(ported) = &m.ported_from {
+            if ported.id.is_empty()
+                || ported.version.is_empty()
+                || ported.license.is_empty()
+                || !valid_http_url(&ported.url)
+            {
+                return Err(format!("{MANIFEST}: invalid ported_from metadata"));
+            }
+        }
+        if (!m.builtin && !m.default_enabled) || (!m.builtin && !m.legacy_enabled_from.is_empty()) {
+            return Err(format!(
+                "{MANIFEST}: default_enabled and legacy_enabled_from require builtin = true"
+            ));
+        }
+        for entry in &m.legacy_enabled_from {
+            if entry.file.is_empty()
+                || entry.file.contains('/')
+                || entry.file.contains('\\')
+                || entry.file.contains(':')
+                || entry.file == "."
+                || entry.file == ".."
+                || entry.file.chars().any(char::is_control)
+                || entry.key.is_empty()
+                || entry
+                    .key
+                    .chars()
+                    .any(|c| c == ':' || c.is_whitespace() || c.is_control())
+            {
+                return Err(format!(
+                    "{MANIFEST}: invalid legacy_enabled_from file or key"
+                ));
+            }
+        }
         if m.capabilities.contains(&Capability::Registries) && m.api == API {
             return Err(format!(
                 "{MANIFEST}: capability registries needs api = \"0.2\""
@@ -359,15 +735,23 @@ impl Package {
             return Err(format!("{WASM} is over {} MiB", MAX_WASM >> 20));
         }
         let manifest = Manifest::parse(&toml)?;
-        if wasm.is_none() && !manifest.capabilities.contains(&Capability::Registries) {
+        if manifest.wasm.is_some() && wasm.is_none() {
+            return Err(format!(
+                "{WASM}: [wasm] is declared but the package has no {WASM}"
+            ));
+        }
+        if wasm.is_none()
+            && manifest.native.is_none()
+            && !manifest.capabilities.contains(&Capability::Registries)
+        {
             return Err(format!(
                 "{WASM}: missing (only a content mod, with capability registries, may have no code)"
             ));
         }
         Ok(Package { manifest, wasm })
     }
-    /// Whether the mod at `path` (a `.hmod` or a folder) has a [`MANIFEST`]: content, or a legacy
-    /// WebAssembly mod. A `.hmod` holding only native code has none.
+    /// Whether the mod at `path` (a `.hmod` or a folder) has a [`MANIFEST`].
+    /// Current native `.hmod`s also carry one; legacy native bundles may not.
     pub fn has_manifest(path: &Path) -> bool {
         if path.is_dir() {
             return path.join(MANIFEST).is_file();
@@ -490,6 +874,95 @@ capabilities = ["game-read", "hud"]
         // Keep rejecting misspelled or unsupported fields; accepting homepage
         // must not turn strict manifest validation off.
         assert!(Manifest::parse(&format!("{text}home_page = \"https://example.com\"\n")).is_err());
+    }
+
+    #[test]
+    fn parses_the_current_official_zoom_manifest() {
+        // Exact metadata shape from horizon-rust/horizon-mods native/zoom at
+        // the current registry revision (Zoom 3.0.3).
+        const ZOOM: &str = r#"
+id = "zoom"
+name = "Zoom"
+version = "3.0.3"
+description = "Hold a key (Z by default) to zoom in; the mouse wheel changes the zoom while you hold it."
+authors = ["Horizon"]
+license = "MIT"
+homepage = "https://github.com/horizon-rust/horizon-mods/tree/main/native/zoom"
+api = "0.2"
+side = "client"
+capabilities = ["registries"]
+
+[wasm]
+sha512 = "1bdad615bc54b17a3e14c9cbeeb710538d9cbf769eb8ab2867c1dc1a5dd86a19109ddaa7a32ed9a46714a3ca5c6d9fb4653e9bf87d2048fd28e94173985a4253"
+toolchain = "1.99.1 58cf8f9c35b355199727627d07ae34a4e2846d67"
+"#;
+        let manifest = Manifest::parse(ZOOM).unwrap();
+        assert_eq!(manifest.id, "zoom");
+        assert_eq!(manifest.license, "MIT");
+        assert_eq!(
+            manifest.homepage.as_deref(),
+            Some("https://github.com/horizon-rust/horizon-mods/tree/main/native/zoom")
+        );
+        let wasm = manifest.wasm.expect("official Zoom declares [wasm]");
+        assert_eq!(
+            wasm.toolchain,
+            "1.99.1 58cf8f9c35b355199727627d07ae34a4e2846d67"
+        );
+        assert!(valid_sha512(&wasm.sha512));
+
+        let bytes = Package::write(ZOOM, b"component fixture").unwrap();
+        let path = std::env::temp_dir().join(format!("official-zoom-{}.hmod", std::process::id()));
+        std::fs::write(&path, bytes).unwrap();
+        let package = Package::read(&path).unwrap();
+        std::fs::remove_file(path).unwrap();
+        assert_eq!(package.manifest.id, "zoom");
+        assert!(package.wasm.is_some());
+
+        // The nested table remains strict, just like top-level manifest fields.
+        assert!(Manifest::parse(&format!("{ZOOM}unknown_wasm_field = true\n")).is_err());
+        assert!(Manifest::parse(&ZOOM.replace(&wasm.sha512, "bad-hash")).is_err());
+    }
+
+    #[test]
+    fn a_declared_official_wasm_module_must_be_present() {
+        const WASM_MANIFEST: &str = r#"
+id = "zoom"
+name = "Zoom"
+version = "3.0.3"
+api = "0.2"
+capabilities = ["registries"]
+[wasm]
+sha512 = "1bdad615bc54b17a3e14c9cbeeb710538d9cbf769eb8ab2867c1dc1a5dd86a19109ddaa7a32ed9a46714a3ca5c6d9fb4653e9bf87d2048fd28e94173985a4253"
+toolchain = "1.99.1"
+"#;
+        let bytes = Package::write_files(WASM_MANIFEST, None, &[]).unwrap();
+        let path =
+            std::env::temp_dir().join(format!("official-wasm-missing-{}.hmod", std::process::id()));
+        std::fs::write(&path, bytes).unwrap();
+        let result = Package::read(&path)
+            .err()
+            .expect("missing mod.wasm is refused");
+        std::fs::remove_file(path).unwrap();
+        assert!(result.contains("[wasm] is declared"));
+    }
+
+    #[test]
+    fn parses_current_registry_metadata_without_weakening_top_level_strictness() {
+        let text = format!(
+            "{EXAMPLE}license = \"MIT\"\nlicense_url = \"https://example.com/license\"\ncredits = \"Authors\"\nissues = \"https://example.com/issues\"\nnative = {{ game = \"26.3\", horizon = \"{}\", mixins = \"{}\" }}\ndependencies = {{ other = \">=1.0\" }}\nincompatible = {{ conflict = \"*\" }}\ndiscouraged = {{ optional = {{ version = \">=2.0\", reason = \"test\" }} }}\nload_before = [\"other\"]\njar = [{{ id = \"example\", version = \"1.0\", sha512 = \"{}\" }}]\nwasm_memory_mib = 512\ninternals = [{{ path = \"game::Player\", kind = \"struct\" }}]\nproperties = {{ enabled = true, label = \"value\" }}\nported_from = {{ id = \"example\", version = \"1.0\", license = \"MIT\", url = \"https://example.com\" }}\nbuiltin = true\ndefault_enabled = false\nlegacy_enabled_from = [{{ file = \"horizon-extras.txt\", key = \"zoom\" }}]\n",
+            "a".repeat(40),
+            "b".repeat(40),
+            "c".repeat(128)
+        );
+        let manifest = Manifest::parse(&text).unwrap();
+        assert_eq!(manifest.dependencies.len(), 1);
+        assert_eq!(manifest.jar.len(), 1);
+        assert_eq!(manifest.internals.len(), 1);
+        assert_eq!(manifest.wasm_memory_mib, Some(512));
+        assert!(manifest.builtin);
+        assert!(!manifest.default_enabled);
+        assert_eq!(manifest.legacy_enabled_from[0].key, "zoom");
+        assert!(Manifest::parse(&format!("{text}not_an_official_field = true\n")).is_err());
     }
 
     #[test]

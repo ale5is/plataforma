@@ -87,6 +87,9 @@ jobs:
           workspaces: launcher -> target
           shared-key: pavohorizon-launcher-windows
 
+      - name: Test archived official Zoom native fallback and v1 hook fit
+        run: cargo test --locked zoom
+
       - name: Test the complete launcher suite
         run: cargo test --locked
 

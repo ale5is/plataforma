@@ -71,6 +71,96 @@ fn native_registry_entries_are_mods_that_say_they_run_native_code() {
 }
 
 #[test]
+fn archived_official_zoom_fixture_passes_the_install_guard() {
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/zoom-2.0.0.hnmod");
+    check_archived_zoom_bundle(&fixture).unwrap();
+}
+
+#[test]
+fn archived_zoom_uses_the_native_installer_and_keeps_the_old_hmod_until_build() {
+    let dir = scratch("archived-zoom-install");
+    let home = dir.join("home");
+    fs::create_dir_all(&home).unwrap();
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/zoom-2.0.0.hnmod");
+
+    let mut index = sample();
+    let mut project = index.projects[0].clone();
+    project.id = "zoom".into();
+    project.name = "Zoom".into();
+    project.authors = vec!["Horizon".into()];
+    project.source = "https://github.com/horizon-rust/horizon-mods".into();
+    project.kind = index::Kind::NativeMod;
+    project.key = None;
+    let mut version = project.versions[0].clone();
+    version.version = ARCHIVED_ZOOM_VERSION.into();
+    version.api = format!(
+        "native-1/{}/{}",
+        crate::native_fit::ARCHIVED_ZOOM_HORIZON,
+        ARCHIVED_ZOOM_MIXINS
+    );
+    version.game = GAME.into();
+    version.side = None;
+    version.capabilities.clear();
+    version.api_level = None;
+    version.hooks = Some(crate::native_fit::ARCHIVED_ZOOM_HOOKS);
+    version.broken_on.clear();
+    version.requires.clear();
+    version.file = index::File {
+        name: "zoom-2.0.0.hnmod".into(),
+        url: format!("file://{}", fixture.canonicalize().unwrap().display()),
+        size: fs::metadata(&fixture).unwrap().len(),
+        sha256: index::sha256_file(&fixture).unwrap(),
+        signature: None,
+    };
+    project.versions = vec![version];
+    index.projects = vec![project];
+
+    let old_path = home.join("horizon-mods/zoom.hmod");
+    fs::create_dir_all(old_path.parent().unwrap()).unwrap();
+    fs::write(&old_path, b"previous official WASM package").unwrap();
+    let old = serde_json::from_value::<installed::Entry>(serde_json::json!({
+        "source": "horizon", "project": "zoom", "slug": "zoom", "title": "Zoom",
+        "kind": "mod", "version": "3.0.3", "number": "3.0.3",
+        "file": "horizon-mods/zoom.hmod", "checksum": "SHA-256:old", "page": ""
+    }))
+    .unwrap();
+    let mut installed = installed::Installed::load(&home);
+    installed.entries.push(old);
+    installed.save(&home).unwrap();
+    java::set_enabled(&home, "zoom", false).unwrap();
+
+    let project = index.project("zoom").unwrap();
+    let version = &project.versions[0];
+    let entry = install_version_guarded(
+        &index,
+        true,
+        project,
+        version,
+        &home,
+        &check_archived_zoom_bundle,
+        &|_, _| {},
+    )
+    .unwrap();
+    assert_eq!(entry.file, "horizon-native-mods/zoom.hnmod");
+    assert_eq!(entry.verdict.as_deref(), Some("Unsigned"));
+    assert!(entry.skipped.is_empty());
+    assert!(home.join(&entry.file).is_file());
+    assert!(
+        old_path.is_file(),
+        "the old .hmod stays until the native build succeeds"
+    );
+    assert!(
+        !java::is_enabled(&home, "zoom"),
+        "native install preserves the player's off state"
+    );
+    let installed = installed::Installed::load(&home);
+    assert_eq!(installed.entries.len(), 1);
+    assert_eq!(installed.entries[0].file, entry.file);
+
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn chosen_native_versions_are_kept_per_game_folder_until_recommended_is_picked() {
     let home = scratch("chosen-native-versions");
     remember_chosen(&home, "zoom", "1.2.0", false).unwrap();
@@ -115,7 +205,7 @@ fn install_chosen_resolves_the_requested_native_version_exactly() {
 
 #[test]
 fn works_on_reports_the_best_native_version_and_its_fit() {
-    let mut index = sample();
+    let index = sample();
     let mut project = index.projects[0].clone();
     project.kind = index::Kind::NativeMod;
     project.versions[0].hooks = Some(3);
@@ -334,7 +424,7 @@ fn screenshots_are_the_gallery_from_the_registry_only() {
 }
 
 #[test]
-fn installs_checked_turns_on_and_removes() {
+fn installs_checked_keeps_wasm_disabled_and_removes() {
     let index = sample();
     let home = scratch("install");
     let p = hud(&index);
@@ -346,8 +436,10 @@ fn installs_checked_turns_on_and_removes() {
     assert_eq!(done[0].verdict.as_deref(), Some("Verified"));
     assert!(done[0].checksum.starts_with("SHA-256:e1135345"));
     assert!(home.join("horizon-mods/coords_hud.hmod").is_file());
+    // This registry package has WASM code. Pavo installs it for registry
+    // compatibility but must not enable code it cannot execute.
     let list = fs::read_to_string(home.join("horizon-mods.txt")).unwrap();
-    assert_eq!(list, "mod.coords_hud:true\n");
+    assert_eq!(list, "");
     assert_eq!(
         fs::read_dir(home.join("mod-browser/downloads"))
             .unwrap()
@@ -366,7 +458,8 @@ fn installs_checked_turns_on_and_removes() {
         date: String::new(),
     });
     let said = turn_off_revoked(&revoked, &home);
-    assert_eq!(said, ["Coordinates HUD was taken down and is off: Test."]);
+    // It was already disabled because its WASM code cannot run here.
+    assert!(said.is_empty());
     assert_eq!(
         fs::read_to_string(home.join("horizon-mods.txt")).unwrap(),
         ""
@@ -376,6 +469,83 @@ fn installs_checked_turns_on_and_removes() {
     assert!(!home.join("horizon-mods/coords_hud.hmod").exists());
     assert!(installed::Installed::load(&home).entries.is_empty());
     fs::remove_dir_all(&home).unwrap();
+}
+
+#[test]
+fn installs_current_official_native_hmod_in_the_native_folder() {
+    use std::io::Write;
+
+    let dir = scratch("official-native-install");
+    let home = dir.join("home");
+    fs::create_dir_all(&home).unwrap();
+    let archive = dir.join("accel_torch-0.2.1.hmod");
+    let mut zip = zip::ZipWriter::new(fs::File::create(&archive).unwrap());
+    let options = zip::write::SimpleFileOptions::default();
+    for (name, bytes) in [
+        (
+            "horizon-mod.toml",
+            &b"id = \"accel_torch\"\nname = \"Accel Torch\"\nversion = \"0.2.1\"\napi = \"0.2\"\nside = \"both\"\ncapabilities = [\"registries\"]\n[native]\ngame = \"26.3\"\nhorizon = \"0a875da91dbb0fdcb7ba8c42c11341aa229af51a\"\nmixins = \"e59da9094f0c2fdda6c627fe9eff22dec6a906f0\"\n"[..],
+        ),
+        (
+            "Cargo.toml",
+            &b"[package]\nname = \"accel_torch\"\nversion = \"0.2.1\"\nedition = \"2021\"\n"[..],
+        ),
+        ("src/lib.rs", &b"pub struct Hooks;\n"[..]),
+        ("uses.json", &b"{}\n"[..]),
+        (
+            "assets/accel_torch/lang/en_us.json",
+            &b"{\"item.accel_torch.test\":\"Test\"}"[..],
+        ),
+        (
+            "data/accel_torch/horizon/item/accel_clock.json",
+            &b"{\"template\":\"minecraft:clock\"}"[..],
+        ),
+    ] {
+        zip.start_file(name, options).unwrap();
+        zip.write_all(bytes).unwrap();
+    }
+    zip.finish().unwrap();
+
+    let mut index = sample();
+    let mut project = index.projects[0].clone();
+    project.id = "accel_torch".into();
+    project.name = "Accel Torch".into();
+    project.kind = index::Kind::NativeMod;
+    project.key = None;
+    let mut version = project.versions[0].clone();
+    version.version = "0.2.1".into();
+    version.api = "native-1/0a875da91dbb0fdcb7ba8c42c11341aa229af51a/e59da9094f0c2fdda6c627fe9eff22dec6a906f0".into();
+    version.game = "26.3".into();
+    version.side = None;
+    version.capabilities.clear();
+    version.api_level = None;
+    version.hooks = None;
+    version.requires.clear();
+    version.file = index::File {
+        name: "accel_torch-0.2.1.hmod".into(),
+        url: format!("file://{}", archive.canonicalize().unwrap().display()),
+        size: fs::metadata(&archive).unwrap().len(),
+        sha256: index::sha256_file(&archive).unwrap(),
+        signature: None,
+    };
+    project.versions = vec![version];
+    index.projects = vec![project];
+
+    let project = index.project("accel_torch").unwrap();
+    let version = &project.versions[0];
+    let entry = install_version(&index, true, project, version, &home, &|_, _| {}).unwrap();
+    assert_eq!(entry.file, "horizon-native-mods/accel_torch.hmod");
+    assert_eq!(
+        entry.skipped,
+        [format!("its code ({NEEDS_NATIVE_BUILDER})")]
+    );
+    assert!(home.join("horizon-native-mods/accel_torch.hmod").is_file());
+    assert!(!home.join("horizon-mods/accel_torch.hmod").exists());
+    assert_eq!(
+        fs::read_to_string(home.join("horizon-mods.txt")).unwrap_or_default(),
+        ""
+    );
+    fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]

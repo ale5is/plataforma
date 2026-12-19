@@ -613,13 +613,20 @@ impl Facts {
 pub fn inspect(kind: &Kind, path: &Path) -> Result<Facts, String> {
     match kind {
         Kind::NativeMod => {
-            let facts = native::Bundle::read(path)?.manifest.facts();
-            // A `.hmod` with content too: checked as the game reads it.
-            if Package::has_manifest(path) {
-                let m = Package::read(path)?.manifest;
-                crate::Content::read(path, &m)?;
+            if native::holds(path) {
+                let facts = native::Bundle::read(path)?.manifest.facts();
+                // A legacy `.hmod` with content too: checked as the game reads it.
+                if Package::has_manifest(path) {
+                    let m = Package::read(path)?.manifest;
+                    crate::Content::read(path, &m)?;
+                }
+                Ok(facts)
+            } else {
+                // Current official native `.hmod`s use `[native]` in
+                // horizon-mod.toml and a root Cargo project, not the legacy
+                // horizon-native.json/mixins layout.
+                native::registry_facts(path)
             }
-            Ok(facts)
         }
         Kind::Mod => {
             if native::holds(path) {
@@ -629,6 +636,9 @@ pub fn inspect(kind: &Kind, path: &Path) -> Result<Facts, String> {
                 ));
             }
             let Package { manifest: m, wasm } = Package::read(path)?;
+            if m.native.is_some() {
+                return Err("it declares [native]: it is a native-mod".into());
+            }
             crate::Content::read(path, &m)?;
             let api_level = match wasm {
                 Some(wasm) => {

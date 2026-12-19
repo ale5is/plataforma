@@ -36,6 +36,40 @@ pub enum Fit {
     Broken { code: String },
 }
 
+/// The archived official Zoom 2.0.0 bundle's tested source and minimum hook API. Its
+/// compatibility is hook-based, so the tested revision is descriptive rather than a client pin.
+pub(crate) const ARCHIVED_ZOOM_HORIZON: &str = "6f8c7a0e5d531d3834c4d0be4659a1db8e7e5c2a";
+pub(crate) const ARCHIVED_ZOOM_HOOKS: u32 = 1;
+
+/// A fail-closed compatibility decision for the archived Zoom fallback. Unlike `fit`'s
+/// `None`-means-unknown result, this returns a reason that the project page can display; only an
+/// actual `Fit::Fits` is installable.
+pub(crate) fn archived_zoom_fit(
+    plays: Option<&Plays>,
+    pins: &[(String, String)],
+) -> Result<String, String> {
+    let plays = plays.ok_or_else(|| {
+        tr("Can't verify native hook compatibility for this client; the archived version is unavailable.")
+            .to_owned()
+    })?;
+    let fit = fit(
+        "zoom",
+        Some(ARCHIVED_ZOOM_HOOKS),
+        ARCHIVED_ZOOM_HORIZON,
+        plays,
+        pins,
+        &[],
+    )
+    .ok_or_else(|| {
+        tr("Can't verify native hook compatibility for this client; the archived version is unavailable.")
+            .to_owned()
+    })?;
+    match fit {
+        Fit::Fits => Ok(describe(&Fit::Fits, plays)),
+        other => Err(describe(&other, plays)),
+    }
+}
+
 /// How mod `id` fits: it names hook points' version `hooks`, else pins commit `pin`. `pins` are
 /// the mods turned on that pin a commit (id, commit); the mod's own older version among them is
 /// replaced by this one. `broken_on` are the commits the registry found it doesn't apply on: one
@@ -318,6 +352,18 @@ mod tests {
         );
         // Unknown hook points: nothing is said rather than a guess.
         assert_eq!(fit("zoom", Some(1), OTHER, &plays(None), &[], &[]), None);
+    }
+
+    #[test]
+    fn archived_zoom_requires_a_real_native_fit_match() {
+        let current_pavo = Plays {
+            revision: "c3921b9b0c5c391bab689eb7961c1d82b2f52f64".into(),
+            hooks: Some(411),
+        };
+        assert!(archived_zoom_fit(Some(&current_pavo), &[]).is_ok());
+        assert!(archived_zoom_fit(None, &[]).is_err());
+        assert!(archived_zoom_fit(Some(&plays(None)), &[]).is_err());
+        assert!(archived_zoom_fit(Some(&plays(Some(0))), &[]).is_err());
     }
 
     #[test]
