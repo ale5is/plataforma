@@ -533,7 +533,18 @@ impl Launcher {
                 } else {
                     self.glass_version_actions(&tag, cx).into_any_element()
                 };
-                let title = build_import::label(&tag)
+                let title = native_mods::about(&tag)
+                    .map(|about| {
+                        let base = about
+                            .base
+                            .strip_prefix("client@")
+                            .map(str::to_owned)
+                            .or_else(|| build_import::label(&about.base))
+                            .or_else(|| horizon_launcher::nightly::label(&about.base))
+                            .unwrap_or_else(|| about.base.trim_start_matches('v').to_string());
+                        trf("{base} (Modded)", &[("base", &base)])
+                    })
+                    .or_else(|| build_import::label(&tag))
                     .or_else(|| horizon_launcher::nightly::label(&tag))
                     .unwrap_or_else(|| tag.trim_start_matches('v').to_string());
                 d = d.child(self.glass_version_card(&tag, title, &mut line, false, on_disk, right));
