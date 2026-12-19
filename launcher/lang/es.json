@@ -1,4 +1,6 @@
 {
+  "Previously released versions": "Versiones publicadas anteriormente",
+  "Installed older version": "Versión anterior instalada",
   "Its blocks and items came over and passed Horizon's checks; the mod's own code is not run.": "Sus bloques y objetos se importaron y superaron las comprobaciones de Horizon; el código del mod no se ejecuta.",
   "Part of it came over, but something is left out, differs from the original or has not been checked yet; the technical detail says what.": "Se importó parcialmente, pero falta algo, hay diferencias con el original o todavía no se ha comprobado; el detalle técnico explica qué ocurre.",
   "It does not come over yet.": "Todavía no se puede importar.",
