@@ -5382,10 +5382,7 @@ impl Game<'_> {
             return;
         };
         let local = local.unwrap_or(r.profile);
-        let keys = r
-            .services_keys
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let keys = r.services_keys.lock().unwrap_or_else(|e| e.into_inner());
         let profile_property_keys = match &*keys {
             ServicesKeys::Ready(keys) => Some(keys.profile_property.as_slice()),
             ServicesKeys::Missing => Some(&[]),
@@ -10826,12 +10823,8 @@ impl Remote {
             key: key.clone(),
             signature: signature.clone(),
         };
-        match secure_chat::ChatSession::validate(
-            *id,
-            profile_key,
-            &keys.player_certificate,
-            sender,
-        ) {
+        match secure_chat::ChatSession::validate(*id, profile_key, &keys.player_certificate, sender)
+        {
             Ok(session) => (secure_chat::MessageValidator::keyed(session), true),
             Err(why) => {
                 log::error!("Failed to validate profile key for player {sender:032x}: {why}");
@@ -10890,10 +10883,7 @@ fn skin_entries(
             kept.insert(*id, textures.clone());
         }
     }
-    let mut entries: Vec<_> = listed
-        .iter()
-        .map(|(u, t)| (*u, t.textures(keys)))
-        .collect();
+    let mut entries: Vec<_> = listed.iter().map(|(u, t)| (*u, t.textures(keys))).collect();
     for (id, textures) in kept.iter() {
         if let Some(uuid) = level_players.get(id)
             && !listed.contains_key(uuid)
@@ -11348,7 +11338,10 @@ mod tests {
         players.remove(&2);
         kept.remove(&2);
         listed.clear();
-        assert_eq!(super::skin_entries(&players, &listed, &mut kept, None).len(), 1);
+        assert_eq!(
+            super::skin_entries(&players, &listed, &mut kept, None).len(),
+            1
+        );
     }
 
     /// An NPC plugin's scale: a base the plugin sets, or a modifier on 1.
