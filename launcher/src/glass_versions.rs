@@ -542,7 +542,7 @@ impl Launcher {
                             .or_else(|| build_import::label(&about.base))
                             .or_else(|| horizon_launcher::nightly::label(&about.base))
                             .unwrap_or_else(|| about.base.trim_start_matches('v').to_string());
-                        trf("{base} (Modded)", &[("base", &base)])
+                        format!("{base} (Modded)")
                     })
                     .or_else(|| build_import::label(&tag))
                     .or_else(|| horizon_launcher::nightly::label(&tag))
