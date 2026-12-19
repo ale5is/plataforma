@@ -2201,11 +2201,7 @@ mod tests {
 
     #[test]
     fn an_effect_image_claiming_a_huge_size_is_refused() {
-        let error = PostEffects::decode_image(crate::hud::claimed_size_png(16_385, 16_384))
-            .unwrap_err();
-        assert!(
-            error.contains("16385x16384 PNG is larger"),
-            "{error}"
-        );
+        let error = PostEffects::decode_image(crate::hud::claimed_size_png(16_385, 16_384)).unwrap_err();
+        assert!(error.contains("16385x16384 PNG is larger"), "{error}");
     }
 }

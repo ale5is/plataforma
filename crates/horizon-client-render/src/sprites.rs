@@ -1977,7 +1977,7 @@ mod tests {
 
 #[cfg(test)]
 mod png_size_tests {
-    use crate::hud::{claimed_size_png, grey_png, MAX_ATLAS_SIZE};
+    use crate::hud::{MAX_ATLAS_SIZE, claimed_size_png, grey_png};
 
     #[test]
     fn a_sprite_claiming_a_huge_size_is_refused() {
@@ -2000,7 +2000,10 @@ mod png_size_tests {
         assert_eq!(super::check_frames(MAX_ATLAS_SIZE, 1), Ok(()));
         assert!(super::check_frames(MAX_ATLAS_SIZE + 1, 1).is_err());
         assert!(super::check_frames(MAX_ATLAS_SIZE, 2).is_err());
-        assert_eq!(super::check_frames(16, MAX_ATLAS_SIZE * MAX_ATLAS_SIZE / 256), Ok(()));
+        assert_eq!(
+            super::check_frames(16, MAX_ATLAS_SIZE * MAX_ATLAS_SIZE / 256),
+            Ok(())
+        );
         assert!(super::check_frames(16, MAX_ATLAS_SIZE * MAX_ATLAS_SIZE / 256 + 1).is_err());
         assert!(super::check_frames(u32::MAX, u32::MAX).is_err());
     }
