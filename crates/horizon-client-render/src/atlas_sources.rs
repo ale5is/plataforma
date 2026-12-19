@@ -12,10 +12,9 @@ use std::{
     path::{Path, PathBuf},
 };
 
-/// Maximum side length accepted for an individual sprite texture before it is packed into an
-/// atlas. Animation strips may be taller than this; their total decoded pixels are bounded by
-/// the atlas budget in `hud` instead.
-pub const MAX_SPRITE_SIDE: usize = 16_384;
+/// Largest side a square sprite layer can occupy in the shared atlas. Source animation strips
+/// may be longer than this; their decoded pixel count is bounded separately in `hud`.
+pub const MAX_SPRITE_SIDE: usize = crate::hud::MAX_ATLAS_SIZE as usize;
 
 /// One region of an `unstitch` source, in units of the divisors.
 #[derive(Clone, Debug, PartialEq)]
