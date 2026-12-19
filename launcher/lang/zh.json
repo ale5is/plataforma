@@ -1215,5 +1215,13 @@
   "{count} data packs are": "{count} data packs are",
   "{count} data packs are installed for newly created worlds.": "{count} data packs are installed for newly created worlds.",
   "{count} versions that don\u0027t work on this instance are hidden": "{count} versions that don\u0027t work on this instance are hidden",
-  "{loader} {version}": "{loader} {version}"
+  "{loader} {version}": "{loader} {version}",
+  "Loading packs…": "正在加载资源包…",
+  "Ely.by skin lookup requires a valid Minecraft player name (1–16 letters, numbers or underscores).": "Ely.by 皮肤查询需要有效的 Minecraft 玩家名称（1–16 个字母、数字或下划线）。",
+  "Getting skin from Ely.by…": "正在从 Ely.by 获取皮肤…",
+  "Checking local bundle…": "正在检查本地包…",
+  "Checking release…": "正在检查发行版本…",
+  "Installing local mod…": "正在安装本地模组…",
+  "Checking releases…": "正在检查发行版本…",
+  "Loading PavoHorizon client…": "正在加载 PavoHorizon 客户端…"
 }

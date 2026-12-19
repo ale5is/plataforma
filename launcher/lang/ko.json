@@ -1212,5 +1212,13 @@
   "{count} data packs are": "{count} data packs are",
   "{count} data packs are installed for newly created worlds.": "{count} data packs are installed for newly created worlds.",
   "{count} versions that don\u0027t work on this instance are hidden": "{count} versions that don\u0027t work on this instance are hidden",
-  "{loader} {version}": "{loader} {version}"
+  "{loader} {version}": "{loader} {version}",
+  "Loading packs…": "팩을 불러오는 중…",
+  "Ely.by skin lookup requires a valid Minecraft player name (1–16 letters, numbers or underscores).": "Ely.by 스킨을 검색하려면 유효한 Minecraft 플레이어 이름(영문자, 숫자 또는 밑줄 1~16자)이 필요합니다.",
+  "Getting skin from Ely.by…": "Ely.by에서 스킨을 가져오는 중…",
+  "Checking local bundle…": "로컬 번들을 확인하는 중…",
+  "Checking release…": "릴리스를 확인하는 중…",
+  "Installing local mod…": "로컬 모드를 설치하는 중…",
+  "Checking releases…": "릴리스를 확인하는 중…",
+  "Loading PavoHorizon client…": "PavoHorizon 클라이언트를 불러오는 중…"
 }

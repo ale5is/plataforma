@@ -1206,5 +1206,16 @@
   "{count} data packs are": "{count} data packs are",
   "{count} data packs are installed for newly created worlds.": "{count} data packs are installed for newly created worlds.",
   "{count} versions that don\u0027t work on this instance are hidden": "{count} versions that don\u0027t work on this instance are hidden",
-  "{loader} {version}": "{loader} {version}"
+  "{loader} {version}": "{loader} {version}",
+  "Checking and setting up PavoHorizon…": "جارٍ التحقق من PavoHorizon وإعداده…",
+  "Installing the official PavoHorizon client…": "جارٍ تثبيت عميل PavoHorizon الرسمي…",
+  "Preparing Minecraft resources…": "جارٍ تجهيز موارد Minecraft…",
+  "Loading packs…": "جارٍ تحميل الحزم…",
+  "Ely.by skin lookup requires a valid Minecraft player name (1–16 letters, numbers or underscores).": "يتطلب البحث عن مظهر عبر Ely.by اسم لاعب Minecraft صالحًا (من 1 إلى 16 حرفًا أو رقمًا أو شرطة سفلية).",
+  "Getting skin from Ely.by…": "جارٍ الحصول على المظهر من Ely.by…",
+  "Checking local bundle…": "جارٍ التحقق من الحزمة المحلية…",
+  "Checking release…": "جارٍ التحقق من الإصدار…",
+  "Installing local mod…": "جارٍ تثبيت التعديل المحلي…",
+  "Checking releases…": "جارٍ التحقق من الإصدارات…",
+  "Loading PavoHorizon client…": "جارٍ تحميل عميل PavoHorizon…"
 }
