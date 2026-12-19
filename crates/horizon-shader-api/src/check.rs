@@ -117,14 +117,15 @@ pub struct Image {
 pub fn decode_png(bytes: &[u8]) -> Result<Image, String> {
     let mut decoder = png::Decoder::new(std::io::Cursor::new(bytes));
     decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
-    let mut reader = decoder.read_info().map_err(|e| e.to_string())?;
-    let (width, height) = (reader.info().width, reader.info().height);
+    let header = decoder.read_header_info().map_err(|e| e.to_string())?;
+    let (width, height) = header.size();
     let max = crate::manifest::MAX_TEXTURE_SIZE;
     if width == 0 || height == 0 || width > max || height > max {
         return Err(format!(
             "{width}×{height}; a texture is at most {max}×{max}"
         ));
     }
+    let mut reader = decoder.read_info().map_err(|e| e.to_string())?;
     let mut buffer = vec![0; reader.output_buffer_size().ok_or("too large")?];
     let frame = reader.next_frame(&mut buffer).map_err(|e| e.to_string())?;
     let data = &buffer[..frame.buffer_size()];
@@ -150,6 +151,31 @@ pub fn decode_png(bytes: &[u8]) -> Result<Image, String> {
         height,
         rgba,
     })
+}
+
+#[cfg(test)]
+mod png_header_tests {
+    use super::*;
+
+    fn header_png(width: u32, height: u32) -> Vec<u8> {
+        let mut encoded = Vec::new();
+        let mut encoder = png::Encoder::new(&mut encoded, width, height);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_depth(png::BitDepth::Eight);
+        let writer = encoder.write_header().unwrap();
+        drop(writer);
+        encoded
+    }
+
+    #[test]
+    fn an_oversized_shader_texture_is_refused_from_its_header() {
+        let error = decode_png(&header_png(
+            crate::manifest::MAX_TEXTURE_SIZE + 1,
+            crate::manifest::MAX_TEXTURE_SIZE + 1,
+        ))
+        .unwrap_err();
+        assert!(error.contains("a texture is at most"), "{error}");
+    }
 }
 
 /// Checks every stage of `pack`, and that each option is an `override` of

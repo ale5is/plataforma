@@ -126,6 +126,18 @@ jobs:
       - name: Test adaptive shared-atlas memory budget and sprite preservation
         run: cargo test --locked -p horizon-client-render --lib hud::tests
 
+      - name: Test PNG header and decoded-frame memory bounds
+        run: |
+          cargo test --locked -p horizon-client-render --lib png_size_tests
+          cargo test --locked -p horizon-client-render --lib colormap_size_tests
+          cargo test --locked -p horizon-client-render --lib a_tile_claiming_an_unexpected_huge_size_is_refused_from_its_header
+          cargo test --locked -p horizon-client-render --lib an_effect_image_claiming_a_huge_size_is_refused
+          cargo test --locked -p horizon-shaders --lib a_png_claiming_more_pixels_than_its_file_holds_is_refused
+          cargo test --locked -p horizon-shaders --lib the_bound_is_deflates_largest_ratio
+          cargo test --locked -p horizon-shaders --lib a_flat_png_still_decodes
+          cargo test --locked -p horizon-shader-api --lib an_oversized_shader_texture_is_refused_from_its_header
+          cargo test --locked -p horizon-cosmetics --lib an_oversized_cosmetic_texture_is_refused_from_its_header
+
       - name: Test Nightly renderer caches, PBR maps, OIT bias and mirror bounds
         run: |
           cargo test --locked -p horizon-client-render --lib gfx::pack_post::tests

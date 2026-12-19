@@ -344,12 +344,12 @@ pub fn decode_tile(bytes: &[u8], lowres: &Lowres) -> Option<Tile> {
     };
     let mut decoder = png::Decoder::new(std::io::Cursor::new(bytes));
     decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
-    let mut reader = decoder.read_info().ok()?;
     let (width, height) = (lowres.tile[0] as usize + 1, lowres.tile[1] as usize + 1);
-    let info = reader.info();
-    if info.width as usize != width || info.height as usize != height * 2 {
+    let header = decoder.read_header_info().ok()?;
+    if header.width as usize != width || header.height as usize != height * 2 {
         return None;
     }
+    let mut reader = decoder.read_info().ok()?;
     let mut buf = vec![0; reader.output_buffer_size()?];
     let frame = reader.next_frame(&mut buf).ok()?;
     let channels = frame.color_type.samples();
@@ -1593,6 +1593,14 @@ mod tests {
         };
         assert_eq!(decode_tile(&png, &small), None);
         assert_eq!(decode_tile(b"not a png", &LOWRES), None);
+    }
+
+    #[test]
+    fn a_tile_claiming_an_unexpected_huge_size_is_refused_from_its_header() {
+        assert_eq!(
+            decode_tile(&crate::hud::claimed_size_png(16_385, 16_384), &LOWRES),
+            None
+        );
     }
 
     #[test]

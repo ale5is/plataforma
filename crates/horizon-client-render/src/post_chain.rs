@@ -1010,27 +1010,9 @@ impl PostEffects {
         Ok(pass)
     }
 
-    /// `textures/effect/<location>.png` as a texture (`PostChain.createPass`'s `TextureInput`).
-    fn image(
-        root: &Path,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        location: &str,
-    ) -> Result<(wgpu::Texture, wgpu::TextureView, [u32; 2]), String> {
-        let (ns, path) = location.split_once(':').unwrap_or(("minecraft", location));
-        let file = root
-            .join("assets")
-            .join(ns)
-            .join("textures/effect")
-            .join(format!("{path}.png"));
-        let mut decoder = png::Decoder::new(std::io::BufReader::new(
-            std::fs::File::open(&file).map_err(|e| format!("{}: {e}", file.display()))?,
-        ));
-        // As the other resource-pack images: stb_image never checks chunk CRCs.
-        decoder.ignore_checksums(true);
-        decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
-        let mut reader = decoder.read_info().map_err(|e| e.to_string())?;
-        let mut data = vec![0; reader.output_buffer_size().ok_or("a huge image")?];
+    /// A post effect image's PNG `bytes` as its frame and RGBA pixels.
+    fn decode_image(bytes: Vec<u8>) -> Result<(png::OutputInfo, Vec<u8>), String> {
+        let (mut reader, mut data) = crate::hud::read_png(bytes)?;
         let info = reader.next_frame(&mut data).map_err(|e| e.to_string())?;
         let rgba: Vec<u8> = match info.color_type {
             png::ColorType::Rgba => data[..info.buffer_size()].to_vec(),
@@ -1052,6 +1034,24 @@ impl PostEffects {
                 .collect(),
             png::ColorType::Indexed => return Err("an indexed image".into()),
         };
+        Ok((info, rgba))
+    }
+
+    /// `textures/effect/<location>.png` as a texture (`PostChain.createPass`'s `TextureInput`).
+    fn image(
+        root: &Path,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        location: &str,
+    ) -> Result<(wgpu::Texture, wgpu::TextureView, [u32; 2]), String> {
+        let (ns, path) = location.split_once(':').unwrap_or(("minecraft", location));
+        let file = root
+            .join("assets")
+            .join(ns)
+            .join("textures/effect")
+            .join(format!("{path}.png"));
+        let bytes = std::fs::read(&file).map_err(|e| format!("{}: {e}", file.display()))?;
+        let (info, rgba) = Self::decode_image(bytes)?;
         let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("Post effect image"),
             size: wgpu::Extent3d {
@@ -2197,5 +2197,15 @@ mod tests {
         }
         // entity_outline needs targets and shaders the world pass has of its own.
         assert!(PostEffects::load(&root, &device, &queue, "minecraft:entity_outline").is_err());
+    }
+
+    #[test]
+    fn an_effect_image_claiming_a_huge_size_is_refused() {
+        let error = PostEffects::decode_image(crate::hud::claimed_size_png(16_385, 16_384))
+            .unwrap_err();
+        assert!(
+            error.contains("16385x16384 PNG is larger"),
+            "{error}"
+        );
     }
 }
