@@ -84,6 +84,7 @@ fn a_native_version_checks_its_hook_points_against_the_bundle_manifest() {
     project.versions[0].hooks = Some(4);
     let facts = Facts {
         api: project.versions[0].api.clone(),
+        capabilities: project.versions[0].capabilities.clone(),
         hooks: Some(4),
         ..Facts::default()
     };

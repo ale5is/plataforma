@@ -567,12 +567,14 @@ fn adapt_whenchat_files(files: &BTreeMap<String, Vec<u8>>) -> Result<Bundle, Str
         );
     }
 
-    let source =
-        std::str::from_utf8(&files["src/lib.rs"]).map_err(|e| format!("src/lib.rs: {e}"))?;
-    let source = adapt_whenchat_source(source)?;
+    let source = std::str::from_utf8(&files["src/lib.rs"])
+        .map_err(|e| format!("src/lib.rs: {e}"))?
+        .replace("\r\n", "\n");
+    let source = adapt_whenchat_source(&source)?;
     let local_time = std::str::from_utf8(&files["src/local_time.rs"])
-        .map_err(|e| format!("src/local_time.rs: {e}"))?;
-    let local_time = adapt_whenchat_local_time(local_time)?;
+        .map_err(|e| format!("src/local_time.rs: {e}"))?
+        .replace("\r\n", "\n");
+    let local_time = adapt_whenchat_local_time(&local_time)?;
 
     // The official [native] pins remain provenance. `hooks = 403` lets the
     // existing launcher choose its already-pinned Pavo Horizon revision only
