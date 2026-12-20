@@ -1013,9 +1013,11 @@ mixins = "e59da9094f0c2fdda6c627fe9eff22dec6a906f0"
             std::str::from_utf8(&bundle.files[&format!("{prefix}api/src/lib.rs")]).unwrap();
         let source_fixture =
             include_str!("../../../horizon-client/tests/whenchat_static_adapter/mod.rs");
+        syn::parse_file(source).unwrap();
+        syn::parse_file(source_fixture).unwrap();
         assert_eq!(
-            format!("{:?}", syn::parse_file(source).unwrap()),
-            format!("{:?}", syn::parse_file(source_fixture).unwrap()),
+            source.replace("\r\n", "\n"),
+            source_fixture.replace("\r\n", "\n"),
             "the compiled Pavo fixture must match the generated adapter source"
         );
         assert!(!source.contains("#[mod_api::horizon_mod]"));
@@ -1031,9 +1033,11 @@ mixins = "e59da9094f0c2fdda6c627fe9eff22dec6a906f0"
             std::str::from_utf8(&bundle.files[&format!("{prefix}api/src/local_time.rs")]).unwrap();
         let local_time_fixture =
             include_str!("../../../horizon-client/tests/whenchat_static_adapter/local_time.rs");
+        syn::parse_file(local_time).unwrap();
+        syn::parse_file(local_time_fixture).unwrap();
         assert_eq!(
-            format!("{:?}", syn::parse_file(local_time).unwrap()),
-            format!("{:?}", syn::parse_file(local_time_fixture).unwrap()),
+            local_time.replace("\r\n", "\n"),
+            local_time_fixture.replace("\r\n", "\n"),
             "the compiled Pavo fixture must match the generated local-time adapter"
         );
         assert!(local_time.contains("#[link(name = \"kernel32\")]"));
