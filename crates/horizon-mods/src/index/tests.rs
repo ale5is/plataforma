@@ -82,10 +82,17 @@ fn a_native_version_checks_its_hook_points_against_the_bundle_manifest() {
     let mut project = sample().projects[0].clone();
     project.kind = Kind::NativeMod;
     project.versions[0].hooks = Some(4);
+    let version = &project.versions[0];
     let facts = Facts {
-        api: project.versions[0].api.clone(),
+        id: Some(project.id.clone()),
+        version: Some(version.version.clone()),
+        api: version.api.clone(),
+        side: version.side.clone(),
+        capabilities: version.capabilities.clone(),
+        api_level: version.api_level,
         hooks: Some(4),
-        ..Facts::default()
+        game: Some(version.game.clone()),
+        requires: version.requires.clone(),
     };
     assert!(facts.matches(&project, &project.versions[0]).is_ok());
     let wrong = Facts {

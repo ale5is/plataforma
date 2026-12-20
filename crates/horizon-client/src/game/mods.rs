@@ -389,6 +389,17 @@ const STOPPED: &str = "Doesn't run any more: needs a native port";
 /// The player was told once about the WebAssembly mods that stopped (`horizon-mods/<this>`).
 const NOTICE_SEEN: &str = ".native-notice";
 
+/// Current official SDK native packages are not executable by the legacy `.hnmod` client path.
+fn package_problem(wasm: bool, native_sdk: bool) -> Option<String> {
+    if wasm {
+        Some(STOPPED.to_owned())
+    } else if native_sdk {
+        Some(mod_list::NATIVE_SDK_REQUIRED.to_owned())
+    } else {
+        None
+    }
+}
+
 impl Game<'_> {
     /// Lists the installed mods on the Mods page. Content mods load with the resources
     /// (`content_root`); native ones are built into the game (`native_hooks.rs`). WebAssembly code
@@ -417,7 +428,7 @@ impl Game<'_> {
                     }
                 };
                 let m = &package.manifest;
-                let problem = package.wasm.is_some().then(|| STOPPED.to_owned());
+                let problem = package_problem(package.wasm.is_some(), m.native.is_some());
                 Installed {
                     id: m.id.clone(),
                     title: format!("{} {}", m.name, m.version),
@@ -698,6 +709,18 @@ mod tests {
         // A release has no file; a build without mods has an empty list.
         assert_eq!(native_mods_detail(""), None);
         assert_eq!(native_mods_detail(r#"{"mods":[]}"#), None);
+    }
+
+    #[test]
+    fn current_sdk_native_packages_are_not_misreported_as_runnable() {
+        assert_eq!(
+            package_problem(false, true).as_deref(),
+            Some(mod_list::NATIVE_SDK_REQUIRED)
+        );
+        assert_eq!(package_problem(false, false), None);
+        // A malformed package declaring both kinds is rejected by the package validator; keep
+        // the more specific WASM status if it nevertheless reaches this presentation boundary.
+        assert_eq!(package_problem(true, true).as_deref(), Some(STOPPED));
     }
 
     #[test]

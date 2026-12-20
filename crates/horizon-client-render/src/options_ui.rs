@@ -2905,7 +2905,11 @@ impl OptionsUi {
                             Text::literal(installed.title.clone()),
                             on_off(s.mods.is_on(i)),
                         );
-                        if installed.problem.as_deref() == Some(crate::mod_list::NOT_BUILT) {
+                        if installed.problem.as_deref()
+                            == Some(crate::mod_list::NATIVE_SDK_REQUIRED)
+                        {
+                            label = label.append(tr("horizon.mods.native_sdk_required"));
+                        } else if installed.problem.as_deref() == Some(crate::mod_list::NOT_BUILT) {
                             label = label.append(tr("horizon.mods.not_built"));
                         } else if installed.problem.is_some() {
                             label = label.append(tr("horizon.mods.stopped"));
@@ -2921,8 +2925,11 @@ impl OptionsUi {
                         if self.in_world && content {
                             label = label.append(tr("horizon.mods.in_world"));
                         }
-                        let dead =
-                            installed.dev || installed.id.is_empty() || self.in_world && content;
+                        let dead = installed.dev
+                            || installed.id.is_empty()
+                            || installed.problem.as_deref()
+                                == Some(crate::mod_list::NATIVE_SDK_REQUIRED)
+                            || self.in_world && content;
                         // Only native mods with actual settings need a second button.
                         if installed
                             .native

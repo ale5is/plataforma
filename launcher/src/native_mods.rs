@@ -614,11 +614,24 @@ fn installed_mods_into(home: &Path, out: &Path) -> Result<PathBuf, String> {
         path.extension()
             .is_some_and(|extension| extension == "hnmod")
             || horizon_mods::index::native::holds(path)
+            || horizon_mods::index::native::registry_holds(path)
     });
     paths.sort();
     let mut ids = BTreeMap::<String, PathBuf>::new();
     let mut enabled = Vec::new();
     for path in paths {
+        if horizon_mods::index::native::registry_holds(&path) {
+            let facts = horizon_mods::index::native::registry_facts(&path)
+                .map_err(|e| format!("{}: {e}", path.display()))?;
+            let id = facts.id.unwrap_or_else(|| path.display().to_string());
+            if !crate::browser::java::is_enabled(home, &id) {
+                continue;
+            }
+            return Err(trf(
+                "Native mod {id} uses the current Horizon SDK package format. This PavoHorizon build can only compile legacy .hnmod bundles.",
+                &[("id", &id)],
+            ));
+        }
         let bundle = horizon_mods::index::native::Bundle::read(&path)
             .map_err(|e| format!("{}: {e}", path.display()))?;
         if !crate::browser::java::is_enabled(home, &bundle.manifest.id) {
@@ -3020,7 +3033,9 @@ mod tests {
         ];
         assert_eq!(
             warn_conflicts(&mods),
-            ["mods beta, alpha both inject at hook `frame` HEAD; beta runs first (priority descending, mod id ascending)."]
+            [
+                "mods beta, alpha both inject at hook `frame` HEAD; beta runs first (priority descending, mod id ascending)."
+            ]
         );
     }
 
@@ -3040,7 +3055,9 @@ mod tests {
         ];
         assert_eq!(
             warn_conflicts(&mods),
-            ["mods beta, alpha both inject at hook `frame` HEAD; beta runs first (priority descending, mod id ascending)."]
+            [
+                "mods beta, alpha both inject at hook `frame` HEAD; beta runs first (priority descending, mod id ascending)."
+            ]
         );
     }
 
@@ -3058,7 +3075,9 @@ mod tests {
         ];
         assert_eq!(
             warn_conflicts(&mods),
-            ["mods alpha, beta both inject at hook `tick` HEAD; alpha runs first (priority descending, mod id ascending)."]
+            [
+                "mods alpha, beta both inject at hook `tick` HEAD; alpha runs first (priority descending, mod id ascending)."
+            ]
         );
     }
 
@@ -3077,7 +3096,9 @@ mod tests {
         // beta's is 0 (the default), alpha's 50: alpha first.
         assert_eq!(
             warn_conflicts(&mods),
-            ["mods alpha, beta both inject at hook `tick` HEAD; alpha runs first (priority descending, mod id ascending)."]
+            [
+                "mods alpha, beta both inject at hook `tick` HEAD; alpha runs first (priority descending, mod id ascending)."
+            ]
         );
     }
 
@@ -3095,7 +3116,9 @@ mod tests {
         ];
         assert_eq!(
             warn_conflicts(&mods),
-            ["mods alpha, beta both inject at `game::calls::compute` HEAD; alpha runs first (priority descending, mod id ascending)."]
+            [
+                "mods alpha, beta both inject at `game::calls::compute` HEAD; alpha runs first (priority descending, mod id ascending)."
+            ]
         );
     }
 
@@ -3115,7 +3138,9 @@ mod tests {
         ];
         assert_eq!(
             warn_conflicts(&mods),
-            ["mods alpha (HEAD), beta (RETURN) inject into hook `tick`: HEAD runs on entry, RETURN on return, whatever their priorities."]
+            [
+                "mods alpha (HEAD), beta (RETURN) inject into hook `tick`: HEAD runs on entry, RETURN on return, whatever their priorities."
+            ]
         );
     }
 
@@ -3155,7 +3180,9 @@ mod tests {
         ];
         assert_eq!(
             warn_conflicts(&mods),
-            ["mods alpha, beta both inject at hook `tick` BEFORE_CALL selector `x` ordinal 1; alpha runs first (priority descending, mod id ascending)."]
+            [
+                "mods alpha, beta both inject at hook `tick` BEFORE_CALL selector `x` ordinal 1; alpha runs first (priority descending, mod id ascending)."
+            ]
         );
     }
 
@@ -3182,7 +3209,9 @@ mod tests {
         )];
         assert_eq!(
             warn_conflicts(&mods),
-            ["alpha's `stop` can cancel at hook `frame` HEAD: a Break skips the later injections and the function's body."]
+            [
+                "alpha's `stop` can cancel at hook `frame` HEAD: a Break skips the later injections and the function's body."
+            ]
         );
     }
 
@@ -3284,12 +3313,23 @@ mod tests {
         for (id, injection) in [
             ("plain", ""),
             ("ordinary", "[[injection]]\nid = 'ordinary'\n"),
-            ("trait_injection", "[[injection]]\nid = 'hook'\ntarget = 'horizon_client::game::tick'\nkind = 'HEAD'\ntrait_method = 'tick'\n"),
+            (
+                "trait_injection",
+                "[[injection]]\nid = 'hook'\ntarget = 'horizon_client::game::tick'\nkind = 'HEAD'\ntrait_method = 'tick'\n",
+            ),
         ] {
             let bundle = incoming.join(id);
             fs::create_dir_all(bundle.join("engine")).unwrap();
-            fs::write(bundle.join("engine/Cargo.toml"), "[package]\nname = 'example'\nversion = '1.0.0'\n").unwrap();
-            fs::write(bundle.join(MANIFEST), format!("[mod]\nid = '{id}'\nversion = '1'\n[api]\npath = 'engine'\n{injection}")).unwrap();
+            fs::write(
+                bundle.join("engine/Cargo.toml"),
+                "[package]\nname = 'example'\nversion = '1.0.0'\n",
+            )
+            .unwrap();
+            fs::write(
+                bundle.join(MANIFEST),
+                format!("[mod]\nid = '{id}'\nversion = '1'\n[api]\npath = 'engine'\n{injection}"),
+            )
+            .unwrap();
         }
         let mods = bundles(&incoming).unwrap();
         assert!(!mods[1].mixins_content);
@@ -3624,6 +3664,74 @@ mod tests {
         let _ = fs::remove_dir_all(duplicate_out);
         fs::remove_dir_all(selected_home).unwrap();
         fs::remove_dir_all(selected_out).unwrap();
+    }
+
+    #[test]
+    fn current_sdk_native_hmods_are_detected_and_fail_closed() {
+        let home = dir("current-sdk-native-home");
+        fs::create_dir_all(home.join(INSTALLED)).unwrap();
+        let path = home.join(INSTALLED).join("official_native.hmod");
+        let manifest = format!(
+            "id = 'official_native'\nname = 'Official Native'\nversion = '1.0.0'\napi = '0.2'\n\
+             [native]\ngame = '26.3'\nhorizon = '{}'\nmixins = '{}'\n",
+            "a".repeat(40),
+            "b".repeat(40)
+        );
+        let mut zip = zip::ZipWriter::new(fs::File::create(&path).unwrap());
+        for (name, bytes) in [
+            ("horizon-mod.toml", manifest.as_bytes()),
+            (
+                "Cargo.toml",
+                &b"[package]\nname = 'official-native'\nversion = '1.0.0'\nedition = '2024'\n"[..],
+            ),
+            ("src/lib.rs", &b"pub struct Mod;\n"[..]),
+        ] {
+            zip.start_file(name, zip::write::SimpleFileOptions::default())
+                .unwrap();
+            zip.write_all(bytes).unwrap();
+        }
+        zip.finish().unwrap();
+        assert!(horizon_mods::index::native::registry_holds(&path));
+        assert!(horizon_mods::index::native::registry_facts(&path).is_ok());
+
+        crate::browser::java::set_enabled(&home, "official_native", true).unwrap();
+        let out = dir("current-sdk-native-out");
+        let error = installed_mods_into(&home, &out).unwrap_err();
+        assert!(error.contains("official_native"), "{error}");
+        assert!(error.contains(".hnmod"), "{error}");
+
+        fs::remove_dir_all(home).unwrap();
+        let _ = fs::remove_dir_all(out);
+    }
+
+    #[test]
+    fn official_whenchat_hmod_is_staged_through_static_hooks() {
+        let home = dir("official-whenchat-home");
+        fs::create_dir_all(home.join(INSTALLED)).unwrap();
+        let path = home.join(INSTALLED).join("whenchat.hmod");
+        fs::write(
+            &path,
+            include_bytes!("../../crates/horizon-mods/testdata/whenchat-0.2.0.hmod"),
+        )
+        .unwrap();
+
+        assert!(horizon_mods::index::native::holds(&path));
+        assert!(!horizon_mods::index::native::registry_holds(&path));
+        crate::browser::java::set_enabled(&home, "whenchat", true).unwrap();
+
+        let out = dir("official-whenchat-out");
+        let unpacked = installed_mods_into(&home, &out).unwrap();
+        let root = unpacked.join("whenchat");
+        let manifest: serde_json::Value =
+            serde_json::from_slice(&fs::read(root.join(NATIVE_MANIFEST)).unwrap()).unwrap();
+        assert_eq!(manifest["hooks"].as_u64(), Some(403));
+        assert!(root.join("mixins/whenchat/horizon-mixin.toml").is_file());
+        assert!(root.join("mixins/whenchat/api/Cargo.toml").is_file());
+        assert!(root.join("mixins/whenchat/api/src/lib.rs").is_file());
+        assert!(root.join("mixins/whenchat/api/src/local_time.rs").is_file());
+
+        fs::remove_dir_all(home).unwrap();
+        let _ = fs::remove_dir_all(out);
     }
 
     #[test]

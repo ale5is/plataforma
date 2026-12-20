@@ -77,9 +77,13 @@ jobs:
       - name: Check launcher formatting
         run: cargo fmt --check
 
+      - name: Check shared native adapter formatting
+        working-directory: .
+        run: rustfmt --edition 2024 --check crates/horizon-mods/src/index/native.rs
+
       - name: Test the shared mod registry index
         working-directory: .
-        run: cargo test --locked -p horizon-mods
+        run: cargo test --locked -p horizon-mods --features index
 
       - name: Cache launcher build
         uses: Swatinem/rust-cache@v2
