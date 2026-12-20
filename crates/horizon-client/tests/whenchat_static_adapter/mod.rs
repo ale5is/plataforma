@@ -1,7 +1,7 @@
 //! WhenChat: prepends `[HH:MM:SS]` (local time) to every incoming chat message.
 //! Port of https://github.com/ErikEdits/WhenChat (MIT, (c) ErikEdits).
 //!
-//! The original line's component tree is preserved: a timestamp is a literal
+//! The original line's component tree is preserved: the timestamp is a literal
 //! component prepended as a parent's content, with the whole original message
 //! kept as its only child, so colours, hovers and translation keys survive.
 use mod_api::{ClientChatReceivedEvent, ClientHost, Flow, Hooks, Text};
