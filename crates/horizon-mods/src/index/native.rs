@@ -483,7 +483,14 @@ fn validate_whenchat_uses_table(uses: &serde_json::Value) -> Result<(), String> 
 /// operations; the existing full native-code trust warning remains in force.
 fn adapt_whenchat_files(files: &BTreeMap<String, Vec<u8>>) -> Result<Bundle, String> {
     for name in WHENCHAT_REQUIRED_FILES {
-        if files.get(name).map(Vec::as_slice) != Some(whenchat_fixture(name)) {
+        let package_source = files
+            .get(name)
+            .and_then(|bytes| std::str::from_utf8(bytes).ok())
+            .map(|text| text.replace("\r\n", "\n"));
+        let reviewed_source = std::str::from_utf8(whenchat_fixture(name))
+            .expect("reviewed WhenChat fixture is UTF-8")
+            .replace("\r\n", "\n");
+        if package_source.as_deref() != Some(reviewed_source.as_str()) {
             return Err(format!(
                 "WhenChat 0.2.0 {name} differs from source snapshot {WHENCHAT_SOURCE_REVISION}"
             ));

@@ -68,6 +68,7 @@
   "No version installed": "Версия не установлена",
   "Working…": "Выполнение…",
   "Native mods run with full access to this computer. Read the source before you install it.": "Нативные моды запускаются с полным доступом к этому компьютеру. Изучите исходный код перед установкой.",
+  "Native mod {id} uses the current Horizon SDK package format. This PavoHorizon build can only compile legacy .hnmod bundles.": "Нативный мод {id} использует текущий формат пакетов SDK Horizon. Эта сборка PavoHorizon может компилировать только устаревшие пакеты .hnmod.",
   "These mods will run with full access to your computer": "Эти моды получат полный доступ к вашему компьютеру",
   "Launcher": "Лаунчер",
   "Prepare again": "Подготовить заново",
