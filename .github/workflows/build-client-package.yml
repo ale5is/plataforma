@@ -254,6 +254,9 @@ jobs:
       - name: Test current native SDK package status in the game Mods page
         run: cargo test --locked -p horizon-client --lib game::mods::tests::current_sdk_native_packages_are_not_misreported_as_runnable
 
+      - name: Compile the official WhenChat adapter against Pavo Hooks
+        run: cargo test --locked -p horizon-client --test whenchat_static_adapter
+
       - name: Test Java modpack carry and data-pack installation
         run: cargo test --locked -p horizon-port-pack --lib --tests
 
