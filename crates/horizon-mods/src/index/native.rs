@@ -1,6 +1,7 @@
 //! Source-only native mixin bundles. Reading a bundle never executes its code.
 use super::{Facts, valid_id};
 use crate::{Capability, Side};
+use quote::ToTokens;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, io::Read, path::Path};
@@ -1013,11 +1014,16 @@ mixins = "e59da9094f0c2fdda6c627fe9eff22dec6a906f0"
             std::str::from_utf8(&bundle.files[&format!("{prefix}api/src/lib.rs")]).unwrap();
         let source_fixture =
             include_str!("../../../horizon-client/tests/whenchat_static_adapter/mod.rs");
-        syn::parse_file(source).unwrap();
-        syn::parse_file(source_fixture).unwrap();
+        let source_tokens = syn::parse_file(source)
+            .unwrap()
+            .into_token_stream()
+            .to_string();
+        let fixture_tokens = syn::parse_file(source_fixture)
+            .unwrap()
+            .into_token_stream()
+            .to_string();
         assert_eq!(
-            source.replace("\r\n", "\n"),
-            source_fixture.replace("\r\n", "\n"),
+            source_tokens, fixture_tokens,
             "the compiled Pavo fixture must match the generated adapter source"
         );
         assert!(!source.contains("#[mod_api::horizon_mod]"));
@@ -1033,11 +1039,16 @@ mixins = "e59da9094f0c2fdda6c627fe9eff22dec6a906f0"
             std::str::from_utf8(&bundle.files[&format!("{prefix}api/src/local_time.rs")]).unwrap();
         let local_time_fixture =
             include_str!("../../../horizon-client/tests/whenchat_static_adapter/local_time.rs");
-        syn::parse_file(local_time).unwrap();
-        syn::parse_file(local_time_fixture).unwrap();
+        let local_time_tokens = syn::parse_file(local_time)
+            .unwrap()
+            .into_token_stream()
+            .to_string();
+        let local_time_fixture_tokens = syn::parse_file(local_time_fixture)
+            .unwrap()
+            .into_token_stream()
+            .to_string();
         assert_eq!(
-            local_time.replace("\r\n", "\n"),
-            local_time_fixture.replace("\r\n", "\n"),
+            local_time_tokens, local_time_fixture_tokens,
             "the compiled Pavo fixture must match the generated local-time adapter"
         );
         assert!(local_time.contains("#[link(name = \"kernel32\")]"));

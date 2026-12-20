@@ -2764,6 +2764,7 @@ dependencies = [
  "horizon-shader-api",
  "log",
  "minisign-verify",
+ "quote",
  "serde",
  "serde_json",
  "sha2",
