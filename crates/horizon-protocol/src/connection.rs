@@ -385,18 +385,36 @@ impl Connection {
     }
     /// ClientboundLoginCompressionPacket: negative thresholds disable compression.
     pub fn set_compression(&mut self, threshold: i32) {
-        let t = usize::try_from(threshold).ok();
-        self.reader.threshold = t;
-        self.writer.threshold = t;
+        self.set_compression_inbound(threshold);
+        self.set_compression_outbound(threshold);
     }
-    /// Connection.setEncryptionKey: both directions keyed with the shared secret.
-    pub fn enable_encryption(&mut self, secret: &[u8; 16]) {
-        let mut decrypt = Cfb8::new(secret, secret);
-        // Bytes already read past the last packet were sent encrypted.
+    /// Set compression for packets received from the peer.
+    pub fn set_compression_inbound(&mut self, threshold: i32) {
+        self.reader.threshold = usize::try_from(threshold).ok();
+    }
+    /// Set compression for packets sent to the peer.
+    pub fn set_compression_outbound(&mut self, threshold: i32) {
+        self.writer.threshold = usize::try_from(threshold).ok();
+    }
+    /// Install the inbound cipher at a packet boundary, decrypting any bytes already buffered.
+    pub fn enable_inbound_encryption(&mut self, key: &[u8; 16], iv: &[u8; 16]) {
+        let mut decrypt = Cfb8::new(key, iv);
         let r = &mut self.reader;
         decrypt.decrypt(&mut r.buffer[r.start..r.end]);
         self.reader.decrypt = Some(decrypt);
-        self.writer.encrypt = Some(Cfb8::new(secret, secret));
+    }
+    /// Install the outbound cipher at a packet boundary.
+    pub fn enable_outbound_encryption(&mut self, key: &[u8; 16], iv: &[u8; 16]) {
+        self.writer.encrypt = Some(Cfb8::new(key, iv));
+    }
+    /// Install the independent 26.4 stream keys and IVs.
+    pub fn enable_encryption_keys(&mut self, inbound: (&[u8; 16], &[u8; 16]), outbound: (&[u8; 16], &[u8; 16])) {
+        self.enable_inbound_encryption(inbound.0, inbound.1);
+        self.enable_outbound_encryption(outbound.0, outbound.1);
+    }
+    /// Legacy 26.3 AES/CFB8: both directions use the shared secret as key and IV.
+    pub fn enable_encryption(&mut self, secret: &[u8; 16]) {
+        self.enable_encryption_keys((secret, secret), (secret, secret));
     }
     pub fn send(&mut self, body: &[u8]) -> Result<()> {
         self.writer.send(body)
