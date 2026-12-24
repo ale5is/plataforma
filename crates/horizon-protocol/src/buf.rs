@@ -332,6 +332,15 @@ impl Codec<Vec<u8>> for Rest {
         w.bytes(v)
     }
 }
+/// Everything left in the packet, with a strict upper bound.
+pub struct RestN<const N: usize>;
+impl<const N: usize> Codec<Vec<u8>> for RestN<N> {
+    fn read(r: &mut Reader) -> Result<Vec<u8>> {
+        if r.remaining() > N { return Err(Error::new(format!("payload exceeds {N} bytes"))); }
+        Ok(r.rest().to_vec())
+    }
+    fn write(v: &Vec<u8>, w: &mut Writer) { w.bytes(v) }
+}
 /// Any network NBT tag (`Tag::End` when absent).
 pub struct Nbt;
 impl Codec<Tag> for Nbt {
@@ -364,6 +373,18 @@ impl<T, C: Codec<T>> Codec<Vec<T>> for List<C> {
         for e in v {
             C::write(e, w);
         }
+    }
+}
+/// ByteBufCodecs.list(max): a VarInt list with a strict entry cap.
+pub struct ListN<C, const N: usize>(PhantomData<C>);
+impl<T, C: Codec<T>, const N: usize> Codec<Vec<T>> for ListN<C, N> {
+    fn read(r: &mut Reader) -> Result<Vec<T>> {
+        let n = r.count(N)?;
+        (0..n).map(|_| C::read(r)).collect()
+    }
+    fn write(v: &Vec<T>, w: &mut Writer) {
+        w.varint(v.len() as i32);
+        for e in v { C::write(e, w); }
     }
 }
 /// ByteBufCodecs.optional(): a boolean presence flag.
