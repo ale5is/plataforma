@@ -124,6 +124,7 @@ jobs:
 
       - name: Inspect changed vanilla command APIs (clean-room REA)
         if: always()
+        timeout-minutes: 15
         continue-on-error: true
         shell: bash
         run: |
