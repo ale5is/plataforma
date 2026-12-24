@@ -3,7 +3,7 @@ use crate::{
     Error, Result,
     buf::{
         Bool, Byte, BytesN, ChunkPos, Codec, Double, Float, Ident, Int, List, Long, LpVec3, Nbt,
-        Opt, OptVarInt, Pos, Reader, SectionPos, Short, Str, StrN, UByte, Uuid, VarInt, VarLong,
+        Opt, OptVarInt, Pos, Reader, SectionPos, Short, Str, StrN, ListN, UByte, Uuid, VarInt, VarLong,
         VarVec3i, Vec3d, Writer,
     },
     chunk::{ChunkData, LightData},
@@ -2666,8 +2666,8 @@ mod tests {
 
     #[test]
     fn world_options_packets_match_vanilla_stream_codecs() {
-        // mcsrc.dev 26.3: difficulty is a VarInt, locking is a Boolean,
-        // rule entries are ResourceKey identifiers followed by UTF-8 values.
+        // 26.4.1: difficulty is a VarInt, locking is a Boolean, and serverbound
+        // game-rule entries use registry ids; clientbound values still use identifiers.
         let difficulty = Serverbound::ChangeDifficulty(ChangeDifficultyRequest { difficulty: 3 });
         assert_eq!(&difficulty.encode()[1..], &[3]);
         round_trip(difficulty, Serverbound::encode, Serverbound::decode);
