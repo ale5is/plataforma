@@ -53,7 +53,7 @@ pub fn clientbound(
     state: State,
     id: i32,
     payload: &[u8],
- ) -> Result<Option<(i32, Option<Vec<u8>>)>> {
+) -> Result<Option<(i32, Option<Vec<u8>>)>> {
     // 26.4 has the same clientbound packet layouts and registry ids as 26.4.1.
     if session.version == ServerVersion::V26_4 {
         return Ok(Some((id, None)));
@@ -202,8 +202,7 @@ pub fn clientbound(
         }
         (
             State::Play,
-            cb::SET_ENTITY_DATA
-            | cb::CONTAINER_SET_CONTENT
+            cb::CONTAINER_SET_CONTENT
             | cb::CONTAINER_SET_SLOT
             | cb::SET_CURSOR_ITEM
             | cb::SET_PLAYER_INVENTORY
