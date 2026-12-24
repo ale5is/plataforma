@@ -1,12 +1,11 @@
 //! Speaking to servers of an older release: the first layer of the native protocol adapter (roadmap
-//! `older-servers`). Horizon's packets are 26.4.1's; a server on another protocol numbers them differently.
+//! `older-servers`). Horizon's packets are 26.3's; a server on another protocol numbers them differently.
 //! This maps packet ids per connection state, both ways; a [`Session`] follows one connection's states
 //! and renumbers what goes through it. [`ids`] renumbers the registry ids inside packets as the shared
 //! readers decode them, and `translate` rewrites the packets whose layout changed. An older version is
-//! translated a release at a time (26.1 to 26.2, 26.2 to 26.3, then 26.3 to 26.4.1), with its ids mapped straight to the
+//! translated a release at a time (26.1 to 26.2, then 26.2 to 26.3), with its ids mapped straight to the
 //! pinned ones.
 pub mod ids;
-pub mod pinned_ids;
 pub mod session;
 mod translate;
 pub mod v1_21_10;
@@ -17,10 +16,6 @@ pub mod v26_1_2;
 mod v26_1_2_ids;
 pub mod v26_2;
 mod v26_2_ids;
-pub mod v26_3;
-mod v26_3_ids;
-pub mod v26_4;
-mod v26_4_ids;
 
 pub use session::Session;
 
@@ -35,8 +30,6 @@ pub enum ServerVersion {
     /// The pinned version ([`crate::PROTOCOL_VERSION`]): nothing to translate.
     #[default]
     Current,
-    V26_4,
-    V26_3,
     V26_2,
     /// 26.1, 26.1.1 and 26.1.2: one protocol.
     V26_1,
@@ -47,10 +40,8 @@ pub enum ServerVersion {
 
 impl ServerVersion {
     /// Newest first.
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 5] = [
         Self::Current,
-        Self::V26_4,
-        Self::V26_3,
         Self::V26_2,
         Self::V26_1,
         Self::V1_21_11,
@@ -67,8 +58,6 @@ impl ServerVersion {
     pub fn protocol(self) -> i32 {
         match self {
             Self::Current => crate::PROTOCOL_VERSION,
-            Self::V26_4 => v26_4::PROTOCOL,
-            Self::V26_3 => v26_3::PROTOCOL,
             Self::V26_2 => v26_2::PROTOCOL,
             Self::V26_1 => v26_1_2::PROTOCOL,
             Self::V1_21_11 => v1_21_11::PROTOCOL,
@@ -80,8 +69,6 @@ impl ServerVersion {
     pub fn name(self) -> &'static str {
         match self {
             Self::Current => crate::GAME_VERSION,
-            Self::V26_4 => v26_4::NAME,
-            Self::V26_3 => v26_3::NAME,
             Self::V26_2 => v26_2::NAME,
             Self::V26_1 => "26.1",
             Self::V1_21_11 => v1_21_11::NAME,
@@ -122,14 +109,6 @@ impl ServerVersion {
             either_holder_song_and_tag_resistance: true,
             stacks_in_components: true,
             ..BEFORE_26_3
-        };
-        static V26_4: ids::Ids = ids::Ids {
-            quirks: ids::Quirks::NONE,
-            ..v26_4_ids::IDS
-        };
-        static V26_3: ids::Ids = ids::Ids {
-            quirks: ids::Quirks::NONE,
-            ..v26_3_ids::IDS
         };
         static V26_2: ids::Ids = ids::Ids {
             quirks: BEFORE_26_3,
@@ -183,8 +162,6 @@ impl ServerVersion {
         };
         match self {
             Self::Current => None,
-            Self::V26_4 => Some(&V26_4),
-            Self::V26_3 => Some(&V26_3),
             Self::V26_2 => Some(&V26_2),
             Self::V26_1 => Some(&V26_1),
             Self::V1_21_11 => Some(&V1_21_11),
@@ -195,10 +172,6 @@ impl ServerVersion {
     fn map(self, state: State, direction: Direction, id: i32) -> Option<i32> {
         let table = match (self, direction) {
             (Self::Current, _) => return Some(id),
-            (Self::V26_4, Direction::Clientbound) => v26_4::clientbound(state),
-            (Self::V26_4, Direction::Serverbound) => v26_4::serverbound(state),
-            (Self::V26_3, Direction::Clientbound) => v26_3::clientbound(state),
-            (Self::V26_3, Direction::Serverbound) => v26_3::serverbound(state),
             (Self::V26_2, Direction::Clientbound) => v26_2::clientbound(state),
             (Self::V26_2, Direction::Serverbound) => v26_2::serverbound(state),
             (Self::V26_1, Direction::Clientbound) => v26_1_2::clientbound(state),
@@ -240,9 +213,7 @@ mod tests {
     // (`version_port.py diff 26.2 26.3`), not from the generated tables.
 
     #[test]
-    fn current_and_older_26x_servers_are_known_by_their_protocols() {
-        assert_eq!(ServerVersion::from_protocol(778), Some(ServerVersion::V26_4));
-        assert_eq!(ServerVersion::from_protocol(777), Some(ServerVersion::V26_3));
+    fn a_26_2_server_is_known_by_its_protocol() {
         assert_eq!(
             ServerVersion::from_protocol(776),
             Some(ServerVersion::V26_2)
@@ -265,9 +236,6 @@ mod tests {
         );
         assert_eq!(ServerVersion::from_protocol(772), None);
         assert!(ServerVersion::V26_1.at_most(ServerVersion::V26_2));
-        assert!(ServerVersion::V26_2.at_most(ServerVersion::V26_3));
-        assert!(ServerVersion::V26_3.at_most(ServerVersion::V26_4));
-        assert!(!ServerVersion::V26_4.at_most(ServerVersion::V26_3));
         assert!(!ServerVersion::V26_2.at_most(ServerVersion::V26_1));
     }
 

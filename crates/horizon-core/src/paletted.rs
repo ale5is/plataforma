@@ -1,7 +1,7 @@
-//! Resident `PalettedContainer` of Java Edition 26.4: single-value, linear and
+//! Resident `PalettedContainer` of Java Edition 26.3: single-value, linear and
 //! hash-map palettes with vanilla's bit-width thresholds, and the global
 //! palette beyond them, over `SimpleBitStorage` words (values never span
-//! longs). One container type serves blocks and per-block biomes (16^3 entries), and noise biomes (4^3).
+//! longs). One container type serves blocks (16^3 entries) and biomes (4^3).
 //!
 //! Growth follows `PalettedContainer.onResize`: a full palette asks for one
 //! more bit, the new configuration is built by re-adding the distinct values
@@ -17,8 +17,6 @@ pub enum Kind {
     Blocks,
     /// `Strategy.createForBiomes`: 64 entries, linear palettes up to 3 bits.
     Biomes,
-    /// 26.4: one biome value per block (16³ entries).
-    BlockBiomes,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Strategy {
@@ -47,15 +45,9 @@ impl Strategy {
             global_bits,
         }
     }
-    pub const fn block_biomes(global_bits: u8) -> Self {
-        Self {
-            kind: Kind::BlockBiomes,
-            global_bits,
-        }
-    }
     pub const fn entries(self) -> usize {
         match self.kind {
-            Kind::Blocks | Kind::BlockBiomes => 4096,
+            Kind::Blocks => 4096,
             Kind::Biomes => 64,
         }
     }
@@ -64,7 +56,7 @@ impl Strategy {
             (_, 0) => Config::Single,
             (Kind::Blocks, 1..=4) => Config::List(4),
             (Kind::Blocks, 5..=8) => Config::List(bits),
-            (Kind::Biomes, 1..=3) | (Kind::BlockBiomes, 1..=8) => Config::List(bits),
+            (Kind::Biomes, 1..=3) => Config::List(bits),
             _ => Config::Global,
         }
     }
@@ -133,7 +125,7 @@ fn write(words: &mut [u64], bits: u8, i: usize, value: u32) {
     words[word] = (words[word] & !(mask(bits) << shift)) | (u64::from(value) << shift);
 }
 /// Values below this are looked up in a table indexed by value once a
-/// palette outgrows the scan: every block state and biome id.
+/// palette outgrows the scan: every block state and biome id of 26.3.
 const DENSE_VALUES: u32 = 1 << 16;
 thread_local! {
     /// `palette_ids`' table: 1 + the id of each value seen, 0 for the others.

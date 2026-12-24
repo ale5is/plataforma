@@ -11,7 +11,6 @@ use horizon_world::nbt::Tag;
 /// Blocks: 16^3 entries; biomes: 4^3 entries per section.
 pub const BLOCKS: usize = 4096;
 pub const BIOMES: usize = 64;
-pub const BLOCK_BIOMES: usize = 4096;
 
 /// Which palette Strategy a container uses.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -20,15 +19,12 @@ pub enum Strategy {
     Blocks,
     /// Strategy.createForBiomes.
     Biomes,
-    /// 26.4's Strategy.createForBiomes: one entry per block.
-    BlockBiomes,
 }
 impl Strategy {
     fn entries(self) -> usize {
         match self {
             Self::Blocks => BLOCKS,
             Self::Biomes => BIOMES,
-            Self::BlockBiomes => BLOCK_BIOMES,
         }
     }
     /// getConfigurationForBitCount: (uses a palette, bits in storage).
@@ -37,7 +33,7 @@ impl Strategy {
             (_, 0) => (true, 0),
             (Self::Blocks, 1..=4) => (true, 4),
             (Self::Blocks, 5..=8) => (true, bits),
-            (Self::Biomes, 1..=3) | (Self::BlockBiomes, 1..=8) => (true, bits),
+            (Self::Biomes, 1..=3) => (true, bits),
             _ => (false, global_bits.max(bits)),
         }
     }
@@ -254,23 +250,11 @@ pub struct Section {
 }
 impl Section {
     pub fn read(r: &mut Reader, block_bits: u8, biome_bits: u8) -> Result<Self> {
-        Self::read_with(r, block_bits, Strategy::Biomes, biome_bits)
-    }
-    /// 26.4's layout: one biome per block.
-    pub fn read_block_biomes(r: &mut Reader, block_bits: u8, biome_bits: u8) -> Result<Self> {
-        Self::read_with(r, block_bits, Strategy::BlockBiomes, biome_bits)
-    }
-    fn read_with(
-        r: &mut Reader,
-        block_bits: u8,
-        biome_strategy: Strategy,
-        biome_bits: u8,
-    ) -> Result<Self> {
         Ok(Self {
             non_empty: r.i16()?,
             fluids: r.i16()?,
             states: Paletted::read(r, Strategy::Blocks, block_bits)?,
-            biomes: Paletted::read(r, biome_strategy, biome_bits)?,
+            biomes: Paletted::read(r, Strategy::Biomes, biome_bits)?,
         })
     }
     pub fn write(&self, w: &mut Writer) {
@@ -319,18 +303,6 @@ impl ChunkData {
         let mut r = Reader::new(&self.buffer);
         (0..count)
             .map(|_| Section::read(&mut r, block_bits, biome_bits))
-            .collect()
-    }
-    /// Decode sections whose biome containers hold one value per block (26.4).
-    pub fn sections_block_biomes(
-        &self,
-        count: usize,
-        block_bits: u8,
-        biome_bits: u8,
-    ) -> Result<Vec<Section>> {
-        let mut r = Reader::new(&self.buffer);
-        (0..count)
-            .map(|_| Section::read_block_biomes(&mut r, block_bits, biome_bits))
             .collect()
     }
     pub fn from_sections(sections: &[Section]) -> Vec<u8> {
@@ -572,23 +544,5 @@ mod tests {
         assert_eq!(nibble(layers[3].0.as_ref().unwrap(), 0), 0);
         assert_eq!(layers[1].1.as_deref(), Some(&[0u8; 2048][..]));
         assert!(layers[0].0.is_none() && layers[0].1.is_none());
-    }
-}
-
-#[cfg(test)]
-mod block_biome_tests {
-    use super::*;
-
-    #[test]
-    fn per_block_biome_palette_reads_all_4096_entries() {
-        let values: Vec<i32> = (0..4096).map(|i| (i % 7) as i32).collect();
-        let palette = Paletted::from_values(&values, Strategy::BlockBiomes, 8);
-        let mut w = Writer::new();
-        palette.write(&mut w);
-        let mut r = Reader::new(&w.data);
-        let decoded = Paletted::read(&mut r, Strategy::BlockBiomes, 8).unwrap();
-        assert_eq!(decoded, palette);
-        assert_eq!(decoded.get(4095), values[4095]);
-        assert_eq!(r.remaining(), 0);
     }
 }

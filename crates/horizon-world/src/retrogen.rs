@@ -7,8 +7,6 @@ use std::io;
 pub struct BelowZeroRetrogen {
     target: ChunkStatus,
     missing_bedrock: Vec<u64>,
-    rerun: Vec<ChunkStatus>,
-    below_zero: bool,
 }
 impl BelowZeroRetrogen {
     pub fn new(target: ChunkStatus, mut missing_bedrock: Vec<u64>) -> io::Result<Self> {
@@ -21,18 +19,10 @@ impl BelowZeroRetrogen {
         Ok(Self {
             target,
             missing_bedrock,
-            rerun: Vec::new(),
-            below_zero: true,
         })
     }
     pub fn target_status(&self) -> ChunkStatus {
         self.target
-    }
-    pub fn next_status(&self) -> Option<ChunkStatus> {
-        self.rerun.first().copied()
-    }
-    pub fn has_below_zero_retrogen(&self) -> bool {
-        self.below_zero
     }
     pub fn has_bedrock_holes(&self) -> bool {
         !self.missing_bedrock.is_empty()
@@ -56,32 +46,10 @@ impl BelowZeroRetrogen {
             .get("missing_bedrock")
             .and_then(long_stream)
             .unwrap_or_default();
-        let mut retrogen = Self::new(target, words)?;
-        retrogen.rerun = match tag.get("statuses_to_rerun") {
-            Some(Tag::List(stages)) => stages
-                .iter()
-                .filter_map(|stage| ChunkStatus::from_nbt(stage).ok())
-                .collect(),
-            _ => Vec::new(),
-        };
-        retrogen.below_zero = match tag.get("has_below_zero_retrogen") {
-            Some(Tag::Byte(value)) => *value != 0,
-            _ => true,
-        };
-        Ok(retrogen)
+        Self::new(target, words)
     }
     pub fn to_nbt(&self) -> Tag {
-        let mut fields = vec![
-            ("target_status", self.target.to_nbt()),
-            (
-                "statuses_to_rerun",
-                Tag::List(self.rerun.iter().map(|status| status.to_nbt()).collect()),
-            ),
-            (
-                "has_below_zero_retrogen",
-                Tag::Byte(if self.below_zero { 1 } else { 0 }),
-            ),
-        ];
+        let mut fields = vec![("target_status", self.target.to_nbt())];
         if self.has_bedrock_holes() {
             fields.push((
                 "missing_bedrock",

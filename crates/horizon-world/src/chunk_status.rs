@@ -10,7 +10,6 @@ pub enum ChunkStatus {
     Empty,
     StructureStarts,
     StructureReferences,
-    NoiseBiomes,
     Biomes,
     Terrain,
     Features,
@@ -27,11 +26,10 @@ impl ChunkStatus {
         HeightmapType::MotionBlocking,
         HeightmapType::MotionBlockingNoLeaves,
     ];
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 10] = [
         Self::Empty,
         Self::StructureStarts,
         Self::StructureReferences,
-        Self::NoiseBiomes,
         Self::Biomes,
         Self::Terrain,
         Self::Features,
@@ -51,7 +49,6 @@ impl ChunkStatus {
             Self::Empty => "minecraft:empty",
             Self::StructureStarts => "minecraft:structure_starts",
             Self::StructureReferences => "minecraft:structure_references",
-            Self::NoiseBiomes => "minecraft:noise_biomes",
             Self::Biomes => "minecraft:biomes",
             Self::Terrain => "minecraft:terrain",
             Self::Features => "minecraft:features",

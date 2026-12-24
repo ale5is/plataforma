@@ -12,12 +12,10 @@ use horizon_protocol::{
     PROTOCOL_VERSION,
     buf::Reader,
     connection::{ConnReader, ConnWriter, Connection, Counters},
-    crypto::{
-        KeyExchange, OPTION_ENCRYPTION, Peer, SessionInfo, SessionKeys, offline_uuid,
-        public_key_from_der,
-    },
+    crypto::{generate_secret, offline_uuid, server_hash},
     packets::{Empty, configuration as cfg, handshake, login, play},
     registry::Dynamic,
+    rsa::RsaPublicKey,
     servers::parse_address,
     text::{Language, plain, translatable},
 };
@@ -712,58 +710,33 @@ fn run(
         .encode(),
     )
     .map_err(e)?;
-    let mut pending_compression = None;
-    let mut pending_keys: Option<SessionKeys> = None;
     let profile = loop {
         let (id, payload) = c.recv().map_err(e)?;
         match login::Clientbound::decode(id, &payload).map_err(e)? {
-            login::Clientbound::SetupCompression(p) => pending_compression = Some(p.threshold),
+            login::Clientbound::Compression(p) => c.set_compression(p.threshold),
             login::Clientbound::LoginFinished(p) => {
-                let response = login::Serverbound::LoginAcknowledged(Empty).encode();
-                horizon_protocol::login_client::apply_connection_options(
-                    &mut c,
-                    p.options,
-                    pending_compression,
-                    pending_keys
-                        .take_if(|_| p.options & OPTION_ENCRYPTION != 0)
-                        .as_ref(),
-                    &response,
-                )
-                .map_err(e)?;
+                c.send(&login::Serverbound::LoginAcknowledged(Empty).encode())
+                    .map_err(e)?;
                 break p.profile;
             }
             login::Clientbound::Disconnect(p) => {
                 return Ok(Reason::component(&p.reason_json, lang));
             }
-            login::Clientbound::Key(hello) => {
+            login::Clientbound::Hello(hello) => {
                 status(send, &tr(lang, "connect.authorizing"));
-                let server_key = public_key_from_der(&hello.public_key)
+                let key = RsaPublicKey::from_der(&hello.public_key)
                     .map_err(|err| Reason::plain(format!("Protocol error: {err}")))?;
-                let exchange = KeyExchange::generate().map_err(e)?;
-                let shared = exchange.agree(&server_key).map_err(e)?;
-                let client_der = exchange.public_key_der();
-                let keys = SessionKeys::derive(
-                    &shared,
-                    SessionInfo {
-                        protocol: PROTOCOL_VERSION,
-                        salt: hello.salt,
-                        authentication_requested: hello.should_authenticate,
-                    },
-                    Peer {
-                        name: &hello.server_id,
-                        key_der: &hello.public_key,
-                    },
-                    Peer {
-                        name,
-                        key_der: &client_der,
-                    },
-                );
+                let secret = generate_secret().map_err(e)?;
                 if hello.should_authenticate {
                     let signed_in = auth.is_some();
                     let authenticated = auth
                         .ok_or_else(|| Reason::keyed("horizon.multiplayer.not_signed_in", lang))
                         .and_then(|account| {
-                            let hash = keys.authentication_digest();
+                            let hash = server_hash(&hello.server_id, &secret, &hello.public_key);
+                            // The session service's refusal: the wrapped
+                            // `disconnect.loginFailedInfo` text is shown, and
+                            // the inner key (the reason's own) classifies
+                            // (`reconnect::allowed`).
                             crate::auth::join_server(account, &hash).map_err(|err| {
                                 let (reason, key) = match err.reason() {
                                     Ok(key) => (tr(lang, key), Some(key.to_owned())),
@@ -787,28 +760,14 @@ fn run(
                 }
                 status(send, &tr(lang, "connect.encrypting"));
                 c.send(
-                    &login::Serverbound::Key(login::ClientKey {
-                        client_key: client_der.to_vec(),
-                        signature: keys.integrity_digest(),
+                    &login::Serverbound::Key(login::Key {
+                        key: key.encrypt(&secret).map_err(e)?,
+                        challenge: key.encrypt(&hello.challenge).map_err(e)?,
                     })
                     .encode(),
                 )
                 .map_err(e)?;
-                pending_keys = Some(keys);
-            }
-            login::Clientbound::ApplyOptions(p) => {
-                let response = login::Serverbound::OptionsApplied(Empty).encode();
-                horizon_protocol::login_client::apply_connection_options(
-                    &mut c,
-                    p.options,
-                    pending_compression,
-                    pending_keys
-                        .take_if(|_| p.options & OPTION_ENCRYPTION != 0)
-                        .as_ref(),
-                    &response,
-                )
-                .map_err(e)?;
-                status(send, &tr(lang, "connect.encrypting"));
+                c.enable_encryption(&secret);
             }
             login::Clientbound::CustomQuery(q) => {
                 c.send(
@@ -820,6 +779,8 @@ fn run(
                 )
                 .map_err(e)?;
             }
+            // ClientHandshakePacketListenerImpl.handleRequestCookie: the
+            // cookies a transfer carried over (none on a plain join).
             login::Clientbound::CookieRequest(q) => {
                 let payload = cookies.lock().unwrap().get(&q.key).cloned();
                 c.send(
@@ -1712,7 +1673,6 @@ mod tests {
                             properties: vec![],
                         },
                         session: 1,
-                        options: 0,
                     })
                     .encode(),
                 )
@@ -2216,16 +2176,14 @@ mod tests {
                 let mut server = Connection::from_stream(stream).unwrap();
                 server.recv().unwrap(); // intention
                 server.recv().unwrap(); // profile
-                let exchange = KeyExchange::generate().unwrap();
-                let server_public_key = exchange.public_key_der();
-                let salt = 0x0102_0304_0506_0708i64;
-                let server_id = String::new();
+                let key = horizon_protocol::rsa::RsaPrivateKey::generate(1024).unwrap();
+                let challenge = vec![1, 2, 3, 4];
                 server
                     .send(
-                        &login::Clientbound::Key(login::Key {
-                            salt,
-                            server_id: server_id.clone(),
-                            public_key: server_public_key.to_vec(),
+                        &login::Clientbound::Hello(login::Hello {
+                            server_id: String::new(),
+                            public_key: key.public_der(),
+                            challenge: challenge.clone(),
                             should_authenticate: true,
                         })
                         .encode(),
@@ -2236,27 +2194,11 @@ mod tests {
                 };
                 let login::Serverbound::Key(reply) = login::Serverbound::decode(id, &body).unwrap()
                 else {
-                    panic!("client did not send X25519 key reply")
+                    panic!("client did not send encryption reply")
                 };
-                let client_public_key = public_key_from_der(&reply.client_key).unwrap();
-                let shared_secret = exchange.agree(&client_public_key).unwrap();
-                let keys = SessionKeys::derive(
-                    &shared_secret,
-                    SessionInfo {
-                        protocol: PROTOCOL_VERSION,
-                        salt,
-                        authentication_requested: true,
-                    },
-                    Peer {
-                        name: &server_id,
-                        key_der: &server_public_key,
-                    },
-                    Peer {
-                        name: "Tester",
-                        key_der: &reply.client_key,
-                    },
-                );
-                assert!(keys.verify_integrity_digest(&reply.signature));
+                assert_eq!(key.decrypt(&reply.challenge).unwrap(), challenge);
+                let secret: [u8; 16] = key.decrypt(&reply.key).unwrap().try_into().unwrap();
+                server.enable_encryption(&secret);
                 server
                     .send(
                         &login::Clientbound::Disconnect(login::Disconnect {
@@ -2345,7 +2287,7 @@ mod tests {
         let _ = std::fs::create_dir_all(&temp_dir);
         let mcpr_path = temp_dir.join("test_tap.mcpr");
 
-        let meta = Metadata::new("Singleplayer World".into(), true, "26.4.1".into());
+        let meta = Metadata::new("Singleplayer World".into(), true, "26.3".into());
         session.start_recording(&mcpr_path, meta).unwrap();
         assert!(session.is_recording());
 

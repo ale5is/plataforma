@@ -32,8 +32,6 @@ pub(super) struct ChunkFormat {
     has_skylight: bool,
     biome_map: Vec<u16>,
     biome_bits: u8,
-    /// Older servers send a biome per quart cell; 26.4 sends one per block.
-    noise_biomes: bool,
 }
 
 impl ChunkFormat {
@@ -45,13 +43,6 @@ impl ChunkFormat {
             has_skylight: dimension.has_skylight,
             biome_map,
             biome_bits,
-            noise_biomes: false,
-        }
-    }
-    pub(super) fn with_noise_biomes(self, noise_biomes: bool) -> Self {
-        Self {
-            noise_biomes,
-            ..self
         }
     }
     /// Decodes into chunks of `column`.
@@ -65,20 +56,16 @@ impl ChunkFormat {
     pub(super) fn with_dimension(&self, dimension: &DimensionType) -> Self {
         Self {
             column: self.column,
-            noise_biomes: self.noise_biomes,
             ..Self::new(dimension, self.biome_map.clone(), self.biome_bits)
         }
     }
 
     /// LevelChunkSection data into the client's column.
     fn column(&self, p: &play::LevelChunkWithLight) -> Result<Chunk, String> {
-        let sections = if self.noise_biomes {
-            p.chunk.sections(self.sections, 16, self.biome_bits)
-        } else {
-            p.chunk
-                .sections_block_biomes(self.sections, 16, self.biome_bits)
-        }
-        .map_err(|e| e.to_string())?;
+        let sections = p
+            .chunk
+            .sections(self.sections, 16, self.biome_bits)
+            .map_err(|e| e.to_string())?;
         let mut chunk = Chunk::with_layout(p.x, p.z, self.column);
         let offset = (self.min_y - self.column.min_y()).div_euclid(16);
         let column = self.column.sections() as i32;
@@ -141,44 +128,27 @@ impl ChunkFormat {
             return;
         }
         let offset = (self.min_y - self.column.min_y()).div_euclid(16);
-        // Preserve 26.4's per-block biome palette. Older noise-biome containers
-        // remain quart-cell palettes and are retained only for compatible servers.
-        let biome_values: Vec<Vec<u32>> = biomes
+        // Biome table index per quart cell of the dimension's own sections.
+        let biome_cells: Vec<[u32; 64]> = biomes
             .iter()
             .map(|b| {
-                let count = if self.noise_biomes { 64 } else { 4096 };
-                (0..count)
-                    .map(|i| {
-                        let raw = b.get(i);
-                        u32::from(self.biome_map.get(raw as usize).copied().unwrap_or(0))
-                    })
-                    .collect()
+                std::array::from_fn(|j| {
+                    u32::from(self.biome_map.get(b.get(j) as usize).copied().unwrap_or(0))
+                })
             })
             .collect();
-        let last = biome_values.len() - 1;
+        let last = biome_cells.len() - 1;
         for si in 0..self.column.sections() as i32 {
             let i = si - offset;
-            let values = if (0..biome_values.len() as i32).contains(&i) {
-                biome_values[i as usize].clone()
+            let cells = if (0..biome_cells.len() as i32).contains(&i) {
+                biome_cells[i as usize]
             } else {
-                let (edge, layer) = if i < 0 {
-                    (0, 0)
-                } else {
-                    (last, if self.noise_biomes { 3 } else { 15 })
-                };
-                let row = if self.noise_biomes { 16 } else { 256 };
-                (0..if self.noise_biomes { 64 } else { 4096 })
-                    .map(|j| biome_values[edge][layer * row + j % row])
-                    .collect()
+                let (edge, layer) = if i < 0 { (0, 0) } else { (last, 3) };
+                std::array::from_fn(|j| biome_cells[edge][layer * 16 + j % 16])
             };
-            let strategy = if self.noise_biomes {
-                BIOME_STRATEGY
-            } else {
-                BLOCK_BIOME_STRATEGY
-            };
-            let mut container = PalettedContainer::from_values(strategy, &values);
+            let mut container = PalettedContainer::from_values(BIOME_STRATEGY, &cells);
             if let Some(v) = container.uniform() {
-                container = PalettedContainer::new(strategy, v);
+                container = PalettedContainer::new(BIOME_STRATEGY, v);
             }
             Arc::make_mut(&mut chunk.sections[si as usize]).biomes = container;
         }
@@ -187,12 +157,9 @@ impl ChunkFormat {
     /// `LevelChunk.replaceBiomes`: each of the dimension's sections reads
     /// its biome container from the packet's buffer, in order.
     fn replace_biomes(&self, chunk: &mut Chunk, data: &play::ChunkBiomeData) -> Result<(), String> {
-        let biomes = if self.noise_biomes {
-            data.biomes(self.sections, self.biome_bits)
-        } else {
-            data.biomes_block(self.sections, self.biome_bits)
-        }
-        .map_err(|e| e.to_string())?;
+        let biomes = data
+            .biomes(self.sections, self.biome_bits)
+            .map_err(|e| e.to_string())?;
         self.put_biomes(chunk, &biomes.iter().collect::<Vec<_>>());
         Ok(())
     }
@@ -421,7 +388,7 @@ mod tests {
             non_empty: 4096,
             fluids: 0,
             states: Paletted::from_values(&[state; 4096], Wiring::Blocks, 16),
-            biomes: Paletted::from_values(&[1; 4096], Wiring::BlockBiomes, 2),
+            biomes: Paletted::from_values(&[1; 64], Wiring::Biomes, 2),
         };
         let none = LightData {
             sky_mask: Vec::new(),
@@ -489,14 +456,14 @@ mod tests {
         // Wire biome 1 everywhere, with 2 in the lowest and the highest cells.
         let containers: Vec<Paletted> = (0..nether.sections())
             .map(|i| {
-                let mut cells = [1; 4096];
+                let mut cells = [1; 64];
                 if i == 0 {
-                    cells[(2 << 8) | (2 << 4) | 2] = 2;
+                    cells[0] = 2;
                 }
                 if i == nether.sections() - 1 {
-                    cells[(14 << 8) | (14 << 4) | 14] = 2;
+                    cells[63] = 2;
                 }
-                Paletted::from_values(&cells, Wiring::BlockBiomes, 2)
+                Paletted::from_values(&cells, Wiring::Biomes, 2)
             })
             .collect();
         let data = play::ChunkBiomeData::from_biomes([2, -3], &containers);

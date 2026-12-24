@@ -1084,14 +1084,11 @@ impl Game<'_> {
             dimension: DimensionType::vanilla("minecraft:overworld"),
             level: "minecraft:overworld".into(),
             hashed_seed: 0,
-            chunk_format: Arc::new(
-                ChunkFormat::new(
-                    &DimensionType::vanilla("minecraft:overworld"),
-                    Vec::new(),
-                    7,
-                )
-                .with_noise_biomes(false),
-            ),
+            chunk_format: Arc::new(ChunkFormat::new(
+                &DimensionType::vanilla("minecraft:overworld"),
+                Vec::new(),
+                7,
+            )),
             decoder: ChunkDecoder::new(),
             view_distance: self.settings.render_distance,
             simulation_distance: self.settings.simulation_distance,
@@ -2221,11 +2218,8 @@ impl Game<'_> {
             r.enchantments = enchantments;
             let bits = ceil_log2(biomes.len());
             let column = r.chunk_format.layout();
-            r.chunk_format = Arc::new(
-                ChunkFormat::new(&r.dimension, biomes, bits)
-                    .with_noise_biomes(false)
-                    .in_column(column),
-            );
+            r.chunk_format =
+                Arc::new(ChunkFormat::new(&r.dimension, biomes, bits).in_column(column));
             r.registries = registries;
         }
     }
@@ -2264,8 +2258,7 @@ impl Game<'_> {
         );
         r.dimension = dimension;
         r.level = spawn.dimension.clone();
-        // Minecraft 26.4.1 no longer sends a hashed biome seed; chunk biomes are already zoomed.
-        r.hashed_seed = 0;
+        r.hashed_seed = spawn.seed;
         r.game_mode = spawn.game_type;
         r.flat = spawn.flat;
         r.loaded_sent = false;
@@ -2308,7 +2301,7 @@ impl Game<'_> {
             let old = std::mem::take(&mut self.world.chunks);
             let count = old.len();
             horizon_client::chunk::free_columns(old, count);
-            self.world = World::new(self.res.facts().air, 0);
+            self.world = World::new(self.res.facts().air, spawn.seed);
             self.world.shape = shape;
             self.world.game_time = time;
             self.world.day_time = day;
@@ -2355,8 +2348,8 @@ impl Game<'_> {
             .is_none_or(|r| r.dimension.has_skylight);
         self.streaming.sky_light = has_sky;
         self.streaming.nether_shading = self.dim == Dim::Nether;
-        // Minecraft 26.4.1 sends a biome per block in each chunk; no seed is sent or needed.
-        self.streaming.biome_zoom = horizon_core::biome::BiomeZoom::new(0);
+        // The seed in SpawnInfo is already the hashed one the client's BiomeManager holds.
+        self.streaming.biome_zoom = horizon_core::biome::BiomeZoom::new(spawn.seed);
         self.player = None;
         // handleLogin / handleRespawn: LocalPlayer.setPortalCooldown, so a
         // player who arrives standing in a portal gets no overlay from it.
@@ -4104,17 +4097,6 @@ impl Game<'_> {
             }
             // The same packet for another entity: Entity.lerpMotion.
             C::SetEntityMotion(p) => self.remote_motion(p.id, p.velocity),
-            // ClientPacketListener.handleAddEntityMotion: add the impulse to existing motion.
-            C::AddEntityMotion(p) if self.remote.as_ref().is_some_and(|r| r.entity_id == p.id) => {
-                if let Some(pl) = self.player.as_mut() {
-                    pl.velocity = Vec3::new(
-                        pl.velocity.x + p.impulse[0],
-                        pl.velocity.y + p.impulse[1],
-                        pl.velocity.z + p.impulse[2],
-                    );
-                }
-            }
-            C::AddEntityMotion(p) => self.remote_add_motion(p.id, p.impulse),
             // ClientPacketListener.handleProjectilePowerPacket: the power a
             // hurting projectile accelerates by, sent bundled with its motion.
             C::ProjectilePower(p) => {
@@ -5782,42 +5764,6 @@ impl Game<'_> {
             p.1 = v;
         } else if !self.potions.remote_thrown_motion(id as u32, v) {
             self.end.remote_eye_motion(id as u32, velocity);
-        }
-    }
-    /// ClientPacketListener.handleAddEntityMotion: add an impulse to entities whose motion
-    /// this client simulates. Unknown or externally simulated entities are left untouched.
-    fn remote_add_motion(&mut self, id: i32, impulse: [f64; 3]) {
-        let add = Vec3::new(impulse[0], impulse[1], impulse[2]);
-        let n = id as u32;
-        let apply = |v: &mut Vec3| {
-            *v = Vec3::new(v.x + add.x, v.y + add.y, v.z + add.z);
-        };
-        if let Some(m) = self.mob_index.get_mut(&mut self.mobs, n) {
-            apply(&mut m.velocity);
-        } else if let Some(d) = self.dropped.iter_mut().find(|d| d.id == n) {
-            apply(&mut d.velocity);
-        } else if let Some(f) = self.falling.iter_mut().find(|f| f.id == n) {
-            apply(&mut f.velocity);
-        } else if let Some(t) = self.tnts.iter_mut().find(|t| t.id == n) {
-            apply(&mut t.velocity);
-        } else if let Some(o) = self.orbs.iter_mut().find(|o| o.id == n) {
-            apply(&mut o.velocity);
-        } else if let Some(cart) = self.carts.iter_mut().find(|cart| cart.id == n) {
-            apply(&mut cart.velocity);
-        } else if let Some(p) = self.creatures.projectiles.iter_mut().find(|p| p.id == n) {
-            apply(&mut p.velocity);
-        } else if let Some(b) = self.dragon_fireballs.iter_mut().find(|b| b.id == n) {
-            apply(&mut b.velocity);
-        } else if let Some(t) = self.tridents.iter_mut().find(|t| t.id == n) {
-            apply(&mut t.velocity);
-        } else if let Some(r) = self.rockets.iter_mut().find(|r| r.id == n) {
-            apply(&mut r.velocity);
-        } else if let Some(p) = self
-            .remote
-            .as_mut()
-            .and_then(|r| r.pending_items.get_mut(&id))
-        {
-            apply(&mut p.1);
         }
     }
     fn apply_remote_health(&mut self) {

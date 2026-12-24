@@ -277,14 +277,6 @@ fn read_hooks(root: Ty, data: &mut Tag, k: Key) {
             }
         });
     }
-    // V5123 introduced FLUID_NAME for fluid tick ids.
-    if k >= key(5123, 0) {
-        walk(root, data, k, Ty::FluidName, &mut |name| {
-            if let Some(n) = as_str(Some(name)) {
-                *name = string(&dynamic::namespaced(&n));
-            }
-        });
-    }
 }
 
 fn write_hooks(root: Ty, data: &mut Tag, k: Key) {

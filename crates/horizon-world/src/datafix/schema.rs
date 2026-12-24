@@ -36,7 +36,6 @@ pub enum Ty {
     ItemName,
     EntityName,
     Biome,
-    FluidName,
     Recipe,
     StructureFeature,
     GameEventName,
@@ -210,12 +209,6 @@ impl Walker<'_> {
                     }
                 }
                 self.list_of_field(Ty::BlockName, v, "block_ticks", "i");
-                if k >= key(5123, 0) {
-                    self.list_of_field(Ty::FluidName, v, "fluid_ticks", "i");
-                    if let Some(upgrade) = v.get_mut("UpgradeData") {
-                        self.list_of_field(Ty::FluidName, upgrade, "neighbor_fluid_ticks", "i");
-                    }
-                }
                 if let Some(Tag::List(sections)) = v.get_mut("sections") {
                     for s in sections {
                         if let Some(b) = s.get_mut("biomes") {
@@ -450,7 +443,6 @@ impl Walker<'_> {
             "minecraft:item" | "minecraft:item_frame" | "minecraft:glow_item_frame" => {
                 self.field(Ty::ItemStack, v, "Item");
             }
-            "minecraft:ice_ball" if k >= key(5121, 0) => self.field(Ty::ItemStack, v, "Item"),
             "minecraft:potion" if k < key(4306, 0) => {
                 // V2511_1 renamed the typed field.
                 let field = if k < key(2511, 1) { "Potion" } else { "Item" };

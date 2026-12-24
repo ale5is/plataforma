@@ -18,9 +18,6 @@ use crate::{
     packets::{configuration, play},
 };
 
-mod v26_3;
-mod v26_4;
-
 impl Ids {
     /// The table of a registry tags are sent for, by its name; registries the protocol syncs from the
     /// server's own data (biomes, enchantments, ...) are numbered by that data and alike on both sides.
@@ -54,10 +51,6 @@ pub fn clientbound(
     id: i32,
     payload: &[u8],
 ) -> Result<Option<(i32, Option<Vec<u8>>)>> {
-    // 26.4 has the same clientbound packet layouts and registry ids as 26.4.1.
-    if session.version == ServerVersion::V26_4 {
-        return Ok(Some((id, None)));
-    }
     let Some(ids) = session.version.ids() else {
         return Ok(Some((id, None)));
     };
@@ -80,13 +73,12 @@ pub fn clientbound(
             Some(v1_21_11::world_clocks()),
         )));
     }
-    // Bring older packets forward one release at a time, oldest layout first.
+    // A release at a time: an older server's packets are brought to 26.2's layout first, oldest step first.
     let mut before: Option<Vec<u8>> = None;
     type Step = fn(&Session, State, i32, &[u8]) -> Result<Option<Vec<u8>>>;
-    let steps: [(ServerVersion, Step); 3] = [
+    let steps: [(ServerVersion, Step); 2] = [
         (ServerVersion::V1_21_11, v1_21_11::clientbound),
         (ServerVersion::V26_1, v26_1::clientbound),
-        (ServerVersion::V26_3, v26_3::clientbound),
     ];
     for (from, step) in steps {
         if session.version.at_most(from)
@@ -185,24 +177,20 @@ pub fn clientbound(
             }
             strip_id(p.encode())
         }
-        (State::Play, cb::SET_ENTITY_DATA) => {
+        (State::Play, cb::SET_ENTITY_DATA) if session.version.at_most(ServerVersion::V1_21_11) => {
             let mut p = decode_play(ids, id, payload)?;
             if let play::Clientbound::SetEntityData(d) = &mut p {
                 if session.version.at_most(ServerVersion::V1_21_10) {
                     v1_21_10::entity_data(session, d);
                 }
-                if session.version.at_most(ServerVersion::V1_21_11) {
-                    v1_21_11::entity_data(session, d);
-                }
-                if session.version.at_most(ServerVersion::V26_3) {
-                    v26_3::entity_data(session, d);
-                }
+                v1_21_11::entity_data(session, d);
             }
             strip_id(p.encode())
         }
         (
             State::Play,
-            cb::CONTAINER_SET_CONTENT
+            cb::SET_ENTITY_DATA
+            | cb::CONTAINER_SET_CONTENT
             | cb::CONTAINER_SET_SLOT
             | cb::SET_CURSOR_ITEM
             | cb::SET_PLAYER_INVENTORY
@@ -238,24 +226,11 @@ pub fn serverbound(
             .serverbound_id(state, id)
             .map(|mapped| (mapped, payload)))
     };
-    use packet_ids::play::serverbound as sb;
-    // 26.4 uses the pinned layout except that game rules are still named by identifier.
-    if session.version == ServerVersion::V26_4 {
-        return renumbered(
-            id,
-            if (state, id) == (State::Play, sb::SET_GAME_RULE) {
-                v26_4::game_rule_down(payload)?
-            } else {
-                payload.to_vec()
-            },
-        );
-    }
     let Some(ids) = session.version.ids() else {
         return renumbered(id, payload.to_vec());
     };
+    use packet_ids::play::serverbound as sb;
     match (state, id) {
-        // 26.4.1 names the rule by registry id; every older release by identifier.
-        (State::Play, sb::SET_GAME_RULE) => renumbered(id, v26_4::game_rule_down(payload)?),
         // 26.3 also states where the client was teleported to; 26.2 only the teleport's id.
         (State::Play, sb::ACCEPT_TELEPORTATION) => {
             let mut r = Reader::new(payload);
@@ -347,17 +322,19 @@ fn tags(ids: &Ids, registries: &mut [configuration::RegistryTags]) {
 fn spawn_info(r: &mut Reader) -> Result<play::SpawnInfo> {
     let dimension_type = r.varint()?;
     let dimension = r.string(32767)?;
-    let _seed = r.i64()?;
+    let seed = r.i64()?;
     let game_type = i32::from(r.i8()?);
     let previous = r.i8()?;
-    let _debug = r.bool()?;
+    let debug = r.bool()?;
     let flat = r.bool()?;
     let last_death = <crate::buf::Opt<play::GlobalPos>>::read(r)?;
     Ok(play::SpawnInfo {
         dimension_type,
         dimension,
+        seed,
         game_type,
         previous_game_type: (previous >= 0).then_some(i32::from(previous)),
+        debug,
         flat,
         last_death,
         portal_cooldown: r.varint()?,

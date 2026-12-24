@@ -217,10 +217,9 @@ impl Default for ColumnLayout {
     }
 }
 
-/// Biomes per quart cell, used by noise generation and servers through 26.3.
-pub const BIOME_STRATEGY: Strategy = Strategy::biomes(16);
-/// Biomes per block, as sent by 26.4+ servers and stored in 26.4+ worlds.
-pub const BLOCK_BIOME_STRATEGY: Strategy = Strategy::block_biomes(16);
+/// Biomes are 4x4x4 containers over the biome table (67 entries: a 7-bit
+/// global palette).
+pub const BIOME_STRATEGY: Strategy = Strategy::biomes(8);
 
 /// Bits of the block states' global palette: 16 for vanilla's 35,723 states
 /// (what vanilla servers and clients send), more when content mods add states
@@ -258,24 +257,19 @@ pub fn set_block_states(states: usize) {
 /// biome and one light value), shared by every column that has it, keyed by
 /// (block, biome, light). A tall column is mostly such sections: air with
 /// full sky light above the terrain. Edits copy them (`Arc::make_mut`).
-type SharedSections = std::collections::HashMap<(u32, u32, u8, bool), Arc<Section>>;
+type SharedSections = std::collections::HashMap<(u32, u32, u8), Arc<Section>>;
 static SHARED: std::sync::Mutex<Option<SharedSections>> = std::sync::Mutex::new(None);
 
 /// Replaces the uniform sections of `sections` with the shared ones.
 pub fn share_uniform(sections: &mut [Arc<Section>]) {
-    let key = |s: &Section| -> Option<(u32, u32, u8, bool)> {
+    let key = |s: &Section| -> Option<(u32, u32, u8)> {
         let Light::Uniform(light) = s.light else {
             return None;
         };
         if s.blocks.bits() != 0 || s.biomes.bits() != 0 {
             return None;
         }
-        Some((
-            s.blocks.uniform()?,
-            s.biomes.uniform()?,
-            light,
-            s.biomes.strategy().kind == horizon_core::paletted::Kind::BlockBiomes,
-        ))
+        Some((s.blocks.uniform()?, s.biomes.uniform()?, light))
     };
     let Ok(mut shared) = SHARED.lock() else {
         return;
@@ -440,33 +434,6 @@ impl Default for Section {
     }
 }
 impl Section {
-    /// Biome id at a section-local block index, whether stored per quart or per block.
-    #[inline]
-    pub fn biome_at_block(&self, index: usize) -> u32 {
-        let index = if self.biomes.strategy().entries() == 64 {
-            (index >> 6 & 48) | (index >> 4 & 12) | (index >> 2 & 3)
-        } else {
-            index
-        };
-        self.biomes.get(index)
-    }
-    /// Quart-cell biome values, sampling the centre block when the section stores 26.4 biomes.
-    pub fn quart_biomes(&self, out: &mut [u32; 64]) {
-        if self.biomes.strategy().entries() == 64 {
-            self.biomes.unpack(out);
-            return;
-        }
-        if let Some(v) = self.biomes.uniform() {
-            out.fill(v);
-            return;
-        }
-        for (q, cell) in out.iter_mut().enumerate() {
-            let (x, z, y) = (q & 3, q >> 2 & 3, q >> 4);
-            *cell = self
-                .biomes
-                .get((4 * y + 2) << 8 | (4 * z + 2) << 4 | (4 * x + 2));
-        }
-    }
     #[inline]
     pub fn get(&self, i: usize) -> u32 {
         self.blocks.get(i)
@@ -796,45 +763,18 @@ impl Chunk {
             }
         }
     }
-    /// Biome id at a block position: per-block for 26.4 columns, quart-cell otherwise.
+    /// Biome table index at a block position (`ChunkAccess.getNoiseBiome` with
+    /// the quart y clamped to the column).
     #[inline]
     pub fn biome(&self, x: i32, y: i32, z: i32) -> u16 {
-        let y = (y - self.min_y).clamp(0, self.sections.len() as i32 * 16 - 1);
-        self.sections[(y >> 4) as usize].biome_at_block(index(x, y, z)) as u16
+        let qy = ((y - self.min_y) >> 2).clamp(0, self.sections.len() as i32 * 4 - 1);
+        self.sections[(qy >> 2) as usize]
+            .biomes
+            .get(((qy & 3) << 4 | ((z & 15) >> 2) << 2 | (x & 15) >> 2) as usize) as u16
     }
-    pub fn block_biomes(&self) -> bool {
-        self.block_biomes_at_y(self.min_y)
-    }
-    pub fn block_biomes_at_y(&self, y: i32) -> bool {
-        let index = (y.saturating_sub(self.min_y).max(0) >> 4) as usize;
-        self.sections
-            .get(index)
-            .or_else(|| self.sections.last())
-            .is_some_and(|s| s.biomes.strategy().kind == horizon_core::paletted::Kind::BlockBiomes)
-    }
-    /// Sets one block's biome, expanding a quart palette when necessary.
-    pub fn set_biome_block(&mut self, x: i32, y: i32, z: i32, biome: u16) {
-        let y = y - self.min_y;
-        let section = Arc::make_mut(&mut self.sections[(y >> 4) as usize]);
-        if section.biomes.strategy().kind != horizon_core::paletted::Kind::BlockBiomes {
-            let values: [u32; 4096] = std::array::from_fn(|i| section.biome_at_block(i));
-            section.biomes = PalettedContainer::from_values(BLOCK_BIOME_STRATEGY, &values);
-        }
-        section.biomes.set(index(x, y, z), u32::from(biome));
-    }
-    /// Sets a quart cell (qy counts from the column's bottom). In a 26.4 column,
-    /// the value is repeated into each of the cell's 64 blocks.
+    /// Sets the biome of one quart cell (`qy` counts from the column's bottom).
     pub fn set_biome_cell(&mut self, qx: i32, qy: i32, qz: i32, biome: u16) {
         let section = Arc::make_mut(&mut self.sections[(qy >> 2) as usize]);
-        if section.biomes.strategy().kind == horizon_core::paletted::Kind::BlockBiomes {
-            let [x, y, z] = [qx & 3, qy & 3, qz & 3].map(|q| q * 4);
-            for i in 0..64 {
-                let (dx, dy, dz) = (i & 3, i >> 4, i >> 2 & 3);
-                let at = (y + dy) << 8 | (z + dz) << 4 | (x + dx);
-                section.biomes.set(at as usize, u32::from(biome));
-            }
-            return;
-        }
         section.biomes.set(
             ((qy & 3) << 4 | (qz & 3) << 2 | (qx & 3)) as usize,
             u32::from(biome),
@@ -856,10 +796,6 @@ pub struct SavedProto {
     pub block_entities: Vec<Tag>,
     /// Entities placed by structures, with absolute `Pos`.
     pub entities: Vec<Tag>,
-    /// Quart noise biomes retained while 26.4 block biomes are baked.
-    pub noise_biomes: Option<Vec<horizon_core::paletted::PalettedContainer>>,
-    /// Below-zero retrogen scheduling metadata from the saved proto chunk.
-    pub retrogen: Option<horizon_world::retrogen::BelowZeroRetrogen>,
 }
 
 /// A container's loot table and what Horizon rolled from it. Vanilla keeps
