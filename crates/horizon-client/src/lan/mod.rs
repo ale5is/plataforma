@@ -118,7 +118,9 @@ impl OnlineMode {
     /// an offline name hosts in offline mode.
     pub fn lan() -> Option<Arc<Self>> {
         crate::auth::current()?;
-        Some(Arc::new(Self { prevent_proxy: false }))
+        Some(Arc::new(Self {
+            prevent_proxy: false,
+        }))
     }
 }
 

@@ -16,8 +16,9 @@ use horizon_protocol::{
     PROTOCOL_VERSION,
     connection::{ConnWriter, Connection},
     crypto::{
-        offline_uuid, uuid_string, OPTION_COMPRESSION, OPTION_ENCRYPTION,
+        OPTION_COMPRESSION, OPTION_ENCRYPTION, offline_uuid,
         session::{KeyExchange, Peer, SessionInfo, SessionKeys, Side, public_key_from_der},
+        uuid_string,
     },
     packets::{
         Empty,
@@ -880,8 +881,10 @@ fn login_and_configure(
     // 26.4 applies compression only after the peer acknowledges the option.
     let threshold = shared.config.compression_threshold;
     if threshold >= 0 && !c.is_memory() {
-        c.send(&login::Clientbound::SetupCompression(login::SetupCompression { threshold }).encode())
-            .map_err(e)?;
+        c.send(
+            &login::Clientbound::SetupCompression(login::SetupCompression { threshold }).encode(),
+        )
+        .map_err(e)?;
         c.send(
             &login::Clientbound::ApplyOptions(login::ApplyOptions {
                 options: OPTION_COMPRESSION,
@@ -1680,16 +1683,23 @@ mod tests {
             match login::Clientbound::decode(id, &payload).unwrap() {
                 login::Clientbound::SetupCompression(p) => compression = Some(p.threshold),
                 login::Clientbound::ApplyOptions(p) => {
-                    c.send(&login::Serverbound::OptionsApplied(Empty).encode()).unwrap();
+                    c.send(&login::Serverbound::OptionsApplied(Empty).encode())
+                        .unwrap();
                     if p.options & OPTION_COMPRESSION != 0 {
-                        let threshold = compression.expect("compression threshold precedes ApplyOptions");
+                        let threshold =
+                            compression.expect("compression threshold precedes ApplyOptions");
                         c.set_compression_inbound(threshold);
                         c.set_compression_outbound(threshold);
                     }
                 }
                 login::Clientbound::LoginFinished(p) => {
-                    assert_eq!(p.options & OPTION_ENCRYPTION, 0, "offline test login has no encryption");
-                    c.send(&login::Serverbound::LoginAcknowledged(Empty).encode()).unwrap();
+                    assert_eq!(
+                        p.options & OPTION_ENCRYPTION,
+                        0,
+                        "offline test login has no encryption"
+                    );
+                    c.send(&login::Serverbound::LoginAcknowledged(Empty).encode())
+                        .unwrap();
                     return p.profile;
                 }
                 other => panic!("unexpected login packet {other:?}"),
@@ -1733,8 +1743,13 @@ mod tests {
                     }
                 }
                 login::Clientbound::LoginFinished(p) => {
-                    assert_eq!(p.options & OPTION_ENCRYPTION, 0, "offline transfer test has no encryption");
-                    c.send(&login::Serverbound::LoginAcknowledged(Empty).encode()).unwrap();
+                    assert_eq!(
+                        p.options & OPTION_ENCRYPTION,
+                        0,
+                        "offline transfer test has no encryption"
+                    );
+                    c.send(&login::Serverbound::LoginAcknowledged(Empty).encode())
+                        .unwrap();
                     return Ok(());
                 }
                 login::Clientbound::Disconnect(d) => return Err(d.reason_json),

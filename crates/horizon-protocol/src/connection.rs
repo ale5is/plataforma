@@ -408,7 +408,11 @@ impl Connection {
         self.writer.encrypt = Some(Cfb8::new(key, iv));
     }
     /// Install the independent 26.4 stream keys and IVs.
-    pub fn enable_encryption_keys(&mut self, inbound: (&[u8; 16], &[u8; 16]), outbound: (&[u8; 16], &[u8; 16])) {
+    pub fn enable_encryption_keys(
+        &mut self,
+        inbound: (&[u8; 16], &[u8; 16]),
+        outbound: (&[u8; 16], &[u8; 16]),
+    ) {
         self.enable_inbound_encryption(inbound.0, inbound.1);
         self.enable_outbound_encryption(outbound.0, outbound.1);
     }

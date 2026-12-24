@@ -336,10 +336,14 @@ impl Codec<Vec<u8>> for Rest {
 pub struct RestN<const N: usize>;
 impl<const N: usize> Codec<Vec<u8>> for RestN<N> {
     fn read(r: &mut Reader) -> Result<Vec<u8>> {
-        if r.remaining() > N { return Err(Error::new(format!("payload exceeds {N} bytes"))); }
+        if r.remaining() > N {
+            return Err(Error::new(format!("payload exceeds {N} bytes")));
+        }
         Ok(r.rest().to_vec())
     }
-    fn write(v: &Vec<u8>, w: &mut Writer) { w.bytes(v) }
+    fn write(v: &Vec<u8>, w: &mut Writer) {
+        w.bytes(v)
+    }
 }
 /// Any network NBT tag (`Tag::End` when absent).
 pub struct Nbt;
@@ -384,7 +388,9 @@ impl<T, C: Codec<T>, const N: usize> Codec<Vec<T>> for ListN<C, N> {
     }
     fn write(v: &Vec<T>, w: &mut Writer) {
         w.varint(v.len() as i32);
-        for e in v { C::write(e, w); }
+        for e in v {
+            C::write(e, w);
+        }
     }
 }
 /// ByteBufCodecs.optional(): a boolean presence flag.

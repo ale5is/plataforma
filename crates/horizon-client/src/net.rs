@@ -12,7 +12,10 @@ use horizon_protocol::{
     PROTOCOL_VERSION,
     buf::Reader,
     connection::{ConnReader, ConnWriter, Connection, Counters},
-    crypto::{KeyExchange, OPTION_ENCRYPTION, Peer, SessionInfo, SessionKeys, offline_uuid, public_key_from_der},
+    crypto::{
+        KeyExchange, OPTION_ENCRYPTION, Peer, SessionInfo, SessionKeys, offline_uuid,
+        public_key_from_der,
+    },
     packets::{Empty, configuration as cfg, handshake, login, play},
     registry::Dynamic,
     servers::parse_address,
@@ -721,7 +724,9 @@ fn run(
                     &mut c,
                     p.options,
                     pending_compression,
-                    pending_keys.take_if(|_| p.options & OPTION_ENCRYPTION != 0).as_ref(),
+                    pending_keys
+                        .take_if(|_| p.options & OPTION_ENCRYPTION != 0)
+                        .as_ref(),
                     &response,
                 )
                 .map_err(e)?;

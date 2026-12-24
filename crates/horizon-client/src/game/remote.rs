@@ -5805,7 +5805,11 @@ impl Game<'_> {
             apply(&mut t.velocity);
         } else if let Some(r) = self.rockets.iter_mut().find(|r| r.id == n) {
             apply(&mut r.velocity);
-        } else if let Some(p) = self.remote.as_mut().and_then(|r| r.pending_items.get_mut(&id)) {
+        } else if let Some(p) = self
+            .remote
+            .as_mut()
+            .and_then(|r| r.pending_items.get_mut(&id))
+        {
             apply(&mut p.1);
         }
     }
