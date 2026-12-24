@@ -11,6 +11,7 @@ use horizon_world::nbt::Tag;
 /// Blocks: 16^3 entries; biomes: 4^3 entries per section.
 pub const BLOCKS: usize = 4096;
 pub const BIOMES: usize = 64;
+pub const BLOCK_BIOMES: usize = 4096;
 
 /// Which palette Strategy a container uses.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -19,12 +20,15 @@ pub enum Strategy {
     Blocks,
     /// Strategy.createForBiomes.
     Biomes,
+    /// 26.4's Strategy.createForBiomes: one entry per block.
+    BlockBiomes,
 }
 impl Strategy {
     fn entries(self) -> usize {
         match self {
             Self::Blocks => BLOCKS,
             Self::Biomes => BIOMES,
+            Self::BlockBiomes => BLOCK_BIOMES,
         }
     }
     /// getConfigurationForBitCount: (uses a palette, bits in storage).
@@ -33,7 +37,7 @@ impl Strategy {
             (_, 0) => (true, 0),
             (Self::Blocks, 1..=4) => (true, 4),
             (Self::Blocks, 5..=8) => (true, bits),
-            (Self::Biomes, 1..=3) => (true, bits),
+            (Self::Biomes, 1..=3) | (Self::BlockBiomes, 1..=8) => (true, bits),
             _ => (false, global_bits.max(bits)),
         }
     }

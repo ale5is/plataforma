@@ -846,7 +846,7 @@ packet!(SetCursorItem { item: Option<Stack> => Slot });
 packet!(SetDefaultSpawnPosition { pos: GlobalPos => GlobalPos, yaw: f32 => Float, pitch: f32 => Float });
 packet!(SetEntityData { id: i32 => VarInt, values: Vec<(u8, i32, Value)> => EntityData });
 packet!(SetEntityMotion { id: i32 => VarInt, velocity: [f64; 3] => LpVec3 });
-/// ClientboundAddEntityMotionPacket: an impulse added to the entity's current velocity.
+// ClientboundAddEntityMotionPacket: an impulse added to the entity's current velocity.
 packet!(AddEntityMotion { id: i32 => VarInt, impulse: [f64; 3] => LpVec3 });
 packet!(
     /// ClientboundSetEntityLinkPacket: the entity holding a leashed entity's

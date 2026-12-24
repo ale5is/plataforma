@@ -322,19 +322,17 @@ fn tags(ids: &Ids, registries: &mut [configuration::RegistryTags]) {
 fn spawn_info(r: &mut Reader) -> Result<play::SpawnInfo> {
     let dimension_type = r.varint()?;
     let dimension = r.string(32767)?;
-    let seed = r.i64()?;
+    let _seed = r.i64()?;
     let game_type = i32::from(r.i8()?);
     let previous = r.i8()?;
-    let debug = r.bool()?;
+    let _debug = r.bool()?;
     let flat = r.bool()?;
     let last_death = <crate::buf::Opt<play::GlobalPos>>::read(r)?;
     Ok(play::SpawnInfo {
         dimension_type,
         dimension,
-        seed,
         game_type,
         previous_game_type: (previous >= 0).then_some(i32::from(previous)),
-        debug,
         flat,
         last_death,
         portal_cooldown: r.varint()?,

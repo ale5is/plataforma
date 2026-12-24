@@ -17,8 +17,6 @@ pub enum Kind {
     Blocks,
     /// `Strategy.createForBiomes`: 64 entries, linear palettes up to 3 bits.
     Biomes,
-    /// `Strategy.createForBiomes` in 26.4: 4096 entries, one per block.
-    BlockBiomes,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Strategy {
@@ -47,15 +45,9 @@ impl Strategy {
             global_bits,
         }
     }
-    pub const fn block_biomes(global_bits: u8) -> Self {
-        Self {
-            kind: Kind::BlockBiomes,
-            global_bits,
-        }
-    }
     pub const fn entries(self) -> usize {
         match self.kind {
-            Kind::Blocks | Kind::BlockBiomes => 4096,
+            Kind::Blocks => 4096,
             Kind::Biomes => 64,
         }
     }
@@ -64,7 +56,7 @@ impl Strategy {
             (_, 0) => Config::Single,
             (Kind::Blocks, 1..=4) => Config::List(4),
             (Kind::Blocks, 5..=8) => Config::List(bits),
-            (Kind::Biomes, 1..=3) | (Kind::BlockBiomes, 1..=8) => Config::List(bits),
+            (Kind::Biomes, 1..=3) => Config::List(bits),
             _ => Config::Global,
         }
     }
