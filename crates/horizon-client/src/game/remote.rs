@@ -1085,8 +1085,12 @@ impl Game<'_> {
             level: "minecraft:overworld".into(),
             hashed_seed: 0,
             chunk_format: Arc::new(
-                ChunkFormat::new(&DimensionType::vanilla("minecraft:overworld"), Vec::new(), 7)
-                    .with_noise_biomes(false),
+                ChunkFormat::new(
+                    &DimensionType::vanilla("minecraft:overworld"),
+                    Vec::new(),
+                    7,
+                )
+                .with_noise_biomes(false),
             ),
             decoder: ChunkDecoder::new(),
             view_distance: self.settings.render_distance,
@@ -2217,12 +2221,11 @@ impl Game<'_> {
             r.enchantments = enchantments;
             let bits = ceil_log2(biomes.len());
             let column = r.chunk_format.layout();
-            r.chunk_format =
-                Arc::new(
-                    ChunkFormat::new(&r.dimension, biomes, bits)
-                        .with_noise_biomes(false)
-                        .in_column(column),
-                );
+            r.chunk_format = Arc::new(
+                ChunkFormat::new(&r.dimension, biomes, bits)
+                    .with_noise_biomes(false)
+                    .in_column(column),
+            );
             r.registries = registries;
         }
     }

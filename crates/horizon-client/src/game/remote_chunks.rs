@@ -49,7 +49,10 @@ impl ChunkFormat {
         }
     }
     pub(super) fn with_noise_biomes(self, noise_biomes: bool) -> Self {
-        Self { noise_biomes, ..self }
+        Self {
+            noise_biomes,
+            ..self
+        }
     }
     /// Decodes into chunks of `column`.
     pub(super) fn in_column(self, column: ColumnLayout) -> Self {
@@ -72,7 +75,8 @@ impl ChunkFormat {
         let sections = if self.noise_biomes {
             p.chunk.sections(self.sections, 16, self.biome_bits)
         } else {
-            p.chunk.sections_block_biomes(self.sections, 16, self.biome_bits)
+            p.chunk
+                .sections_block_biomes(self.sections, 16, self.biome_bits)
         }
         .map_err(|e| e.to_string())?;
         let mut chunk = Chunk::with_layout(p.x, p.z, self.column);
