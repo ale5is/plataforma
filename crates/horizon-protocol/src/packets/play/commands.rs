@@ -4,7 +4,7 @@ use crate::{
     Result,
     buf::{Codec, Reader, Writer},
 };
-use horizon_world::nbt::Tag
+use horizon_world::nbt::Tag;
 
 /// One entry of ClientboundCommandsPacket: a literal or an argument node.
 #[derive(Clone, Debug, PartialEq)]

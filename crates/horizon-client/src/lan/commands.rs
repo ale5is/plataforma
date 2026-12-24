@@ -262,13 +262,17 @@ fn fill(
                 )
             }),
             suggestions: if argument {
-                suggestions.get(path.join(" ").as_str()).map(|&(name, values)| {
-                    if name == "minecraft:literal" {
-                        NodeSuggestions::Literal(values.iter().map(|value| (*value).to_owned()).collect())
-                    } else {
-                        NodeSuggestions::Provider(name.to_owned())
-                    }
-                })
+                suggestions
+                    .get(path.join(" ").as_str())
+                    .map(|&(name, values)| {
+                        if name == "minecraft:literal" {
+                            NodeSuggestions::Literal(
+                                values.iter().map(|value| (*value).to_owned()).collect(),
+                            )
+                        } else {
+                            NodeSuggestions::Provider(name.to_owned())
+                        }
+                    })
             } else {
                 None
             },
