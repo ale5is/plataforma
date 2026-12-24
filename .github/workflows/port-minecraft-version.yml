@@ -1,6 +1,8 @@
 name: Audit Minecraft version port (GitHub-hosted Linux)
 
 on:
+  push:
+    branches: [work/port-minecraft-26.4.1-audit]
   pull_request:
     branches: [main]
     paths:
