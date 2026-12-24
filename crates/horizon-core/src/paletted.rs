@@ -1,7 +1,7 @@
-//! Resident `PalettedContainer` of Java Edition 26.3: single-value, linear and
+//! Resident `PalettedContainer` of Java Edition 26.4: single-value, linear and
 //! hash-map palettes with vanilla's bit-width thresholds, and the global
 //! palette beyond them, over `SimpleBitStorage` words (values never span
-//! longs). One container type serves blocks (16^3 entries) and biomes (4^3).
+//! longs). One container type serves blocks and per-block biomes (16^3 entries), and noise biomes (4^3).
 //!
 //! Growth follows `PalettedContainer.onResize`: a full palette asks for one
 //! more bit, the new configuration is built by re-adding the distinct values
@@ -133,7 +133,7 @@ fn write(words: &mut [u64], bits: u8, i: usize, value: u32) {
     words[word] = (words[word] & !(mask(bits) << shift)) | (u64::from(value) << shift);
 }
 /// Values below this are looked up in a table indexed by value once a
-/// palette outgrows the scan: every block state and biome id of 26.3.
+/// palette outgrows the scan: every block state and biome id.
 const DENSE_VALUES: u32 = 1 << 16;
 thread_local! {
     /// `palette_ids`' table: 1 + the id of each value seen, 0 for the others.

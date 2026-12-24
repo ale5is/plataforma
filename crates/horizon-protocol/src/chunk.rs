@@ -560,3 +560,21 @@ mod tests {
         assert!(layers[0].0.is_none() && layers[0].1.is_none());
     }
 }
+
+#[cfg(test)]
+mod block_biome_tests {
+    use super::*;
+
+    #[test]
+    fn per_block_biome_palette_reads_all_4096_entries() {
+        let values: Vec<i32> = (0..4096).map(|i| (i % 7) as i32).collect();
+        let palette = Paletted::from_values(&values, Strategy::BlockBiomes, 8);
+        let mut w = Writer::new();
+        palette.write(&mut w);
+        let mut r = Reader::new(&w.data);
+        let decoded = Paletted::read(&mut r, Strategy::BlockBiomes, 8).unwrap();
+        assert_eq!(decoded, palette);
+        assert_eq!(decoded.get(4095), values[4095]);
+        assert!(r.is_empty());
+    }
+}

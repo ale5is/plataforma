@@ -1084,11 +1084,10 @@ impl Game<'_> {
             dimension: DimensionType::vanilla("minecraft:overworld"),
             level: "minecraft:overworld".into(),
             hashed_seed: 0,
-            chunk_format: Arc::new(ChunkFormat::new(
-                &DimensionType::vanilla("minecraft:overworld"),
-                Vec::new(),
-                7,
-            )),
+            chunk_format: Arc::new(
+                ChunkFormat::new(&DimensionType::vanilla("minecraft:overworld"), Vec::new(), 7)
+                    .with_noise_biomes(false),
+            ),
             decoder: ChunkDecoder::new(),
             view_distance: self.settings.render_distance,
             simulation_distance: self.settings.simulation_distance,
@@ -2219,7 +2218,11 @@ impl Game<'_> {
             let bits = ceil_log2(biomes.len());
             let column = r.chunk_format.layout();
             r.chunk_format =
-                Arc::new(ChunkFormat::new(&r.dimension, biomes, bits).in_column(column));
+                Arc::new(
+                    ChunkFormat::new(&r.dimension, biomes, bits)
+                        .with_noise_biomes(false)
+                        .in_column(column),
+                );
             r.registries = registries;
         }
     }
@@ -2349,7 +2352,7 @@ impl Game<'_> {
             .is_none_or(|r| r.dimension.has_skylight);
         self.streaming.sky_light = has_sky;
         self.streaming.nether_shading = self.dim == Dim::Nether;
-        // The seed in SpawnInfo is already the hashed one the client's BiomeManager holds.
+        // Minecraft 26.4.1 sends a biome per block in each chunk; no seed is sent or needed.
         self.streaming.biome_zoom = horizon_core::biome::BiomeZoom::new(0);
         self.player = None;
         // handleLogin / handleRespawn: LocalPlayer.setPortalCooldown, so a
