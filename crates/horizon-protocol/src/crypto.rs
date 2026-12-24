@@ -5,6 +5,9 @@
 //! needed: CFB8 encrypts the shift register in both directions.
 use sha1::{Digest, Sha1};
 
+pub mod session;
+pub use session::{KeyExchange, OPTION_COMPRESSION, OPTION_ENCRYPTION, Peer, SessionInfo, SessionKeys, Side, public_key_from_der};
+
 mod blocks;
 pub use blocks::Blocks as Aes128;
 use blocks::LANES;
