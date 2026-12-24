@@ -156,9 +156,25 @@ jobs:
           run_rea clientbound_key --jar server-game class net.minecraft.network.protocol.login.ClientboundKeyPacket
           run_rea clientbound_setup_compression --jar server-game class net.minecraft.network.protocol.login.ClientboundSetupCompressionPacket
           run_rea clientbound_add_entity_motion --jar server-game class net.minecraft.network.protocol.game.ClientboundAddEntityMotionPacket
+          run_rea datafixers --jar server-game class net.minecraft.util.datafix.DataFixers
+          run_rea schema_v5116 --jar server-game class net.minecraft.util.datafix.schemas.V5116
+          run_rea schema_v5121 --jar server-game class net.minecraft.util.datafix.schemas.V5121
+          run_rea schema_v5123 --jar server-game class net.minecraft.util.datafix.schemas.V5123
           run_rea clear_level_chunk_heightmaps --jar server-game class net.minecraft.util.datafix.fixes.ClearLevelChunkHeightmapsFix
-          run_rea game_rule_registry_fix --jar server-game class net.minecraft.util.datafix.fixes.GameRuleRegistryFix
+          run_rea command_block_be_custom_name --jar server-game class net.minecraft.util.datafix.fixes.CommandBlockBlockEntityCustomNameFix
+          run_rea command_block_minecart_custom_name --jar server-game class net.minecraft.util.datafix.fixes.CommandBlockMinecartCustomNameFix
+          run_rea default_component_sound_remainder --jar server-game class net.minecraft.util.datafix.fixes.DefaultComponentSoundRemainderFix
+          run_rea fluid_rename --jar server-game class net.minecraft.util.datafix.fixes.FluidRenameFix
+          run_rea locator_bar_icon_style --jar server-game class net.minecraft.util.datafix.fixes.LocatorBarIconStyleFix
+          run_rea move_noise_biomes --jar server-game class net.minecraft.util.datafix.fixes.MoveNoiseBiomesFix
+          run_rea namespaced_string_rename --jar server-game class net.minecraft.util.datafix.fixes.NamespacedStringRenameFix
           run_rea remove_data_component_fix --jar server-game class net.minecraft.util.datafix.fixes.RemoveDataComponentFix
+          run_rea command_source_stack --jar server-game class net.minecraft.commands.CommandSourceStack
+          run_rea command_node --jar server-game class com.mojang.brigadier.tree.ArgumentCommandNode
+          run_rea byte_buf_codecs --jar server-game class net.minecraft.network.codec.ByteBufCodecs
+          run_rea apply_options_search --jar server-game classes ApplyOptions
+          run_rea options_applied_search --jar server-game classes OptionsApplied
+          run_rea add_entity_motion_search --jar server-game classes AddEntityMotion
 
       - name: Produce ranked port report
         if: always()
