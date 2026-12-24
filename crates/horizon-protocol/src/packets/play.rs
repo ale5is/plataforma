@@ -2674,31 +2674,42 @@ mod tests {
         let lock = Serverbound::LockDifficulty(LockDifficulty { locked: true });
         assert_eq!(&lock.encode()[1..], &[1]);
         round_trip(lock, Serverbound::encode, Serverbound::decode);
-        let payload = b"\x01\x18minecraft:keep_inventory\x04true";
-        let entry = GameRuleEntry {
-            name: "minecraft:keep_inventory".into(),
-            value: "true".into(),
-        };
+        let serverbound_payload = b"\x01\x12\x04true";
         let set = Serverbound::SetGameRule(SetGameRule {
-            entries: vec![entry.clone()],
+            entries: vec![SetGameRuleEntry {
+                name: "minecraft:keep_inventory".into(),
+                value: "true".into(),
+            }],
         });
-        assert_eq!(&set.encode()[1..], payload);
+        assert_eq!(&set.encode()[1..], serverbound_payload);
         assert_eq!(
-            Serverbound::decode(crate::ids::play::serverbound::SET_GAME_RULE, payload).unwrap(),
+            Serverbound::decode(
+                crate::ids::play::serverbound::SET_GAME_RULE,
+                serverbound_payload
+            )
+            .unwrap(),
             set
         );
+        let clientbound_payload = b"\x01\x18minecraft:keep_inventory\x04true";
         let values = Clientbound::GameRuleValues(GameRuleValues {
-            entries: vec![entry],
+            entries: vec![GameRuleEntry {
+                name: "minecraft:keep_inventory".into(),
+                value: "true".into(),
+            }],
         });
-        assert_eq!(&values.encode()[1..], payload);
+        assert_eq!(&values.encode()[1..], clientbound_payload);
         assert_eq!(
-            Clientbound::decode(crate::ids::play::clientbound::GAME_RULE_VALUES, payload).unwrap(),
+            Clientbound::decode(
+                crate::ids::play::clientbound::GAME_RULE_VALUES,
+                clientbound_payload
+            )
+            .unwrap(),
             values
         );
         assert!(
             Serverbound::decode(
                 crate::ids::play::serverbound::SET_GAME_RULE,
-                &payload[..payload.len() - 1]
+                &serverbound_payload[..serverbound_payload.len() - 1]
             )
             .is_err()
         );
