@@ -30,6 +30,7 @@ on:
     branches:
       - main
       - feat/controller-gameplay-guide
+      - work/port-minecraft-26.4.1-audit
     paths:
       - ".github/workflows/build-client-package.yml"
       - ".github/scripts/package-pavohorizon-windows.ps1"
