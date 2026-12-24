@@ -1873,7 +1873,7 @@ pub fn encode_proto(
         }
     }
     for (key, value) in [
-        ("Status", string(status.name())),
+        ("status", string(status.name())),
         ("isLightOn", Tag::Byte(0)),
         ("block_entities", Tag::List(proto.block_entities.clone())),
         ("entities", Tag::List(proto.entities.clone())),
@@ -1883,6 +1883,38 @@ pub fn encode_proto(
         ),
     ] {
         put(&mut root.tag, key, value);
+    }
+    if let Some(retrogen) = &proto.retrogen {
+        put(&mut root.tag, "retrogen", retrogen.to_nbt());
+    }
+    if let (Some(noise_biomes), Some(Tag::List(sections))) =
+        (&proto.noise_biomes, root.tag.get_mut("sections"))
+    {
+        for (index, section) in sections.iter_mut().enumerate() {
+            let Some(noise) = noise_biomes.get(index) else {
+                continue;
+            };
+            let packed = noise.pack();
+            let mut fields = vec![(
+                "palette",
+                Tag::List(
+                    packed
+                        .palette
+                        .iter()
+                        .map(|&id| string(&biomes.get(id as u16).name))
+                        .collect(),
+                ),
+            )];
+            if let Some(data) = packed.data {
+                fields.push((
+                    "data",
+                    Tag::LongArray(data.iter().map(|&word| word as i64).collect()),
+                ));
+            }
+            if let Tag::Compound(map) = section {
+                put(map, "noise_biomes", Tag::compound(fields));
+            }
+        }
     }
     root
 }
@@ -1896,7 +1928,7 @@ pub fn decode_proto(
     tables: Option<&SaveTables>,
     layout: ColumnLayout,
 ) -> Option<SavedProto> {
-    let status = ChunkStatus::parse(&text(root.tag.get("Status"))?).ok()?;
+    let status = ChunkStatus::parse(&chunk_status(&root.tag)?).ok()?;
     if !(ChunkStatus::Terrain..ChunkStatus::Full).contains(&status) {
         return None;
     }
@@ -1924,11 +1956,42 @@ pub fn decode_proto(
         Some(Tag::List(list)) => list.clone(),
         _ => Vec::new(),
     };
+    let noise_biomes = root.tag.get("sections").and_then(|tag| {
+        let Tag::List(sections) = tag else {
+            return None;
+        };
+        if !sections.iter().any(|section| section.get("noise_biomes").is_some()) {
+            return None;
+        }
+        let mut noise = vec![PalettedContainer::new(BIOME_STRATEGY, 0); layout.section_count()];
+        for section in sections {
+            let Some(y) = number(section.get("Y")) else {
+                continue;
+            };
+            let Some(index) = layout.section_index(y as i32 * 16) else {
+                continue;
+            };
+            if let Some(palette) = section
+                .get("noise_biomes")
+                .and_then(|tag| biome_palette(tag, biomes, false))
+            {
+                noise[index] = palette;
+            }
+        }
+        Some(noise)
+    });
+    let retrogen = root
+        .tag
+        .get("retrogen")
+        .filter(|_| biome_upgrade(&root.tag).is_none())
+        .and_then(|tag| horizon_world::retrogen::BelowZeroRetrogen::from_nbt(tag).ok());
     Some(SavedProto {
         column,
         decorated: status >= ChunkStatus::Features,
         block_entities: list("block_entities"),
         entities: list("entities"),
+        noise_biomes,
+        retrogen,
     })
 }
 
