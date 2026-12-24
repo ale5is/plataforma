@@ -9,6 +9,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: inspect-minecraft-26.4.1-vanilla-api
+  cancel-in-progress: true
+
 jobs:
   inspect:
     runs-on: ubuntu-latest
@@ -52,6 +56,17 @@ jobs:
             ("server", "net.minecraft.network.protocol.login.ServerboundKeyPacket"),
             ("server", "net.minecraft.network.protocol.login.ServerboundOptionsAppliedPacket"),
             ("server", "net.minecraft.network.protocol.login.ServerboundLoginAcknowledgedPacket"),
+            ("server", "net.minecraft.network.protocol.login.ServerboundHelloPacket"),
+            ("server", "net.minecraft.network.protocol.login.ConnectionOptionsPacket"),
+            ("server", "net.minecraft.util.crypto.SessionKeyExchange"),
+            ("server", "net.minecraft.util.crypto.SessionKeyExchange$ServerSideFactory"),
+            ("server", "net.minecraft.util.crypto.SessionKeyExchange$Side"),
+            ("server", "net.minecraft.util.crypto.SessionCommonInfo"),
+            ("server", "net.minecraft.util.crypto.SessionKeys"),
+            ("server", "net.minecraft.util.crypto.PublicPeerInfo"),
+            ("server", "net.minecraft.util.crypto.StreamCryptoUtils"),
+            ("server", "net.minecraft.util.crypto.StreamCryptoUtils$IVGenerator"),
+            ("server", "net.minecraft.util.crypto.StreamCryptoUtils$IVPair"),
             ("server", "net.minecraft.server.network.ServerLoginPacketListenerImpl"),
             ("server", "net.minecraft.server.network.ServerCommonPacketListenerImpl"),
             ("server", "net.minecraft.network.Connection"),
