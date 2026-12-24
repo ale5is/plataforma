@@ -17,7 +17,9 @@ use crate::{
     Result,
     beehive::BeehiveExt,
     biome::Biomes,
-    chunk::{BIOME_STRATEGY, Chunk, ColumnLayout, Light, Section, block_strategy},
+    chunk::{
+        BIOME_STRATEGY, BLOCK_BIOME_STRATEGY, Chunk, ColumnLayout, Light, Section, block_strategy,
+    },
     mobs::{spawner::SpawnerExt, trial_spawner::TrialSpawnerExt},
     streaming::ChunkGenerator,
 };
@@ -1607,12 +1609,15 @@ pub fn encode_with(
     }
 }
 /// Root keys `encode_with` regenerates; everything else is kept as loaded.
-const GENERATED_KEYS: [&str; 14] = [
+const GENERATED_KEYS: [&str; 17] = [
     "DataVersion",
     "xPos",
     "zPos",
     "yPos",
     "Status",
+    "status",
+    "retrogen",
+    "noise_biomes",
     "LastUpdate",
     "isLightOn",
     "sections",
@@ -1623,6 +1628,56 @@ const GENERATED_KEYS: [&str; 14] = [
     "entities",
     "CarvingMask",
 ];
+fn biome_upgrade(tag: &Tag) -> Option<&Tag> {
+    let retro = tag.get("retrogen")?;
+    let Tag::List(stages) = retro.get("statuses_to_rerun")? else {
+        return None;
+    };
+    if matches!(stages.as_slice(), [stage] if ChunkStatus::from_nbt(stage).ok() == Some(ChunkStatus::Biomes))
+        && ChunkStatus::from_nbt(tag.get("status")?).ok() == Some(ChunkStatus::NoiseBiomes)
+    {
+        retro.get("target_status")
+    } else {
+        None
+    }
+}
+fn chunk_status(tag: &Tag) -> Option<String> {
+    text(
+        biome_upgrade(tag)
+            .or_else(|| tag.get("status"))
+            .or_else(|| tag.get("Status")),
+    )
+}
+fn section_biomes(section: &Tag, biomes: &Biomes, per_block: bool) -> Option<PalettedContainer> {
+    if let Some(tag) = section.get("biomes") {
+        biome_palette(tag, biomes, per_block)
+    } else {
+        biome_palette(section.get("noise_biomes")?, biomes, false)
+    }
+}
+fn biome_palette(tag: &Tag, biomes: &Biomes, per_block: bool) -> Option<PalettedContainer> {
+    let Tag::List(names) = tag.get("palette")? else {
+        return None;
+    };
+    let palette: Vec<u32> = names
+        .iter()
+        .map(|name| match name {
+            Tag::String(name) => u32::from(biomes.id(&name.to_string_lossy())),
+            _ => 0,
+        })
+        .collect();
+    let data = match tag.get("data") {
+        Some(Tag::LongArray(data)) => Some(data.iter().map(|&word| word as u64).collect::<Vec<_>>()),
+        _ => None,
+    };
+    if per_block
+        && let Ok(container) =
+            PalettedContainer::from_packed(BLOCK_BIOME_STRATEGY, palette.clone(), data.as_deref())
+    {
+        return Some(container);
+    }
+    PalettedContainer::from_packed(BIOME_STRATEGY, palette, data.as_deref()).ok()
+}
 pub fn decode(root: &NamedTag, registry: &BlockRegistry, biomes: &Biomes) -> Option<Chunk> {
     decode_with(root, registry, biomes, None, ColumnLayout::VANILLA)
 }
@@ -1635,7 +1690,7 @@ pub fn decode_with(
     tables: Option<&SaveTables>,
     layout: ColumnLayout,
 ) -> Option<Chunk> {
-    if text(root.tag.get("Status")).is_some_and(|s| s != "minecraft:full" && s != "full") {
+    if chunk_status(&root.tag).is_some_and(|s| s != "minecraft:full" && s != "full") {
         return None;
     }
     decode_column(root, registry, biomes, tables, layout)
@@ -1663,6 +1718,7 @@ fn decode_column(
     layout: ColumnLayout,
 ) -> Option<Chunk> {
     let tag = &root.tag;
+    let per_block_biomes = number(tag.get("DataVersion")).is_some_and(|version| version >= 5116);
     let Tag::Int(x) = tag.get("xPos")? else {
         return None;
     };
@@ -1738,31 +1794,8 @@ fn decode_column(
                 target.blocks = blocks;
             }
         }
-        if let Some(b) = section.get("biomes")
-            && let Some(Tag::List(palette)) = b.get("palette")
-        {
-            let ids: Vec<u16> = palette
-                .iter()
-                .map(|p| match p {
-                    Tag::String(s) => biomes.id(&s.to_string_lossy()),
-                    _ => 0,
-                })
-                .collect();
-            let data = match b.get("data") {
-                Some(Tag::LongArray(data)) => {
-                    Some(data.iter().map(|&w| w as u64).collect::<Vec<_>>())
-                }
-                _ => None,
-            };
-            let palette: Vec<u32> = ids.iter().map(|&id| u32::from(id)).collect();
-            let target = Arc::make_mut(&mut chunk.sections[si]);
-            if let Ok(container) =
-                PalettedContainer::from_packed(BIOME_STRATEGY, palette.clone(), data.as_deref())
-            {
-                target.biomes = container;
-            } else if let Some(&first) = palette.first() {
-                target.biomes = PalettedContainer::new(BIOME_STRATEGY, first);
-            }
+        if let Some(container) = section_biomes(section, biomes, per_block_biomes) {
+            Arc::make_mut(&mut chunk.sections[si]).biomes = container;
         }
     }
     let mut extras = ChunkExtras {
