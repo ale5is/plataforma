@@ -7,7 +7,7 @@ on:
       - ".github/workflows/format-port-once.yml"
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   format:
@@ -23,12 +23,17 @@ jobs:
             crates/horizon-client-render/src/chunk.rs \
             crates/horizon-command/src/network.rs \
             crates/horizon-protocol/examples/probe.rs
-      - uses: actions/upload-artifact@v4
-        with:
-          name: formatted-minecraft-26.4.1-files
-          path: |
-            crates/horizon-world/src/worldgen/biome_chunk.rs
-            crates/horizon-client/src/save.rs
-            crates/horizon-client-render/src/chunk.rs
-            crates/horizon-command/src/network.rs
+      - name: Commit the formatting-only changes
+        run: |
+          git config user.name "PavoHorizon CI"
+          git config user.email "pavohorizon-ci@users.noreply.github.com"
+          git add \
+            crates/horizon-world/src/worldgen/biome_chunk.rs \
+            crates/horizon-client/src/save.rs \
+            crates/horizon-client-render/src/chunk.rs \
+            crates/horizon-command/src/network.rs \
             crates/horizon-protocol/examples/probe.rs
+          if ! git diff --cached --quiet; then
+            git commit -m "style: format Minecraft 26.4.1 port files"
+            git push
+          fi
