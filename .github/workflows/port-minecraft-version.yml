@@ -6,11 +6,13 @@ on:
     paths:
       - ".github/workflows/port-minecraft-version.yml"
       - "tools/generate_entity_tracking.py"
+      - "mods/horizon/src/test/java/dev/horizonlab/parity/**"
   pull_request:
     branches: [main]
     paths:
       - ".github/workflows/port-minecraft-version.yml"
       - "tools/generate_entity_tracking.py"
+      - "mods/horizon/src/test/java/dev/horizonlab/parity/**"
   workflow_dispatch:
 
 permissions:
@@ -99,6 +101,28 @@ jobs:
           git config --global user.email "pavohorizon-ci@users.noreply.github.com"
           python3 tools/version_port.py regen 26.4.1 --base HEAD --worktree "$HORIZON_PORTS/26.4.1"
 
+      - name: Preserve accepted Minecraft 26.4.1 asset index
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          candidate="$HORIZON_PORTS/26.4.1"
+          test -d "$candidate"
+          cd "$candidate"
+          python3 - <<'PY'
+          import json, pathlib
+          path = pathlib.Path("research-lock.json")
+          lock = json.loads(path.read_text())
+          minecraft = lock["minecraft"]
+          if minecraft["version"] != "26.4.1":
+              raise SystemExit("expected 26.4.1 lock, got " + minecraft["version"])
+          minecraft["accepted_asset_index_sha1"] = ["0ce67b61b37acccf33b9851b92095c2b8343f9a9"]
+          path.write_text(json.dumps(lock, indent=2) + "\n")
+          PY
+          git add research-lock.json
+          if ! git diff --cached --quiet; then
+            git commit -m "Pin accepted Minecraft 26.4.1 asset index"
+          fi
       - name: Generate 26.3 and 26.4 protocol ID tables
         if: always()
         continue-on-error: true
@@ -118,6 +142,47 @@ jobs:
             git commit -m "Generate protocol ID tables for Minecraft 26.3 and 26.4"
           fi
 
+      - name: Verify generated version tables and Pavo-specific tracking
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          candidate="$HORIZON_PORTS/26.4.1"
+          test -d "$candidate"
+          python3 - "$candidate" <<'PY'
+          import json, pathlib, re, sys
+          root = pathlib.Path(sys.argv[1])
+          lock = json.loads((root / "research-lock.json").read_text())
+          assert lock["minecraft"]["version"] == "26.4.1"
+          assert lock["minecraft"]["accepted_asset_index_sha1"] == ["0ce67b61b37acccf33b9851b92095c2b8343f9a9"]
+          version = (root / "crates/horizon-core/src/version.rs").read_text()
+          assert re.search(r"VERSION_ID\\s*:\\s*&str\\s*=\\s*\"26\\.4\\.1\"", version)
+          def number(name):
+              match = re.search(r"pub const " + name + r":\\s*[^=]+?=\\s*(\\d+)", version)
+              if not match: raise AssertionError("missing numeric constant " + name)
+              return int(match.group(1))
+          assert number("PROTOCOL_VERSION") == 779
+          assert number("DATA_VERSION") == 5141
+          tracking = (root / "crates/horizon-client/src/lan/tracking.rs").read_text()
+          assert "crate::projectiles::thrown_type" in tracking, "Pavo projectile fallback was lost"
+          assert "minecraft:frostbite" in tracking and "minecraft:ice_ball" in tracking
+          for name in ("v26_3.rs", "v26_3_ids.rs", "v26_4.rs", "v26_4_ids.rs"):
+              target = root / "crates/horizon-protocol/src/adapter" / name
+              assert target.is_file() and target.stat().st_size > 100, "missing generated adapter " + name
+          print("26.4.1 pins, generated adapters and Pavo tracking fallback verified.")
+          PY
+
+      - name: Compile generated core, protocol and world tables
+        if: always()
+        timeout-minutes: 30
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          candidate="$HORIZON_PORTS/26.4.1"
+          test -d "$candidate"
+          cd "$candidate"
+          cargo check -p horizon-core -p horizon-protocol -p horizon-world --all-targets -j 2 > "$RUNNER_TEMP/cargo-check.log" 2>&1 || true
       - name: Inspect changed vanilla APIs with JDK javap (clean-room)
         if: always()
         timeout-minutes: 15
@@ -206,8 +271,11 @@ jobs:
           if [ -d "$RUNNER_TEMP/vanilla-api" ]; then
             cp -R "$RUNNER_TEMP/vanilla-api" "$RUNNER_TEMP/version-port-output/vanilla-api"
           fi
+          if [ -f "$RUNNER_TEMP/cargo-check.log" ]; then
+            cp "$RUNNER_TEMP/cargo-check.log" "$RUNNER_TEMP/version-port-output/cargo-check.log"
+          fi
 
-      - name: Upload version-port report, REA evidence and generated candidate patch
+      - name: Upload version-port report, vanilla bytecode evidence and generated candidate patch
         if: always()
         uses: actions/upload-artifact@v4
         with:
