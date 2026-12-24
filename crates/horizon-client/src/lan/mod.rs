@@ -100,36 +100,25 @@ pub enum Out {
 pub type LoginGate =
     Arc<dyn Fn(SocketAddr, u128, &str) -> Option<horizon_world::nbt::Tag> + Send + Sync>;
 
-/// online-mode=true: the key pair the server made at startup
-/// (MinecraftServer.initializeKeyPair) and how players are verified.
+/// online-mode=true: whether players are verified with the session service.
+/// 26.4 uses an ephemeral X25519 exchange per connection; there is no server
+/// RSA key pair to persist or generate at startup.
 pub struct OnlineMode {
-    pub key: horizon_protocol::rsa::RsaPrivateKey,
-    /// The public key as X.509 (PublicKey.getEncoded), sent in the hello.
-    pub public_der: Vec<u8>,
     /// prevent-proxy-connections: the session service also checks the address.
     pub prevent_proxy: bool,
 }
 
 impl OnlineMode {
-    /// MinecraftServer.initializeKeyPair.
+    /// Keep the server configuration API; 26.4 creates its ephemeral key per login.
     pub fn generate(prevent_proxy: bool) -> Result<Self, String> {
-        let key = horizon_protocol::rsa::RsaPrivateKey::generate(1024)
-            .map_err(|e| format!("Failed to generate key pair: {e}"))?;
-        Ok(Self {
-            public_der: key.public_der(),
-            key,
-            prevent_proxy,
-        })
+        Ok(Self { prevent_proxy })
     }
     /// IntegratedServer.initServer (`setUsesAuthentication(true)`): a LAN or
     /// friends world authenticates its guests when the host is signed in;
     /// an offline name hosts in offline mode.
     pub fn lan() -> Option<Arc<Self>> {
         crate::auth::current()?;
-        Self::generate(false)
-            .map_err(|e| log::warn!("LAN stays in offline mode: {e}"))
-            .ok()
-            .map(Arc::new)
+        Some(Arc::new(Self { prevent_proxy: false }))
     }
 }
 
