@@ -1,0 +1,99 @@
+name: Inspect Minecraft 26.4.1 vanilla API (temporary)
+
+on:
+  push:
+    branches: [work/port-minecraft-26.4.1-audit]
+    paths:
+      - ".github/workflows/inspect-26.4.1-api.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      HORIZON_VERSIONS: ${{ github.workspace }}/../../_temp/horizon-versions
+      HORIZON_SHARED_LOCAL: ${{ github.workspace }}/../../_temp/horizon-shared
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "25"
+      - name: Prepare official Mojang inputs
+        run: |
+          set -euo pipefail
+          python3 tools/version_port.py prepare 26.3 --download -j 2
+          python3 tools/version_port.py prepare 26.4 --download -j 2
+          python3 tools/version_port.py prepare 26.4.1 --download -j 2
+      - name: Inspect changed vanilla classes
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/vanilla-api"
+          python3 - <<'PY'
+          import json, pathlib, subprocess, os, re
+          root = pathlib.Path.cwd()
+          prepared = json.loads((root / ".local/minecraft/26.4.1/prepared.json").read_text())
+          output = pathlib.Path(os.environ["RUNNER_TEMP"]) / "vanilla-api"
+          output.mkdir(parents=True, exist_ok=True)
+          server = root / prepared["jars"]["server"]
+          client = root / prepared["jars"]["client"]
+          classes = [
+            ("server", "net.minecraft.network.protocol.login.ClientboundKeyPacket"),
+            ("server", "net.minecraft.network.protocol.login.ClientboundSetupCompressionPacket"),
+            ("server", "net.minecraft.network.protocol.login.ClientboundApplyOptionsPacket"),
+            ("server", "net.minecraft.network.protocol.login.ClientboundLoginFinishedPacket"),
+            ("server", "net.minecraft.network.protocol.login.ServerboundKeyPacket"),
+            ("server", "net.minecraft.network.protocol.login.ServerboundOptionsAppliedPacket"),
+            ("server", "net.minecraft.network.protocol.login.ServerboundLoginAcknowledgedPacket"),
+            ("server", "net.minecraft.server.network.ServerLoginPacketListenerImpl"),
+            ("server", "net.minecraft.server.network.ServerCommonPacketListenerImpl"),
+            ("server", "net.minecraft.network.Connection"),
+            ("client", "net.minecraft.client.multiplayer.ClientLoginPacketListenerImpl"),
+            ("client", "net.minecraft.client.multiplayer.ClientHandshakePacketListenerImpl"),
+            ("server", "net.minecraft.network.protocol.game.ServerboundSetGameRulePacket"),
+            ("server", "net.minecraft.network.protocol.game.ServerboundSetGameRulePacket$Entry"),
+            ("server", "net.minecraft.network.protocol.game.ClientboundGameRuleValuesPacket"),
+            ("server", "net.minecraft.network.protocol.game.ClientboundAddEntityMotionPacket"),
+            ("server", "net.minecraft.network.protocol.game.ClientboundExplodePacket"),
+            ("server", "net.minecraft.network.protocol.game.ClientboundLoginPacket"),
+            ("server", "net.minecraft.network.protocol.game.ClientboundRespawnPacket"),
+            ("server", "net.minecraft.network.protocol.game.ClientboundLevelChunkWithLightPacket"),
+            ("server", "net.minecraft.world.level.chunk.LevelChunkSection"),
+            ("server", "net.minecraft.world.level.chunk.PalettedContainer"),
+            ("server", "net.minecraft.world.level.biome.BiomeManager"),
+            ("server", "net.minecraft.world.level.biome.BiomeResolver"),
+            ("server", "net.minecraft.world.level.chunk.storage.ChunkSerializer"),
+            ("server", "net.minecraft.world.level.chunk.storage.SerializableChunkData"),
+            ("server", "net.minecraft.world.level.chunk.status.ChunkStatus"),
+            ("server", "net.minecraft.world.level.levelgen.NoiseBasedChunkGenerator"),
+            ("server", "net.minecraft.world.level.biome.BiomeSources"),
+            ("server", "net.minecraft.world.level.gamerules.GameRule"),
+            ("server", "net.minecraft.world.flag.FeatureFlags"),
+            ("server", "net.minecraft.world.flag.FeatureFlagSet"),
+            ("server", "net.minecraft.network.codec.ByteBufCodecs"),
+          ]
+          for side, name in classes:
+              jar = server if side == "server" else client
+              safe = re.sub(r"[^A-Za-z0-9_.-]", "_", name)
+              result = subprocess.run(["javap", "-classpath", str(jar), "-p", "-c", name],
+                                      capture_output=True, text=True)
+              (output / f"{safe}.txt").write_text(result.stdout + result.stderr)
+          for side, jar in (("server", server), ("client", client)):
+              result = subprocess.run(["jar", "tf", str(jar)], capture_output=True, text=True)
+              matches = [line for line in result.stdout.splitlines()
+                         if re.search(r"(LoginPacket|KeyPacket|Options|AddEntityMotion|Explode|GameRule|LevelChunkSection|Biome|ChunkSerializer|ChunkStatus|datafix/fixes/)", line)]
+              (output / f"{side}-class-index-matches.txt").write_text("\n".join(matches) + "\n")
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: minecraft-26.4.1-vanilla-api
+          path: ${{ runner.temp }}/vanilla-api
+          if-no-files-found: error
+          retention-days: 14
