@@ -237,12 +237,20 @@ pub(super) fn register(out: &mut Vec<(Key, FixFn)>) {
     }));
     out.push((key(5116, 0), |cx| cx.each(Ty::Chunk, move_noise_biomes)));
     // 5117 and the options part of 5121 migrate options.txt, which the server data fixer does not read.
-    out.push((key(5122, 0), |cx| cx.each_out(Ty::Chunk, blending_data_5122)));
+    out.push((key(5122, 0), |cx| {
+        cx.each_out(Ty::Chunk, blending_data_5122)
+    }));
     // V5123 adds FLUID_NAME to the chunk schema, then removes obsolete flowing fluid ids.
-    out.push((key(5123, 0), |cx| cx.each_out(Ty::Chunk, rename_fluid_ticks)));
-    out.push((key(5125, 0), |cx| cx.each_out(Ty::DataComponents, default_component_sounds)));
+    out.push((key(5123, 0), |cx| {
+        cx.each_out(Ty::Chunk, rename_fluid_ticks)
+    }));
+    out.push((key(5125, 0), |cx| {
+        cx.each_out(Ty::DataComponents, default_component_sounds)
+    }));
     // V5138 is SAME_NAMESPACED: no type changes, only the fix below.
-    out.push((key(5138, 0), |cx| cx.each(Ty::Chunk, clear_level_chunk_heightmaps)));
+    out.push((key(5138, 0), |cx| {
+        cx.each(Ty::Chunk, clear_level_chunk_heightmaps)
+    }));
 }
 
 fn clear_level_chunk_heightmaps(c: &mut Tag) {

@@ -6,7 +6,10 @@
 use sha1::{Digest, Sha1};
 
 pub mod session;
-pub use session::{KeyExchange, OPTION_COMPRESSION, OPTION_ENCRYPTION, Peer, SessionInfo, SessionKeys, Side, public_key_from_der};
+pub use session::{
+    KeyExchange, OPTION_COMPRESSION, OPTION_ENCRYPTION, Peer, SessionInfo, SessionKeys, Side,
+    public_key_from_der,
+};
 
 mod blocks;
 pub use blocks::Blocks as Aes128;
