@@ -855,6 +855,10 @@ pub struct SavedProto {
     pub block_entities: Vec<Tag>,
     /// Entities placed by structures, with absolute `Pos`.
     pub entities: Vec<Tag>,
+    /// Quart noise biomes retained while 26.4 block biomes are baked.
+    pub noise_biomes: Option<Vec<horizon_core::paletted::PalettedContainer>>,
+    /// Below-zero retrogen scheduling metadata from the saved proto chunk.
+    pub retrogen: Option<horizon_world::retrogen::BelowZeroRetrogen>,
 }
 
 /// A container's loot table and what Horizon rolled from it. Vanilla keeps
