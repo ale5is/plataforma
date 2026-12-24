@@ -141,35 +141,44 @@ impl ChunkFormat {
             return;
         }
         let offset = (self.min_y - self.column.min_y()).div_euclid(16);
-        // Biome table index per quart cell of the dimension's own sections.
-        let biome_cells: Vec<[u32; 64]> = biomes
+        // Preserve 26.4's per-block biome palette. Older noise-biome containers
+        // remain quart-cell palettes and are retained only for compatible servers.
+        let biome_values: Vec<Vec<u32>> = biomes
             .iter()
             .map(|b| {
-                std::array::from_fn(|j| {
-                    // The Pavo renderer still stores quart-cell biomes. For 26.4's
-                    // per-block palette, sample the centre block of each 4x4x4 cell.
-                    let raw = if self.noise_biomes {
-                        b.get(j)
-                    } else {
-                        let (x, z, y) = (j & 3, (j >> 2) & 3, j >> 4);
-                        b.get(((4 * y + 2) << 8) | ((4 * z + 2) << 4) | (4 * x + 2))
-                    };
-                    u32::from(self.biome_map.get(raw as usize).copied().unwrap_or(0))
-                })
+                let count = if self.noise_biomes { 64 } else { 4096 };
+                (0..count)
+                    .map(|i| {
+                        let raw = b.get(i);
+                        u32::from(self.biome_map.get(raw as usize).copied().unwrap_or(0))
+                    })
+                    .collect()
             })
             .collect();
-        let last = biome_cells.len() - 1;
+        let last = biome_values.len() - 1;
         for si in 0..self.column.sections() as i32 {
             let i = si - offset;
-            let cells = if (0..biome_cells.len() as i32).contains(&i) {
-                biome_cells[i as usize]
+            let values = if (0..biome_values.len() as i32).contains(&i) {
+                biome_values[i as usize].clone()
             } else {
-                let (edge, layer) = if i < 0 { (0, 0) } else { (last, 3) };
-                std::array::from_fn(|j| biome_cells[edge][layer * 16 + j % 16])
+                let (edge, layer) = if i < 0 {
+                    (0, 0)
+                } else {
+                    (last, if self.noise_biomes { 3 } else { 15 })
+                };
+                let row = if self.noise_biomes { 16 } else { 256 };
+                (0..if self.noise_biomes { 64 } else { 4096 })
+                    .map(|j| biome_values[edge][layer * row + j % row])
+                    .collect()
             };
-            let mut container = PalettedContainer::from_values(BIOME_STRATEGY, &cells);
+            let strategy = if self.noise_biomes {
+                BIOME_STRATEGY
+            } else {
+                BLOCK_BIOME_STRATEGY
+            };
+            let mut container = PalettedContainer::from_values(strategy, &values);
             if let Some(v) = container.uniform() {
-                container = PalettedContainer::new(BIOME_STRATEGY, v);
+                container = PalettedContainer::new(strategy, v);
             }
             Arc::make_mut(&mut chunk.sections[si as usize]).biomes = container;
         }
