@@ -1735,9 +1735,11 @@ mod tests {
             match login::Clientbound::decode(id, &payload).unwrap() {
                 login::Clientbound::SetupCompression(p) => compression = Some(p.threshold),
                 login::Clientbound::ApplyOptions(p) => {
-                    c.send(&login::Serverbound::OptionsApplied(Empty).encode()).unwrap();
+                    c.send(&login::Serverbound::OptionsApplied(Empty).encode())
+                        .unwrap();
                     if p.options & OPTION_COMPRESSION != 0 {
-                        let threshold = compression.expect("compression threshold precedes ApplyOptions");
+                        let threshold =
+                            compression.expect("compression threshold precedes ApplyOptions");
                         c.set_compression_inbound(threshold);
                         c.set_compression_outbound(threshold);
                     }
