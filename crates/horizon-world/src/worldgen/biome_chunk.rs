@@ -4,6 +4,7 @@ use horizon_core::{
     biome::BiomeZoom,
     position::{BlockPos, ChunkPos},
 };
+use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
 
 const FIDDLE_A: i64 = 6364136223846793005;
@@ -134,9 +135,6 @@ fn index(x: i32, y: i32, z: i32) -> usize {
     (((y & 3) << 4) | ((z & 3) << 2) | (x & 3)) as usize
 }
 
-/// A chunk's baked 16×16×16 biome sections, compact until the client-side
-/// paletted section is made.
-#[derive(Clone, Debug)]
 pub struct BlockBiomeChunk<T> {
     position: ChunkPos,
     min_y: i32,
@@ -223,6 +221,189 @@ fn pack_indices<const BITS: usize>(indices: &[u8; 4096]) -> Box<[u8]> {
                 .fold(0, |byte, &index| byte << BITS | index)
         })
         .collect()
+}
+#[derive(Debug, PartialEq, Eq)]
+pub enum BiomeFillError<E> {
+    InvalidBounds,
+    Resolve(E),
+}
+impl<E: std::fmt::Display> std::fmt::Display for BiomeFillError<E> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::InvalidBounds => f.write_str("biome generation bounds are outside the chunk"),
+            Self::Resolve(error) => error.fmt(f),
+        }
+    }
+}
+impl<E: std::error::Error + 'static> std::error::Error for BiomeFillError<E> {}
+impl<T: Clone> BiomeChunk<T> {
+    /// Move this chunk `[dx, dz]` chunks (a chunk standing in for an alias of itself).
+    pub(crate) fn shift_chunks(&mut self, [dx, dz]: [i32; 2]) {
+        self.position = ChunkPos::new(self.position.x + dx, self.position.z + dz);
+    }
+    /// The heap bytes of its quart cells.
+    pub fn heap_bytes(&self) -> usize {
+        self.values.capacity() * std::mem::size_of::<[T; 64]>() + self.slots.capacity()
+    }
+    /// A chunk's biome values use the same supported vertical bounds as terrain.
+    /// Each section stores a dense 4×4×4 array; palette/network codecs are separate.
+    pub fn new(
+        position: ChunkPos,
+        min_y: i32,
+        height: i32,
+        default: T,
+    ) -> Result<Self, HeightmapError> {
+        Heightmap::new(HeightmapType::WorldSurfaceWg, min_y, height)?;
+        let quart_bottom = min_y >> 2;
+        let section: [T; 64] = std::array::from_fn(|_| default.clone());
+        Ok(Self {
+            position,
+            min_y,
+            height,
+            quart_bottom,
+            quart_top: quart_bottom + (height >> 2) - 1,
+            values: vec![section],
+            slots: vec![0; (height / 16) as usize],
+        })
+    }
+    /// The chunk coordinates of this biome chunk.
+    #[inline]
+    pub fn position(&self) -> ChunkPos {
+        self.position
+    }
+    /// The lowest block Y stored by this biome chunk.
+    #[inline]
+    pub(crate) fn min_y(&self) -> i32 {
+        self.min_y
+    }
+    /// The vertical block span stored by this biome chunk.
+    #[inline]
+    pub(crate) fn height(&self) -> i32 {
+        self.height
+    }
+    pub fn section(&self, index: usize) -> Option<&[T; 64]> {
+        Some(&self.values[usize::from(*self.slots.get(index)?)])
+    }
+    pub fn set_section(&mut self, index: usize, values: [T; 64]) -> bool
+    where
+        T: PartialEq,
+    {
+        if index >= self.slots.len() {
+            return false;
+        }
+        self.store(index, values);
+        true
+    }
+    /// Points section `index` at `values`, shared with any equal section.
+    /// `values` keeps only what some section points at.
+    fn store(&mut self, index: usize, values: [T; 64])
+    where
+        T: PartialEq,
+    {
+        let old = self.slots[index];
+        let shared = self.slots.iter().filter(|&&slot| slot == old).count() > 1;
+        if let Some(slot) = self.values.iter().position(|held| *held == values) {
+            self.slots[index] = slot as u8;
+            if !shared && slot != usize::from(old) {
+                // Nothing points at `old` now: the last entry takes its place.
+                self.values.swap_remove(usize::from(old));
+                let moved = self.values.len() as u8;
+                for slot in &mut self.slots {
+                    if *slot == moved {
+                        *slot = old;
+                    }
+                }
+            }
+        } else if shared {
+            self.slots[index] = self.values.len() as u8;
+            self.values.reserve_exact(1);
+            self.values.push(values);
+        } else {
+            self.values[usize::from(old)] = values;
+        }
+    }
+    /// Vanilla clamps quart Y to the chunk and wraps X/Z to the local 4×4 grid.
+    /// The caller is responsible for selecting the chunk containing X/Z.
+    #[inline]
+    pub fn noise_biome(&self, quart: [i32; 3]) -> &T {
+        let y = quart[1]
+            .wrapping_sub(self.quart_bottom)
+            .clamp(0, self.quart_top - self.quart_bottom);
+        let slot = usize::from(self.slots[(y >> 2) as usize]);
+        &self.values[slot][index(quart[0], y, quart[2])]
+    }
+    /// The quart Ys `noise_biome` clamps to: the lowest and the highest.
+    pub fn quart_range(&self) -> (i32, i32) {
+        (self.quart_bottom, self.quart_top)
+    }
+    /// Fill noise biomes within the generation accessor. Sections are
+    /// visited bottom to top; each resolver sees X/Y/Z loop order. A failed
+    /// section retains its previous values while earlier sections stay committed.
+    /// This does not decorate the resolver with blending or below-zero retrogen.
+    pub fn fill<E>(
+        &mut self,
+        min_y: i32,
+        max_y: i32,
+        mut resolve: impl FnMut([i32; 3]) -> Result<T, E>,
+    ) -> Result<(), BiomeFillError<E>>
+    where
+        T: PartialEq,
+    {
+        self.fill_using_chunk(min_y, max_y, |quart, _| resolve(quart))
+    }
+    /// Decorate candidate sampling with the pinned below-zero biome policy.
+    /// `upgrading` is captured once for this fill, as at native resolver creation.
+    /// Keys describe holder identity; unkeyed/direct values must return `None`.
+    pub fn fill_with_retrogen<E>(
+        &mut self,
+        min_y: i32,
+        max_y: i32,
+        upgrading: bool,
+        resolve: impl FnMut([i32; 3]) -> Result<T, E>,
+        biome_key: impl Fn(&T) -> Option<&str>,
+    ) -> Result<(), BiomeFillError<E>>
+    where
+        T: PartialEq,
+    {
+        let mut resolver = crate::retrogen::RetrogenBiomeResolver::new(upgrading, resolve);
+        self.fill_using_chunk(min_y, max_y, |quart, chunk| {
+            resolver.sample(quart, &biome_key, |old| Ok(chunk.noise_biome(old).clone()))
+        })
+    }
+    fn fill_using_chunk<E>(
+        &mut self,
+        min_y: i32,
+        max_y: i32,
+        mut resolve: impl FnMut([i32; 3], &Self) -> Result<T, E>,
+    ) -> Result<(), BiomeFillError<E>>
+    where
+        T: PartialEq,
+    {
+        if min_y < self.min_y || max_y >= self.min_y + self.height || min_y > max_y {
+            return Err(BiomeFillError::InvalidBounds);
+        }
+        // NoiseBiomeChunk.fillSections uses the accessor's section count as
+        // the exclusive index, even when its first section is above ours.
+        let start = ((min_y >> 4) - (self.min_y >> 4)) as usize;
+        let count = ((max_y >> 4) - (min_y >> 4) + 1) as usize;
+        for section in start..count {
+            let section_y = (self.min_y >> 4) + section as i32;
+            let mut values = self.values[usize::from(self.slots[section])].clone();
+            fill_section_at(
+                self.position.x.wrapping_shl(2),
+                self.position.z.wrapping_shl(2),
+                section_y,
+                &mut values,
+                |quart| resolve(quart, self),
+            )
+            .map_err(BiomeFillError::Resolve)?;
+            self.store(section, values);
+        }
+        // A section added and merged away again leaves room behind.
+        self.values.shrink_to_fit();
+        Ok(())
+    }
+}
 
 impl<T: Clone + PartialEq> BlockBiomeChunk<T> {
     pub fn heap_bytes(&self) -> usize {
@@ -545,6 +726,12 @@ fn fill_section_at<T, E>(
     }
     Ok(())
 }
+fn index(x: i32, y: i32, z: i32) -> usize {
+    (((y & 3) << 4) | ((z & 3) << 2) | (x & 3)) as usize
+}
+
+/// Resident biome sections shared by decoration selection and block biome zoom.
+/// The seed is already obfuscated, as for `BiomeZoom` and the client protocol.
 
 /// Resident biome sections shared by decoration selection and block biome zoom.
 /// The seed is already obfuscated, as for `BiomeZoom` and the client protocol.
@@ -628,3 +815,4 @@ impl<T: Clone> BiomeRegion<T> {
             .collect())
     }
 }
+
