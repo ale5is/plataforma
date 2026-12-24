@@ -7,12 +7,6 @@ on:
       - ".github/workflows/port-minecraft-version.yml"
       - "tools/generate_entity_tracking.py"
       - "mods/horizon/src/test/java/dev/horizonlab/parity/**"
-  pull_request:
-    branches: [main]
-    paths:
-      - ".github/workflows/port-minecraft-version.yml"
-      - "tools/generate_entity_tracking.py"
-      - "mods/horizon/src/test/java/dev/horizonlab/parity/**"
   workflow_dispatch:
 
 permissions:
@@ -76,6 +70,11 @@ jobs:
           print(f"Verified {target.name} ({len(data)} bytes)")
           PY
 
+      - name: Install Linux dependencies for command parity probe
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libasound2-dev libudev-dev
       - name: Prepare authenticated Mojang vanilla inputs
         shell: bash
         run: |
@@ -182,7 +181,7 @@ jobs:
           candidate="$HORIZON_PORTS/26.4.1"
           test -d "$candidate"
           cd "$candidate"
-          cargo check -p horizon-core -p horizon-protocol -p horizon-world --all-targets -j 2 > "$RUNNER_TEMP/cargo-check.log" 2>&1 || true
+          CARGO_TARGET_DIR="$candidate/.local/port-target" cargo check -p horizon-core -p horizon-protocol -p horizon-world --all-targets -j 2 > "$RUNNER_TEMP/cargo-check.log" 2>&1 || true
       - name: Inspect changed vanilla APIs with JDK javap (clean-room)
         if: always()
         timeout-minutes: 15
@@ -206,12 +205,20 @@ jobs:
             ("server", "net.minecraft.commands.Commands"),
             ("server", "net.minecraft.commands.CommandBuildContext"),
             ("server", "net.minecraft.commands.CommandSourceStack"),
+            ("server", "net.minecraft.commands.suggestions.SuggestionProviders"),
+            ("server", "net.minecraft.commands.suggestions.CustomSuggestion"),
+            ("server", "net.minecraft.commands.suggestions.SerializableCustomSuggestion"),
             ("server", "net.minecraft.network.protocol.game.ClientboundCommandsPacket"),
-            ("server", "net.minecraft.network.protocol.login.ClientboundKeyPacket"),
-            ("server", "net.minecraft.network.protocol.login.ClientboundSetupCompressionPacket"),
+            ("server", "net.minecraft.network.protocol.game.ClientboundCommandsPacket$ArgumentNodeStubWithSuggestion"),
             ("server", "net.minecraft.network.protocol.game.ServerboundSetGameRulePacket"),
+            ("server", "net.minecraft.network.protocol.game.ServerboundSetGameRulePacket$Entry"),
             ("server", "net.minecraft.network.protocol.game.ClientboundGameRuleValuesPacket"),
             ("server", "net.minecraft.network.protocol.game.ClientboundAddEntityMotionPacket"),
+            ("server", "net.minecraft.network.protocol.game.ClientPacketListener"),
+            ("server", "net.minecraft.network.protocol.login.ClientboundKeyPacket"),
+            ("server", "net.minecraft.network.protocol.login.ClientboundSetupCompressionPacket"),
+            ("server", "net.minecraft.network.protocol.login.ClientboundApplyOptionsPacket"),
+            ("server", "net.minecraft.network.protocol.login.ServerboundOptionsAppliedPacket"),
             ("server", "net.minecraft.util.datafix.DataFixers"),
             ("server", "net.minecraft.util.datafix.schemas.V5116"),
             ("server", "net.minecraft.util.datafix.schemas.V5121"),
@@ -225,10 +232,15 @@ jobs:
             ("server", "net.minecraft.util.datafix.fixes.MoveNoiseBiomesFix"),
             ("server", "net.minecraft.util.datafix.fixes.NamespacedStringRenameFix"),
             ("server", "net.minecraft.util.datafix.fixes.RemoveDataComponentFix"),
-            ("server", "net.minecraft.world.item.component.DispenseBehavior"),
+            ("server", "net.minecraft.core.dispenser.DispenseBehavior"),
+            ("server", "net.minecraft.core.dispenser.DispenseBehaviorTypes"),
+            ("server", "net.minecraft.core.dispenser.DispenseBehaviorIds"),
             ("server", "net.minecraft.world.item.component.Consumable"),
-            ("server", "net.minecraft.world.item.component.Equippable"),
-            ("server", "net.minecraft.world.level.GameRules"),
+            ("server", "net.minecraft.world.item.equipment.Equippable"),
+            ("server", "net.minecraft.world.level.gamerules.GameRules"),
+            ("server", "net.minecraft.world.level.gamerules.GameRule"),
+            ("server", "net.minecraft.world.flag.FeatureFlags"),
+            ("server", "net.minecraft.world.flag.FeatureFlagSet"),
             ("server", "net.minecraft.network.codec.ByteBufCodecs"),
           ]
           for side, name in classes:
