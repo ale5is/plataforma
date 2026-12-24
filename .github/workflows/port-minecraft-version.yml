@@ -1,0 +1,123 @@
+name: Audit Minecraft version port (GitHub-hosted Linux)
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - ".github/workflows/port-minecraft-version.yml"
+      - "research-lock.json"
+      - "tools/**"
+      - "crates/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: minecraft-version-port-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  prepare-and-diff:
+    name: Prepare 26.3, 26.4 and 26.4.1; regenerate candidate tables
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    env:
+      HORIZON_VERSIONS: ${{ runner.temp }}/horizon-versions
+      HORIZON_PORTS: ${{ runner.temp }}/horizon-ports
+      HORIZON_SHARED_LOCAL: ${{ runner.temp }}/horizon-shared
+      CARGO_TERM_COLOR: always
+      CARGO_INCREMENTAL: "0"
+      FLEET_LOAD_JOBS: "2"
+    steps:
+      - name: Check out full Git history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Java 25
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "25"
+
+      - name: Install stable Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+
+      - name: Prepare isolated shared tool cache
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$HORIZON_SHARED_LOCAL/tools"
+          python3 - <<'PY'
+          import hashlib, json, pathlib, urllib.request
+          lock = json.loads(pathlib.Path("research-lock.json").read_text())
+          tool = lock["vineflower"]
+          target = pathlib.Path(__import__("os").environ["HORIZON_SHARED_LOCAL"]) / "tools" / f"vineflower-{tool['version']}.jar"
+          request = urllib.request.Request(tool["url"], headers={"User-Agent": "PavoHorizon-Version-Port"})
+          with urllib.request.urlopen(request, timeout=90) as response:
+              data = response.read()
+          actual = hashlib.sha256(data).hexdigest()
+          if actual != tool["sha256"]:
+              raise SystemExit(f"Vineflower SHA-256 mismatch: {actual}")
+          target.write_bytes(data)
+          print(f"Verified {target.name} ({len(data)} bytes)")
+          PY
+
+      - name: Prepare authenticated Mojang vanilla inputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 tools/version_port.py prepare 26.3 --download -j 2
+          python3 tools/version_port.py prepare 26.4 --download -j 2
+          python3 tools/version_port.py prepare 26.4.1 --download -j 2
+
+      - name: Compare each Minecraft version transition
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 tools/version_port.py diff 26.3 26.4
+          python3 tools/version_port.py diff 26.4 26.4.1
+          python3 tools/version_port.py diff 26.3 26.4.1
+
+      - name: Regenerate candidate version tables from 26.4.1
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 tools/version_port.py regen 26.4.1 --base origin/main --worktree "$HORIZON_PORTS/26.4.1"
+
+      - name: Produce ranked port report
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -f "$HORIZON_VERSIONS/diff-26.3-26.4.1/diff.json" ]; then
+            python3 tools/version_port.py report 26.3 26.4.1 --lines 120 || true
+          fi
+          mkdir -p "$RUNNER_TEMP/version-port-output"
+          for name in diff-26.3-26.4 diff-26.4-26.4.1 diff-26.3-26.4.1; do
+            if [ -d "$HORIZON_VERSIONS/$name" ]; then
+              cp -R "$HORIZON_VERSIONS/$name" "$RUNNER_TEMP/version-port-output/"
+            fi
+          done
+          if [ -d "$HORIZON_PORTS/26.4.1/.git" ] || [ -f "$HORIZON_PORTS/26.4.1/.git" ]; then
+            git -C "$HORIZON_PORTS/26.4.1" diff --stat origin/main...HEAD > "$RUNNER_TEMP/version-port-output/regen-diff-stat.txt" || true
+            git -C "$HORIZON_PORTS/26.4.1" format-patch -1 --stdout > "$RUNNER_TEMP/version-port-output/regen.patch" || true
+            git -C "$HORIZON_PORTS/26.4.1" status --short > "$RUNNER_TEMP/version-port-output/regen-worktree-status.txt" || true
+          fi
+
+      - name: Upload version-port report and generated candidate patch
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pavohorizon-minecraft-26.4.1-port-audit
+          path: ${{ runner.temp }}/version-port-output/
+          if-no-files-found: warn
+          retention-days: 14
