@@ -2,14 +2,15 @@ name: Audit Minecraft version port (GitHub-hosted Linux)
 
 on:
   push:
-    branches: [work/port-minecraft-26.4.1-audit]
+    branches: [main, work/port-minecraft-26.4.1-audit]
+    paths:
+      - ".github/workflows/port-minecraft-version.yml"
+      - "tools/generate_entity_tracking.py"
   pull_request:
     branches: [main]
     paths:
       - ".github/workflows/port-minecraft-version.yml"
-      - "research-lock.json"
-      - "tools/**"
-      - "crates/**"
+      - "tools/generate_entity_tracking.py"
   workflow_dispatch:
 
 permissions:
@@ -47,11 +48,6 @@ jobs:
         with:
           distribution: temurin
           java-version: "25"
-
-      - name: Install Node.js for vanilla bytecode inspection
-        uses: actions/setup-node@v4
-        with:
-          node-version: "22.19"
 
       - name: Install stable Rust
         uses: dtolnay/rust-toolchain@stable
@@ -122,7 +118,7 @@ jobs:
             git commit -m "Generate protocol ID tables for Minecraft 26.3 and 26.4"
           fi
 
-      - name: Inspect changed vanilla command APIs (clean-room REA)
+      - name: Inspect changed vanilla APIs with JDK javap (clean-room)
         if: always()
         timeout-minutes: 15
         continue-on-error: true
@@ -133,50 +129,55 @@ jobs:
           test -d "$candidate"
           mkdir -p "$RUNNER_TEMP/vanilla-api"
           cd "$candidate"
-          run_rea() {
-            name="$1"
-            shift
-            python3 tools/rea_vanilla.py "$@" > "$RUNNER_TEMP/vanilla-api/$name.out" 2> "$RUNNER_TEMP/vanilla-api/$name.err" || true
-          }
-          run_rea commands_class --jar server-game class net.minecraft.commands.Commands
-          run_rea command_build_context --jar server-game class net.minecraft.commands.CommandBuildContext
-          run_rea shared_suggestion_provider_search --jar server-game classes SharedSuggestionProvider
-          run_rea suggestion_providers_search --jar server-game classes SuggestionProviders
-          run_rea argument_type_infos_search --jar server-game classes ArgumentTypeInfos
-          run_rea commands_constructor --jar server-game method net.minecraft.commands.Commands '<init>'
-          run_rea commands_validation_context --jar server-game method net.minecraft.commands.Commands createValidationContext
-          run_rea commands_dispatcher --jar server-game method net.minecraft.commands.Commands getDispatcher
-          run_rea command_context_simple --jar server-game method net.minecraft.commands.CommandBuildContext simple
-          run_rea dispense_behavior --jar server-game class net.minecraft.world.item.component.DispenseBehavior
-          run_rea consumable_component --jar server-game class net.minecraft.world.item.component.Consumable
-          run_rea equippable_component --jar server-game class net.minecraft.world.item.component.Equippable
-          run_rea game_rules --jar server-game class net.minecraft.world.level.GameRules
-          run_rea serverbound_set_game_rule --jar server-game class net.minecraft.network.protocol.game.ServerboundSetGameRulePacket
-          run_rea clientbound_game_rule_values --jar server-game class net.minecraft.network.protocol.game.ClientboundGameRuleValuesPacket
-          run_rea clientbound_commands --jar server-game class net.minecraft.network.protocol.game.ClientboundCommandsPacket
-          run_rea clientbound_key --jar server-game class net.minecraft.network.protocol.login.ClientboundKeyPacket
-          run_rea clientbound_setup_compression --jar server-game class net.minecraft.network.protocol.login.ClientboundSetupCompressionPacket
-          run_rea clientbound_add_entity_motion --jar server-game class net.minecraft.network.protocol.game.ClientboundAddEntityMotionPacket
-          run_rea datafixers --jar server-game class net.minecraft.util.datafix.DataFixers
-          run_rea schema_v5116 --jar server-game class net.minecraft.util.datafix.schemas.V5116
-          run_rea schema_v5121 --jar server-game class net.minecraft.util.datafix.schemas.V5121
-          run_rea schema_v5123 --jar server-game class net.minecraft.util.datafix.schemas.V5123
-          run_rea clear_level_chunk_heightmaps --jar server-game class net.minecraft.util.datafix.fixes.ClearLevelChunkHeightmapsFix
-          run_rea command_block_be_custom_name --jar server-game class net.minecraft.util.datafix.fixes.CommandBlockBlockEntityCustomNameFix
-          run_rea command_block_minecart_custom_name --jar server-game class net.minecraft.util.datafix.fixes.CommandBlockMinecartCustomNameFix
-          run_rea default_component_sound_remainder --jar server-game class net.minecraft.util.datafix.fixes.DefaultComponentSoundRemainderFix
-          run_rea fluid_rename --jar server-game class net.minecraft.util.datafix.fixes.FluidRenameFix
-          run_rea locator_bar_icon_style --jar server-game class net.minecraft.util.datafix.fixes.LocatorBarIconStyleFix
-          run_rea move_noise_biomes --jar server-game class net.minecraft.util.datafix.fixes.MoveNoiseBiomesFix
-          run_rea namespaced_string_rename --jar server-game class net.minecraft.util.datafix.fixes.NamespacedStringRenameFix
-          run_rea remove_data_component_fix --jar server-game class net.minecraft.util.datafix.fixes.RemoveDataComponentFix
-          run_rea command_source_stack --jar server-game class net.minecraft.commands.CommandSourceStack
-          run_rea command_node --jar server-game class com.mojang.brigadier.tree.ArgumentCommandNode
-          run_rea byte_buf_codecs --jar server-game class net.minecraft.network.codec.ByteBufCodecs
-          run_rea apply_options_search --jar server-game classes ApplyOptions
-          run_rea options_applied_search --jar server-game classes OptionsApplied
-          run_rea add_entity_motion_search --jar server-game classes AddEntityMotion
-
+          python3 - <<'PY'
+          import json, pathlib, subprocess, os, re
+          root = pathlib.Path.cwd()
+          prepared = json.loads((root / ".local/minecraft/26.4.1/prepared.json").read_text())
+          output = pathlib.Path(os.environ["RUNNER_TEMP"]) / "vanilla-api"
+          output.mkdir(parents=True, exist_ok=True)
+          server = root / prepared["jars"]["server"]
+          client = root / prepared["jars"]["client"]
+          classes = [
+            ("server", "net.minecraft.commands.Commands"),
+            ("server", "net.minecraft.commands.CommandBuildContext"),
+            ("server", "net.minecraft.commands.CommandSourceStack"),
+            ("server", "net.minecraft.network.protocol.game.ClientboundCommandsPacket"),
+            ("server", "net.minecraft.network.protocol.login.ClientboundKeyPacket"),
+            ("server", "net.minecraft.network.protocol.login.ClientboundSetupCompressionPacket"),
+            ("server", "net.minecraft.network.protocol.game.ServerboundSetGameRulePacket"),
+            ("server", "net.minecraft.network.protocol.game.ClientboundGameRuleValuesPacket"),
+            ("server", "net.minecraft.network.protocol.game.ClientboundAddEntityMotionPacket"),
+            ("server", "net.minecraft.util.datafix.DataFixers"),
+            ("server", "net.minecraft.util.datafix.schemas.V5116"),
+            ("server", "net.minecraft.util.datafix.schemas.V5121"),
+            ("server", "net.minecraft.util.datafix.schemas.V5123"),
+            ("server", "net.minecraft.util.datafix.fixes.ClearLevelChunkHeightmapsFix"),
+            ("server", "net.minecraft.util.datafix.fixes.CommandBlockBlockEntityCustomNameFix"),
+            ("server", "net.minecraft.util.datafix.fixes.CommandBlockMinecartCustomNameFix"),
+            ("server", "net.minecraft.util.datafix.fixes.DefaultComponentSoundRemainderFix"),
+            ("server", "net.minecraft.util.datafix.fixes.FluidRenameFix"),
+            ("server", "net.minecraft.util.datafix.fixes.LocatorBarIconStyleFix"),
+            ("server", "net.minecraft.util.datafix.fixes.MoveNoiseBiomesFix"),
+            ("server", "net.minecraft.util.datafix.fixes.NamespacedStringRenameFix"),
+            ("server", "net.minecraft.util.datafix.fixes.RemoveDataComponentFix"),
+            ("server", "net.minecraft.world.item.component.DispenseBehavior"),
+            ("server", "net.minecraft.world.item.component.Consumable"),
+            ("server", "net.minecraft.world.item.component.Equippable"),
+            ("server", "net.minecraft.world.level.GameRules"),
+            ("server", "net.minecraft.network.codec.ByteBufCodecs"),
+          ]
+          for side, name in classes:
+              jar = server if side == "server" else client
+              safe = re.sub(r"[^A-Za-z0-9_.-]", "_", name)
+              result = subprocess.run(["javap", "-classpath", str(jar), "-p", "-c", name],
+                                      capture_output=True, text=True)
+              (output / f"{safe}.txt").write_text(result.stdout + result.stderr)
+          for side, jar in (("server", server), ("client", client)):
+              result = subprocess.run(["jar", "tf", str(jar)], capture_output=True, text=True)
+              matches = [line for line in result.stdout.splitlines()
+                         if re.search(r"(Commands|SuggestionProvider|GameRule|DispenseBehavior|datafix/fixes/)", line)]
+              (output / f"{side}-class-index-matches.txt").write_text("\\n".join(matches) + "\\n")
+          PY
       - name: Produce ranked port report
         if: always()
         shell: bash
