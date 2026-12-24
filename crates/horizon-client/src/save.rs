@@ -2381,6 +2381,7 @@ fn read_region_record(
 /// The `__context` the chunk fixes read: the dimension and its generator type
 /// (`ChunkMap.getChunkDataFixContextTag`).
 struct DatafixContext {
+    biome_seed: i64,
     dimension: String,
     generator: Option<String>,
 }
@@ -2405,7 +2406,11 @@ impl DatafixContext {
             .ok()
             .and_then(|g| g.into_iter().find(|(d, _)| *d == dimension))
             .map(|(_, g)| g);
+        let seed = world_gen_settings(world)
+            .and_then(|settings| number(settings.get("seed")))
+            .unwrap_or_default();
         Some(Self {
+            biome_seed: horizon_core::biome::obfuscate_seed(seed),
             dimension,
             generator,
         })
@@ -2777,10 +2782,87 @@ impl SaveDir {
                 .as_ref()
         })
     }
+    /// Complete datafix 5116 without regenerating player-edited terrain.
+    /// Neighbours are read only for their biome palettes; they are never loaded
+    /// into the world or regenerated here.
+    fn bake_upgraded_biomes(&self, tag: &Tag, chunk: &mut Chunk, biomes: &Biomes) {
+        if biome_upgrade(tag).is_none() {
+            return;
+        }
+        let seed = self
+            .datafix_context
+            .get_or_init(|| DatafixContext::of(&self.root))
+            .as_ref()
+            .map_or_else(|| horizon_core::biome::obfuscate_seed(0), |context| context.biome_seed);
+        let pos = ChunkPos::new(chunk.x, chunk.z);
+        let layout = self.shape.column();
+        let mut neighbours = HashMap::new();
+        for dx in -1..=1 {
+            for dz in -1..=1 {
+                if dx == 0 && dz == 0 {
+                    continue;
+                }
+                let (Some(nx), Some(nz)) = (pos.x.checked_add(dx), pos.z.checked_add(dz)) else {
+                    continue;
+                };
+                let key = (nx, nz);
+                let Some(root) = self.read_record("region", nx, nz) else {
+                    continue;
+                };
+                let Some(Tag::List(sections)) = root.tag.get("sections") else {
+                    continue;
+                };
+                let per_block = number(root.tag.get("DataVersion")).is_some_and(|v| v >= 5116);
+                for section in sections {
+                    if let Some(y) = number(section.get("Y"))
+                        && let Some(palette) = section_biomes(section, biomes, per_block)
+                    {
+                        neighbours.insert((key, y as i32), palette);
+                    }
+                }
+            }
+        }
+        let Ok(baked) = horizon_world::worldgen::biome_chunk::bake_block_biomes(
+            pos,
+            layout.min_y(),
+            layout.height(),
+            seed,
+            |[x, y, z]| {
+                let y = y.clamp(layout.min_y() >> 2, (layout.max_y() - 1) >> 2);
+                if let Some(palette) = neighbours.get(&((x >> 2, z >> 2), y >> 2)) {
+                    let index = if palette.strategy().entries() == 64 {
+                        (y & 3) << 4 | (z & 3) << 2 | (x & 3)
+                    } else {
+                        (y & 3) << 10 | (z & 3) << 6 | (x & 3) << 2 | 0x222
+                    };
+                    return palette.get(index as usize);
+                }
+                let x = x.wrapping_sub(pos.x.wrapping_mul(4)).clamp(0, 3);
+                let z = z.wrapping_sub(pos.z.wrapping_mul(4)).clamp(0, 3);
+                u32::from(chunk.biome(x * 4 + 2, y * 4 + 2, z * 4 + 2))
+            },
+        ) else {
+            return;
+        };
+        for (index, section) in chunk.sections.iter_mut().enumerate() {
+            if let Some(id) = baked.uniform_section(index) {
+                Arc::make_mut(section).biomes = PalettedContainer::new(BLOCK_BIOME_STRATEGY, *id);
+            } else if let Some(baked_section) = baked.section(index) {
+                let mut values = [0u32; 4096];
+                for (value, id) in values.iter_mut().zip(baked_section) {
+                    *value = *id;
+                }
+                Arc::make_mut(section).biomes =
+                    PalettedContainer::from_values(BLOCK_BIOME_STRATEGY, &values);
+            }
+        }
+    }
+
     pub fn load(&self, x: i32, z: i32, registry: &BlockRegistry, biomes: &Biomes) -> Option<Chunk> {
         let root = self.read_record("region", x, z)?;
         let tables = self.tables.get().map(|t| &**t);
         let mut chunk = decode_with(&root, registry, biomes, tables, self.shape.column())?;
+        self.bake_upgraded_biomes(&root.tag, &mut chunk, biomes);
         load_light(&root.tag, &mut chunk, self.shape.sky_light);
         Some(chunk)
     }
@@ -2816,6 +2898,7 @@ impl SaveDir {
         };
         let tables = self.tables.get().map(|t| &**t);
         let mut chunk = decode_with(&root, registry, biomes, tables, self.shape.column())?;
+        self.bake_upgraded_biomes(&root.tag, &mut chunk, biomes);
         load_light(&root.tag, &mut chunk, self.shape.sky_light);
         // Without its saved light (`isLightOn`) it would need the light engine: not one for the far ring.
         chunk.light_loaded.then_some(chunk)
