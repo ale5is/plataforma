@@ -158,12 +158,12 @@ pub(super) fn component(kind: i32, r: &mut Reader) -> Result<()> {
         // ItemContainerContents: optional templates.
         78 => list(r, |r| optional(r, template)),
         // BlockItemStateProperties: a string to string map.
-        81 => list(r, |r| {
+        79 => list(r, |r| {
             string(r)?;
             string(r)
         }),
         // Bees: Occupant (entity type and data, ticksInHive, minTicksInHive).
-        79 => list(r, |r| {
+        80 => list(r, |r| {
             varint(r)?;
             nbt(r)?;
             varint(r)?;
@@ -173,12 +173,12 @@ pub(super) fn component(kind: i32, r: &mut Reader) -> Result<()> {
         // Compostable: layers.
         85 => resolvable(r, i32),
         // CookingFuel (burnTime, speedMultiplier), BrewingFuel (uses, speedMultiplier).
-        86 | 88 => {
+        86 | 87 => {
             resolvable(r, i32)?;
             resolvable(r, f32)
         }
         // MobVisibility: targetingEntityTypes, visibility.
-        87 => {
+        88 => {
             holder_set(r)?;
             f32(r)
         }
