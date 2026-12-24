@@ -171,7 +171,9 @@ jobs:
             crates/horizon-protocol/src/adapter/v26_4_ids.rs
           if ! git diff --cached --quiet; then
             git commit -m "feat(protocol): add generated 26.3 and 26.4 adapters"
-            git push
+            git fetch origin "$GITHUB_REF_NAME"
+            git rebase "origin/$GITHUB_REF_NAME"
+            git push origin "HEAD:$GITHUB_REF_NAME"
           fi
 
       - name: Verify generated version tables and Pavo-specific tracking
