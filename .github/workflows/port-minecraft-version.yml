@@ -93,6 +93,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          git config --global user.name "PavoHorizon CI"
+          git config --global user.email "pavohorizon-ci@users.noreply.github.com"
           python3 tools/version_port.py regen 26.4.1 --base origin/main --worktree "$HORIZON_PORTS/26.4.1"
 
       - name: Produce ranked port report
@@ -110,9 +112,16 @@ jobs:
             fi
           done
           if [ -d "$HORIZON_PORTS/26.4.1/.git" ] || [ -f "$HORIZON_PORTS/26.4.1/.git" ]; then
-            git -C "$HORIZON_PORTS/26.4.1" diff --stat origin/main...HEAD > "$RUNNER_TEMP/version-port-output/regen-diff-stat.txt" || true
-            git -C "$HORIZON_PORTS/26.4.1" format-patch -1 --stdout > "$RUNNER_TEMP/version-port-output/regen.patch" || true
+            git -C "$HORIZON_PORTS/26.4.1" diff --stat origin/main > "$RUNNER_TEMP/version-port-output/regen-diff-stat.txt" || true
+            git -C "$HORIZON_PORTS/26.4.1" diff --binary origin/main > "$RUNNER_TEMP/version-port-output/regen.patch" || true
             git -C "$HORIZON_PORTS/26.4.1" status --short > "$RUNNER_TEMP/version-port-output/regen-worktree-status.txt" || true
+            if [ -d "$HORIZON_PORTS/26.4.1/.local/port-regen" ]; then
+              cp -R "$HORIZON_PORTS/26.4.1/.local/port-regen" "$RUNNER_TEMP/version-port-output/regen-logs"
+            fi
+          fi
+          if [ -f "$HORIZON_VERSIONS/diff-26.3-26.4.1/regen.json" ]; then
+            cp "$HORIZON_VERSIONS/diff-26.3-26.4.1/regen.json" "$RUNNER_TEMP/version-port-output/regen.json"
+          fi
           fi
 
       - name: Upload version-port report and generated candidate patch
