@@ -2258,7 +2258,8 @@ impl Game<'_> {
         );
         r.dimension = dimension;
         r.level = spawn.dimension.clone();
-        r.hashed_seed = spawn.seed;
+        // Minecraft 26.4.1 no longer sends a hashed biome seed; chunk biomes are already zoomed.
+        r.hashed_seed = 0;
         r.game_mode = spawn.game_type;
         r.flat = spawn.flat;
         r.loaded_sent = false;
@@ -2301,7 +2302,7 @@ impl Game<'_> {
             let old = std::mem::take(&mut self.world.chunks);
             let count = old.len();
             horizon_client::chunk::free_columns(old, count);
-            self.world = World::new(self.res.facts().air, spawn.seed);
+            self.world = World::new(self.res.facts().air, 0);
             self.world.shape = shape;
             self.world.game_time = time;
             self.world.day_time = day;
@@ -2349,7 +2350,7 @@ impl Game<'_> {
         self.streaming.sky_light = has_sky;
         self.streaming.nether_shading = self.dim == Dim::Nether;
         // The seed in SpawnInfo is already the hashed one the client's BiomeManager holds.
-        self.streaming.biome_zoom = horizon_core::biome::BiomeZoom::new(spawn.seed);
+        self.streaming.biome_zoom = horizon_core::biome::BiomeZoom::new(0);
         self.player = None;
         // handleLogin / handleRespawn: LocalPlayer.setPortalCooldown, so a
         // player who arrives standing in a portal gets no overlay from it.
