@@ -46,8 +46,8 @@ jobs:
           prepared = json.loads((pathlib.Path(os.environ["HORIZON_VERSIONS"]) / "26.4.1/prepared.json").read_text())
           output = pathlib.Path(os.environ["RUNNER_TEMP"]) / "vanilla-api"
           output.mkdir(parents=True, exist_ok=True)
-          server = root / prepared["jars"]["server"]
-          client = root / prepared["jars"]["client"]
+          server = pathlib.Path(prepared["paths"]["server_game"])
+          client = pathlib.Path(prepared["paths"]["client"])
           classes = [
             ("server", "net.minecraft.network.protocol.login.ClientboundKeyPacket"),
             ("server", "net.minecraft.network.protocol.login.ClientboundSetupCompressionPacket"),
