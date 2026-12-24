@@ -25,9 +25,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 300
     env:
-      HORIZON_VERSIONS: ${{ runner.temp }}/horizon-versions
-      HORIZON_PORTS: ${{ runner.temp }}/horizon-ports
-      HORIZON_SHARED_LOCAL: ${{ runner.temp }}/horizon-shared
+      HORIZON_VERSIONS: ${{ github.workspace }}/../../_temp/horizon-versions
+      HORIZON_PORTS: ${{ github.workspace }}/../../_temp/horizon-ports
+      HORIZON_SHARED_LOCAL: ${{ github.workspace }}/../../_temp/horizon-shared
       CARGO_TERM_COLOR: always
       CARGO_INCREMENTAL: "0"
       FLEET_LOAD_JOBS: "2"
