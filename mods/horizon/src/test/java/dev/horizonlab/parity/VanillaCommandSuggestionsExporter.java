@@ -7,7 +7,12 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
-import net.minecraft.commands.synchronization.SuggestionProviders;
+import net.minecraft.commands.CommandBuildContext;
+import net.minecraft.SharedConstants;
+import net.minecraft.server.Bootstrap;
+import net.minecraft.world.flag.FeatureFlags;
+import com.mojang.brigadier.CommandDispatcher;
+import net.minecraft.commands.suggestions.SuggestionProviders;
 
 /**
  * Lists the argument nodes of vanilla's full command tree (Commands with
@@ -20,10 +25,13 @@ import net.minecraft.commands.synchronization.SuggestionProviders;
  */
 public final class VanillaCommandSuggestionsExporter {
     public static void main(String[] args) throws Exception {
-        ParityData.init();
-        Commands commands = new Commands(Commands.CommandSelection.ALL, Commands.createValidationContext(ParityData.lookup));
+        SharedConstants.tryDetectVersion();
+        Bootstrap.bootStrap();
+        CommandBuildContext context = CommandBuildContext.simple(FeatureFlags.VANILLA_SET);
+        CommandDispatcher<CommandSourceStack> dispatcher = new CommandDispatcher<>();
+        Commands.registerVanillaCommands(dispatcher, Commands.CommandSelection.ALL, context);
         try (PrintWriter out = new PrintWriter(Files.newBufferedWriter(Path.of(args[0])))) {
-            walk(commands.getDispatcher().getRoot(), "", out);
+            walk(dispatcher.getRoot(), "", out);
         }
     }
 
