@@ -7,6 +7,11 @@ on:
       - ".github/workflows/port-minecraft-version.yml"
       - "tools/generate_entity_tracking.py"
       - "mods/horizon/src/test/java/dev/horizonlab/parity/**"
+      - "crates/horizon-client/src/**"
+      - "crates/horizon-protocol/src/**"
+      - "crates/horizon-core/src/version.rs"
+      - "crates/horizon-world/src/**"
+      - "research-lock.json"
   workflow_dispatch:
 
 permissions:
@@ -79,7 +84,7 @@ jobs:
         shell: bash
         run: |
           sudo apt-get update
-          sudo apt-get install -y pkg-config libasound2-dev libudev-dev
+          sudo apt-get install -y pkg-config libasound2-dev libudev-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libx11-dev libxrandr-dev libxcursor-dev libxi-dev libxinerama-dev libgl1-mesa-dev libvulkan-dev libdbus-1-dev
       - name: Prepare authenticated Mojang vanilla inputs
         shell: bash
         run: |
@@ -191,6 +196,17 @@ jobs:
           else
             echo failure > "$RUNNER_TEMP/cargo-check-status.txt"
           fi
+      - name: Run protocol and client library tests
+        if: always()
+        timeout-minutes: 45
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          candidate="$HORIZON_PORTS/26.4.1"
+          test -d "$candidate"
+          cd "$candidate"
+          CARGO_TARGET_DIR="$candidate/.local/port-target" cargo test -p horizon-protocol -p horizon-client --lib -j 2 > "$RUNNER_TEMP/cargo-test.log" 2>&1 || true
       - name: Inspect changed vanilla APIs with JDK javap (clean-room)
         if: always()
         timeout-minutes: 15
@@ -227,7 +243,16 @@ jobs:
             ("server", "net.minecraft.network.protocol.login.ClientboundKeyPacket"),
             ("server", "net.minecraft.network.protocol.login.ClientboundSetupCompressionPacket"),
             ("server", "net.minecraft.network.protocol.login.ClientboundApplyOptionsPacket"),
+            ("server", "net.minecraft.network.protocol.login.ClientboundLoginFinishedPacket"),
+            ("server", "net.minecraft.network.protocol.login.ServerboundKeyPacket"),
             ("server", "net.minecraft.network.protocol.login.ServerboundOptionsAppliedPacket"),
+            ("server", "net.minecraft.network.protocol.login.ServerboundLoginAcknowledgedPacket"),
+            ("server", "net.minecraft.server.network.ServerLoginPacketListenerImpl"),
+            ("server", "net.minecraft.server.network.ServerCommonPacketListenerImpl"),
+            ("server", "net.minecraft.network.Connection"),
+            ("client", "net.minecraft.client.multiplayer.ClientLoginPacketListenerImpl"),
+            ("client", "net.minecraft.client.multiplayer.ClientHandshakePacketListenerImpl"),
+            ("client", "net.minecraft.client.multiplayer.ClientCommonPacketListenerImpl"),
             ("server", "net.minecraft.util.datafix.DataFixers"),
             ("server", "net.minecraft.util.datafix.schemas.V5116"),
             ("server", "net.minecraft.util.datafix.schemas.V5121"),
@@ -261,7 +286,7 @@ jobs:
           for side, jar in (("server", server), ("client", client)):
               result = subprocess.run(["jar", "tf", str(jar)], capture_output=True, text=True)
               matches = [line for line in result.stdout.splitlines()
-                         if re.search(r"(Commands|SuggestionProvider|GameRule|DispenseBehavior|datafix/fixes/)", line)]
+                         if re.search(r"(Commands|Suggestion|ArgumentType|GameRule|DispenseBehavior|Equippable|Consumable|Options|LoginPacket|ServerLoginPacketListener|AddEntityMotion|ClientPacketListener|datafix/fixes/)", line)]
               (output / f"{side}-class-index-matches.txt").write_text("\\n".join(matches) + "\\n")
           PY
       - name: Produce ranked port report
@@ -294,6 +319,9 @@ jobs:
           fi
           if [ -f "$RUNNER_TEMP/cargo-check.log" ]; then
             cp "$RUNNER_TEMP/cargo-check.log" "$RUNNER_TEMP/version-port-output/cargo-check.log"
+          fi
+          if [ -f "$RUNNER_TEMP/cargo-test.log" ]; then
+            cp "$RUNNER_TEMP/cargo-test.log" "$RUNNER_TEMP/version-port-output/cargo-test.log"
           fi
           if [ -f "$RUNNER_TEMP/cargo-check-status.txt" ]; then
             cp "$RUNNER_TEMP/cargo-check-status.txt" "$RUNNER_TEMP/version-port-output/cargo-check-status.txt"
