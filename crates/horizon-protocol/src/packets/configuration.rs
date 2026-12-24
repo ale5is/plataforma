@@ -11,6 +11,9 @@ use crate::{
 };
 use horizon_world::nbt::Tag;
 
+/// Maximum cookie payload accepted by vanilla's ByteBufCodecs.byteArray(5120).
+pub const MAX_COOKIE: usize = 5120;
+
 packet!(CookieRequest { key: String => Ident });
 packet!(CustomPayload { channel: String => Ident, data: Vec<u8> => Rest });
 packet!(
@@ -140,6 +143,7 @@ packet_enum!(Clientbound, crate::ids::configuration::clientbound {
     ServerLinks(ServerLinks) = SERVER_LINKS,
     ShowDialog(ShowDialog) = SHOW_DIALOG,
     CodeOfConduct(CodeOfConduct) = CODE_OF_CONDUCT,
+    Commands(crate::packets::play::Commands) = COMMANDS,
 });
 
 /// ClientInformation.
