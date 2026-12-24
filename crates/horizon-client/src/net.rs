@@ -2209,14 +2209,16 @@ mod tests {
                 let mut server = Connection::from_stream(stream).unwrap();
                 server.recv().unwrap(); // intention
                 server.recv().unwrap(); // profile
-                let key = horizon_protocol::rsa::RsaPrivateKey::generate(1024).unwrap();
-                let challenge = vec![1, 2, 3, 4];
+                let exchange = KeyExchange::generate().unwrap();
+                let server_public_key = exchange.public_key_der();
+                let salt = 0x0102_0304_0506_0708i64;
+                let server_id = String::new();
                 server
                     .send(
-                        &login::Clientbound::Hello(login::Hello {
-                            server_id: String::new(),
-                            public_key: key.public_der(),
-                            challenge: challenge.clone(),
+                        &login::Clientbound::Key(login::Key {
+                            salt,
+                            server_id: server_id.clone(),
+                            public_key: server_public_key.to_vec(),
                             should_authenticate: true,
                         })
                         .encode(),
@@ -2227,11 +2229,27 @@ mod tests {
                 };
                 let login::Serverbound::Key(reply) = login::Serverbound::decode(id, &body).unwrap()
                 else {
-                    panic!("client did not send encryption reply")
+                    panic!("client did not send X25519 key reply")
                 };
-                assert_eq!(key.decrypt(&reply.challenge).unwrap(), challenge);
-                let secret: [u8; 16] = key.decrypt(&reply.key).unwrap().try_into().unwrap();
-                server.enable_encryption(&secret);
+                let client_public_key = public_key_from_der(&reply.client_key).unwrap();
+                let shared_secret = exchange.agree(&client_public_key).unwrap();
+                let keys = SessionKeys::derive(
+                    &shared_secret,
+                    SessionInfo {
+                        protocol: PROTOCOL_VERSION,
+                        salt,
+                        authentication_requested: true,
+                    },
+                    Peer {
+                        name: &server_id,
+                        key_der: &server_public_key,
+                    },
+                    Peer {
+                        name: "Tester",
+                        key_der: &reply.client_key,
+                    },
+                );
+                assert!(keys.verify_integrity_digest(&reply.signature));
                 server
                     .send(
                         &login::Clientbound::Disconnect(login::Disconnect {
@@ -2320,7 +2338,7 @@ mod tests {
         let _ = std::fs::create_dir_all(&temp_dir);
         let mcpr_path = temp_dir.join("test_tap.mcpr");
 
-        let meta = Metadata::new("Singleplayer World".into(), true, "26.3".into());
+        let meta = Metadata::new("Singleplayer World".into(), true, "26.4.1".into());
         session.start_recording(&mcpr_path, meta).unwrap();
         assert!(session.is_recording());
 
