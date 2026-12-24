@@ -614,7 +614,7 @@ fn authenticate(
     .map_err(e)?;
     let (id, payload) = c.recv().map_err(e)?;
     let reply = match login::Serverbound::decode(id, &payload).map_err(e)? {
-        login::Serverbound::ClientKey(key) => key,
+        login::Serverbound::Key(key) => key,
         _ => return Err("Unexpected packet during login".into()),
     };
     let client_public_key = public_key_from_der(&reply.client_key).map_err(e)?;
@@ -881,7 +881,7 @@ fn login_and_configure(
     // 26.4 applies compression only after the peer acknowledges the option.
     let threshold = shared.config.compression_threshold;
     if threshold >= 0 && !c.is_memory() {
-        c.send(&login::Clientbound::Compression(login::Compression { threshold }).encode())
+        c.send(&login::Clientbound::SetupCompression(login::SetupCompression { threshold }).encode())
             .map_err(e)?;
         c.send(
             &login::Clientbound::ApplyOptions(login::ApplyOptions {
@@ -1679,7 +1679,7 @@ mod tests {
         loop {
             let (id, payload) = c.recv().unwrap();
             match login::Clientbound::decode(id, &payload).unwrap() {
-                login::Clientbound::Compression(p) => compression = Some(p.threshold),
+                login::Clientbound::SetupCompression(p) => compression = Some(p.threshold),
                 login::Clientbound::ApplyOptions(p) => {
                     c.send(&login::Serverbound::OptionsApplied(Empty).encode()).unwrap();
                     if p.options & OPTION_COMPRESSION != 0 {
