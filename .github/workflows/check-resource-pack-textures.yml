@@ -5,7 +5,7 @@ on:
     branches: [main]
     types: [opened, synchronize, reopened, ready_for_review]
   push:
-    branches: [main]
+    branches: [main, work/port-minecraft-26.4.1-audit]
   workflow_dispatch:
 
 permissions:
