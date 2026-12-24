@@ -1724,7 +1724,7 @@ mod tests {
         loop {
             let (id, payload) = c.recv().unwrap();
             match login::Clientbound::decode(id, &payload).unwrap() {
-                login::Clientbound::Compression(p) => compression = Some(p.threshold),
+                login::Clientbound::SetupCompression(p) => compression = Some(p.threshold),
                 login::Clientbound::ApplyOptions(p) => {
                     c.send(&login::Serverbound::OptionsApplied(Empty).encode()).unwrap();
                     if p.options & OPTION_COMPRESSION != 0 {
