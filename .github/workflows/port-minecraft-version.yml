@@ -48,6 +48,11 @@ jobs:
           distribution: temurin
           java-version: "25"
 
+      - name: Install Node.js for vanilla bytecode inspection
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22.19"
+
       - name: Install stable Rust
         uses: dtolnay/rust-toolchain@stable
         with:
@@ -59,10 +64,10 @@ jobs:
           set -euo pipefail
           mkdir -p "$HORIZON_SHARED_LOCAL/tools"
           python3 - <<'PY'
-          import hashlib, json, pathlib, urllib.request
+          import hashlib, json, pathlib, urllib.request, os
           lock = json.loads(pathlib.Path("research-lock.json").read_text())
           tool = lock["vineflower"]
-          target = pathlib.Path(__import__("os").environ["HORIZON_SHARED_LOCAL"]) / "tools" / f"vineflower-{tool['version']}.jar"
+          target = pathlib.Path(os.environ["HORIZON_SHARED_LOCAL"]) / "tools" / f"vineflower-{tool['version']}.jar"
           request = urllib.request.Request(tool["url"], headers={"User-Agent": "PavoHorizon-Version-Port"})
           with urllib.request.urlopen(request, timeout=90) as response:
               data = response.read()
@@ -90,12 +95,57 @@ jobs:
           python3 tools/version_port.py diff 26.3 26.4.1
 
       - name: Regenerate candidate version tables from 26.4.1
+        continue-on-error: true
         shell: bash
         run: |
           set -euo pipefail
           git config --global user.name "PavoHorizon CI"
           git config --global user.email "pavohorizon-ci@users.noreply.github.com"
-          python3 tools/version_port.py regen 26.4.1 --base origin/main --worktree "$HORIZON_PORTS/26.4.1"
+          python3 tools/version_port.py regen 26.4.1 --base HEAD --worktree "$HORIZON_PORTS/26.4.1"
+
+      - name: Generate 26.3 and 26.4 protocol ID tables
+        if: always()
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          candidate="$HORIZON_PORTS/26.4.1"
+          test -d "$candidate"
+          cd "$candidate"
+          python3 tools/generate_packet_id_adapter.py --old "$HORIZON_VERSIONS/26.3" --new "$HORIZON_VERSIONS/26.4.1"
+          python3 tools/generate_registry_id_adapter.py --old "$HORIZON_VERSIONS/26.3" --new "$HORIZON_VERSIONS/26.4.1"
+          python3 tools/generate_packet_id_adapter.py --old "$HORIZON_VERSIONS/26.4" --new "$HORIZON_VERSIONS/26.4.1"
+          python3 tools/generate_registry_id_adapter.py --old "$HORIZON_VERSIONS/26.4" --new "$HORIZON_VERSIONS/26.4.1"
+          rustfmt --edition 2024 crates/horizon-protocol/src/adapter/v26_3.rs crates/horizon-protocol/src/adapter/v26_3_ids.rs crates/horizon-protocol/src/adapter/v26_4.rs crates/horizon-protocol/src/adapter/v26_4_ids.rs
+          git add crates/horizon-protocol/src/adapter/v26_3.rs crates/horizon-protocol/src/adapter/v26_3_ids.rs crates/horizon-protocol/src/adapter/v26_4.rs crates/horizon-protocol/src/adapter/v26_4_ids.rs
+          if ! git diff --cached --quiet; then
+            git commit -m "Generate protocol ID tables for Minecraft 26.3 and 26.4"
+          fi
+
+      - name: Inspect changed vanilla command APIs (clean-room REA)
+        if: always()
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          candidate="$HORIZON_PORTS/26.4.1"
+          test -d "$candidate"
+          mkdir -p "$RUNNER_TEMP/vanilla-api"
+          cd "$candidate"
+          run_rea() {
+            name="$1"
+            shift
+            python3 tools/rea_vanilla.py "$@" > "$RUNNER_TEMP/vanilla-api/$name.out" 2> "$RUNNER_TEMP/vanilla-api/$name.err" || true
+          }
+          run_rea commands_class class net.minecraft.commands.Commands
+          run_rea command_build_context class net.minecraft.commands.CommandBuildContext
+          run_rea shared_suggestion_provider_search classes SharedSuggestionProvider
+          run_rea suggestion_providers_search classes SuggestionProviders
+          run_rea argument_type_infos_search classes ArgumentTypeInfos
+          run_rea commands_constructor method net.minecraft.commands.Commands '<init>'
+          run_rea commands_validation_context method net.minecraft.commands.Commands createValidationContext
+          run_rea commands_dispatcher method net.minecraft.commands.Commands getDispatcher
+          run_rea command_context_simple method net.minecraft.commands.CommandBuildContext simple
 
       - name: Produce ranked port report
         if: always()
@@ -122,9 +172,11 @@ jobs:
           if [ -f "$HORIZON_VERSIONS/diff-26.3-26.4.1/regen.json" ]; then
             cp "$HORIZON_VERSIONS/diff-26.3-26.4.1/regen.json" "$RUNNER_TEMP/version-port-output/regen.json"
           fi
+          if [ -d "$RUNNER_TEMP/vanilla-api" ]; then
+            cp -R "$RUNNER_TEMP/vanilla-api" "$RUNNER_TEMP/version-port-output/vanilla-api"
           fi
 
-      - name: Upload version-port report and generated candidate patch
+      - name: Upload version-port report, REA evidence and generated candidate patch
         if: always()
         uses: actions/upload-artifact@v4
         with:
