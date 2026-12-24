@@ -1,4 +1,4 @@
-name: Audit Minecraft version port (GitHub-hosted Linux)
+name: Audit Minecraft 26.4.1 version port (GitHub-hosted Linux)
 
 on:
   push:
