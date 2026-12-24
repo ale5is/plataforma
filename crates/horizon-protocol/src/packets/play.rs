@@ -352,6 +352,15 @@ impl ChunkBiomeData {
             })
             .collect()
     }
+    /// 26.4: biome containers carry one value per block.
+    pub fn biomes_block(&self, count: usize, biome_bits: u8) -> Result<Vec<crate::chunk::Paletted>> {
+        let mut r = Reader::new(&self.buffer);
+        (0..count)
+            .map(|_| {
+                crate::chunk::Paletted::read(&mut r, crate::chunk::Strategy::BlockBiomes, biome_bits)
+            })
+            .collect()
+    }
     /// `extractChunkData`: the sections' biome containers, in order.
     pub fn from_biomes(pos: [i32; 2], biomes: &[crate::chunk::Paletted]) -> Self {
         let mut w = Writer::new();

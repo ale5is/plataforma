@@ -32,6 +32,8 @@ pub(super) struct ChunkFormat {
     has_skylight: bool,
     biome_map: Vec<u16>,
     biome_bits: u8,
+    /// Older servers send a biome per quart cell; 26.4 sends one per block.
+    noise_biomes: bool,
 }
 
 impl ChunkFormat {
@@ -43,7 +45,11 @@ impl ChunkFormat {
             has_skylight: dimension.has_skylight,
             biome_map,
             biome_bits,
+            noise_biomes: false,
         }
+    }
+    pub(super) fn with_noise_biomes(self, noise_biomes: bool) -> Self {
+        Self { noise_biomes, ..self }
     }
     /// Decodes into chunks of `column`.
     pub(super) fn in_column(self, column: ColumnLayout) -> Self {
@@ -56,16 +62,19 @@ impl ChunkFormat {
     pub(super) fn with_dimension(&self, dimension: &DimensionType) -> Self {
         Self {
             column: self.column,
+            noise_biomes: self.noise_biomes,
             ..Self::new(dimension, self.biome_map.clone(), self.biome_bits)
         }
     }
 
     /// LevelChunkSection data into the client's column.
     fn column(&self, p: &play::LevelChunkWithLight) -> Result<Chunk, String> {
-        let sections = p
-            .chunk
-            .sections(self.sections, 16, self.biome_bits)
-            .map_err(|e| e.to_string())?;
+        let sections = if self.noise_biomes {
+            p.chunk.sections(self.sections, 16, self.biome_bits)
+        } else {
+            p.chunk.sections_block_biomes(self.sections, 16, self.biome_bits)
+        }
+        .map_err(|e| e.to_string())?;
         let mut chunk = Chunk::with_layout(p.x, p.z, self.column);
         let offset = (self.min_y - self.column.min_y()).div_euclid(16);
         let column = self.column.sections() as i32;
@@ -133,7 +142,15 @@ impl ChunkFormat {
             .iter()
             .map(|b| {
                 std::array::from_fn(|j| {
-                    u32::from(self.biome_map.get(b.get(j) as usize).copied().unwrap_or(0))
+                    // The Pavo renderer still stores quart-cell biomes. For 26.4's
+                    // per-block palette, sample the centre block of each 4x4x4 cell.
+                    let raw = if self.noise_biomes {
+                        b.get(j)
+                    } else {
+                        let (x, z, y) = (j & 3, (j >> 2) & 3, j >> 4);
+                        b.get(((4 * y + 2) << 8) | ((4 * z + 2) << 4) | (4 * x + 2))
+                    };
+                    u32::from(self.biome_map.get(raw as usize).copied().unwrap_or(0))
                 })
             })
             .collect();
@@ -157,9 +174,12 @@ impl ChunkFormat {
     /// `LevelChunk.replaceBiomes`: each of the dimension's sections reads
     /// its biome container from the packet's buffer, in order.
     fn replace_biomes(&self, chunk: &mut Chunk, data: &play::ChunkBiomeData) -> Result<(), String> {
-        let biomes = data
-            .biomes(self.sections, self.biome_bits)
-            .map_err(|e| e.to_string())?;
+        let biomes = if self.noise_biomes {
+            data.biomes(self.sections, self.biome_bits)
+        } else {
+            data.biomes_block(self.sections, self.biome_bits)
+        }
+        .map_err(|e| e.to_string())?;
         self.put_biomes(chunk, &biomes.iter().collect::<Vec<_>>());
         Ok(())
     }

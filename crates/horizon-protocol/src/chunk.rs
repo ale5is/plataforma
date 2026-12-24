@@ -250,11 +250,18 @@ pub struct Section {
 }
 impl Section {
     pub fn read(r: &mut Reader, block_bits: u8, biome_bits: u8) -> Result<Self> {
+        Self::read_with(r, block_bits, Strategy::Biomes, biome_bits)
+    }
+    /// 26.4's layout: one biome per block.
+    pub fn read_block_biomes(r: &mut Reader, block_bits: u8, biome_bits: u8) -> Result<Self> {
+        Self::read_with(r, block_bits, Strategy::BlockBiomes, biome_bits)
+    }
+    fn read_with(r: &mut Reader, block_bits: u8, biome_strategy: Strategy, biome_bits: u8) -> Result<Self> {
         Ok(Self {
             non_empty: r.i16()?,
             fluids: r.i16()?,
             states: Paletted::read(r, Strategy::Blocks, block_bits)?,
-            biomes: Paletted::read(r, Strategy::Biomes, biome_bits)?,
+            biomes: Paletted::read(r, biome_strategy, biome_bits)?,
         })
     }
     pub fn write(&self, w: &mut Writer) {
@@ -303,6 +310,13 @@ impl ChunkData {
         let mut r = Reader::new(&self.buffer);
         (0..count)
             .map(|_| Section::read(&mut r, block_bits, biome_bits))
+            .collect()
+    }
+    /// Decode sections whose biome containers hold one value per block (26.4).
+    pub fn sections_block_biomes(&self, count: usize, block_bits: u8, biome_bits: u8) -> Result<Vec<Section>> {
+        let mut r = Reader::new(&self.buffer);
+        (0..count)
+            .map(|_| Section::read_block_biomes(&mut r, block_bits, biome_bits))
             .collect()
     }
     pub fn from_sections(sections: &[Section]) -> Vec<u8> {
