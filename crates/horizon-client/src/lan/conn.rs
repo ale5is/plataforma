@@ -16,10 +16,9 @@ use horizon_protocol::{
     PROTOCOL_VERSION,
     connection::{ConnWriter, Connection},
     crypto::{
-        offline_uuid, uuid_string,
+        offline_uuid, uuid_string, OPTION_COMPRESSION, OPTION_ENCRYPTION,
         session::{KeyExchange, Peer, SessionInfo, SessionKeys, Side, public_key_from_der},
     },
-    login_client::{OPTION_COMPRESSION, OPTION_ENCRYPTION},
     packets::{
         Empty,
         configuration::{self as cfg, ClientInformation, KnownPack},
