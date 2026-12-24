@@ -299,8 +299,6 @@ impl ArgumentProperties {
 }
 
 const WORD: i32 = 62;
-const QUOTED_STRING: i32 = 42;
-const GREEDY_STRING: i32 = 20;
 
 /// Reads an older server's parser id and properties and returns the pinned id and properties.
 fn read_argument_parser(r: &mut Reader, raw_id: i32) -> Result<(i32, Vec<u8>)> {
