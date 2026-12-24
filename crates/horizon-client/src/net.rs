@@ -12,10 +12,9 @@ use horizon_protocol::{
     PROTOCOL_VERSION,
     buf::Reader,
     connection::{ConnReader, ConnWriter, Connection, Counters},
-    crypto::{generate_secret, offline_uuid, server_hash},
+    crypto::{KeyExchange, OPTION_ENCRYPTION, Peer, SessionInfo, SessionKeys, offline_uuid, public_key_from_der},
     packets::{Empty, configuration as cfg, handshake, login, play},
     registry::Dynamic,
-    rsa::RsaPublicKey,
     servers::parse_address,
     text::{Language, plain, translatable},
 };
@@ -710,33 +709,56 @@ fn run(
         .encode(),
     )
     .map_err(e)?;
+    let mut pending_compression = None;
+    let mut pending_keys: Option<SessionKeys> = None;
     let profile = loop {
         let (id, payload) = c.recv().map_err(e)?;
         match login::Clientbound::decode(id, &payload).map_err(e)? {
-            login::Clientbound::Compression(p) => c.set_compression(p.threshold),
+            login::Clientbound::SetupCompression(p) => pending_compression = Some(p.threshold),
             login::Clientbound::LoginFinished(p) => {
-                c.send(&login::Serverbound::LoginAcknowledged(Empty).encode())
-                    .map_err(e)?;
+                let response = login::Serverbound::LoginAcknowledged(Empty).encode();
+                horizon_protocol::login_client::apply_connection_options(
+                    &mut c,
+                    p.options,
+                    pending_compression,
+                    pending_keys.take_if(|_| p.options & OPTION_ENCRYPTION != 0).as_ref(),
+                    &response,
+                )
+                .map_err(e)?;
                 break p.profile;
             }
             login::Clientbound::Disconnect(p) => {
                 return Ok(Reason::component(&p.reason_json, lang));
             }
-            login::Clientbound::Hello(hello) => {
+            login::Clientbound::Key(hello) => {
                 status(send, &tr(lang, "connect.authorizing"));
-                let key = RsaPublicKey::from_der(&hello.public_key)
+                let server_key = public_key_from_der(&hello.public_key)
                     .map_err(|err| Reason::plain(format!("Protocol error: {err}")))?;
-                let secret = generate_secret().map_err(e)?;
+                let exchange = KeyExchange::generate().map_err(e)?;
+                let shared = exchange.agree(&server_key).map_err(e)?;
+                let client_der = exchange.public_key_der();
+                let keys = SessionKeys::derive(
+                    &shared,
+                    SessionInfo {
+                        protocol: PROTOCOL_VERSION,
+                        salt: hello.salt,
+                        authentication_requested: hello.should_authenticate,
+                    },
+                    Peer {
+                        name: &hello.server_id,
+                        key_der: &hello.public_key,
+                    },
+                    Peer {
+                        name,
+                        key_der: &client_der,
+                    },
+                );
                 if hello.should_authenticate {
                     let signed_in = auth.is_some();
                     let authenticated = auth
                         .ok_or_else(|| Reason::keyed("horizon.multiplayer.not_signed_in", lang))
                         .and_then(|account| {
-                            let hash = server_hash(&hello.server_id, &secret, &hello.public_key);
-                            // The session service's refusal: the wrapped
-                            // `disconnect.loginFailedInfo` text is shown, and
-                            // the inner key (the reason's own) classifies
-                            // (`reconnect::allowed`).
+                            let hash = keys.authentication_digest();
                             crate::auth::join_server(account, &hash).map_err(|err| {
                                 let (reason, key) = match err.reason() {
                                     Ok(key) => (tr(lang, key), Some(key.to_owned())),
@@ -760,14 +782,26 @@ fn run(
                 }
                 status(send, &tr(lang, "connect.encrypting"));
                 c.send(
-                    &login::Serverbound::Key(login::Key {
-                        key: key.encrypt(&secret).map_err(e)?,
-                        challenge: key.encrypt(&hello.challenge).map_err(e)?,
+                    &login::Serverbound::Key(login::ClientKey {
+                        client_key: client_der.to_vec(),
+                        signature: keys.integrity_digest(),
                     })
                     .encode(),
                 )
                 .map_err(e)?;
-                c.enable_encryption(&secret);
+                pending_keys = Some(keys);
+            }
+            login::Clientbound::ApplyOptions(p) => {
+                let response = login::Serverbound::OptionsApplied(Empty).encode();
+                horizon_protocol::login_client::apply_connection_options(
+                    &mut c,
+                    p.options,
+                    pending_compression,
+                    pending_keys.take_if(|_| p.options & OPTION_ENCRYPTION != 0).as_ref(),
+                    &response,
+                )
+                .map_err(e)?;
+                status(send, &tr(lang, "connect.encrypting"));
             }
             login::Clientbound::CustomQuery(q) => {
                 c.send(
@@ -779,8 +813,6 @@ fn run(
                 )
                 .map_err(e)?;
             }
-            // ClientHandshakePacketListenerImpl.handleRequestCookie: the
-            // cookies a transfer carried over (none on a plain join).
             login::Clientbound::CookieRequest(q) => {
                 let payload = cookies.lock().unwrap().get(&q.key).cloned();
                 c.send(
