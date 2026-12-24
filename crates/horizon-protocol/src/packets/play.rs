@@ -3508,6 +3508,16 @@ mod tests {
         ];
         let data = ChunkBiomeData::from_biomes([4, 4], &sections);
         assert_eq!(data.biomes(2, 6).unwrap(), sections);
+        let block_sections = [
+            Paletted::from_values(&[3; 4096], Strategy::BlockBiomes, 6),
+            Paletted::from_values(
+                &(0..4096).map(|i| i % 5).collect::<Vec<_>>(),
+                Strategy::BlockBiomes,
+                6,
+            ),
+        ];
+        let block_data = ChunkBiomeData::from_biomes([4, 4], &block_sections);
+        assert_eq!(block_data.biomes_block(2, 6).unwrap(), block_sections);
     }
 
     /// ClientboundSetCameraPacket: one VarInt, the camera entity's id.

@@ -412,7 +412,7 @@ mod tests {
             non_empty: 4096,
             fluids: 0,
             states: Paletted::from_values(&[state; 4096], Wiring::Blocks, 16),
-            biomes: Paletted::from_values(&[1; 64], Wiring::Biomes, 2),
+            biomes: Paletted::from_values(&[1; 4096], Wiring::BlockBiomes, 2),
         };
         let none = LightData {
             sky_mask: Vec::new(),
@@ -480,14 +480,14 @@ mod tests {
         // Wire biome 1 everywhere, with 2 in the lowest and the highest cells.
         let containers: Vec<Paletted> = (0..nether.sections())
             .map(|i| {
-                let mut cells = [1; 64];
+                let mut cells = [1; 4096];
                 if i == 0 {
-                    cells[0] = 2;
+                    cells[(2 << 8) | (2 << 4) | 2] = 2;
                 }
                 if i == nether.sections() - 1 {
-                    cells[63] = 2;
+                    cells[(14 << 8) | (14 << 4) | 14] = 2;
                 }
-                Paletted::from_values(&cells, Wiring::Biomes, 2)
+                Paletted::from_values(&cells, Wiring::BlockBiomes, 2)
             })
             .collect();
         let data = play::ChunkBiomeData::from_biomes([2, -3], &containers);
