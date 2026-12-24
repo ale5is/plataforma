@@ -10,7 +10,7 @@
 use super::{command_order::ORDER, command_suggestions::SUGGESTIONS};
 use horizon_protocol::{
     buf::Writer,
-    packets::play::{CommandNode, Commands},
+    packets::play::{CommandNode, Commands, NodeSuggestions},
     registry::Builtin,
 };
 use serde_json::Value;
@@ -60,7 +60,7 @@ struct Node {
     children: Vec<usize>,
     redirect: Option<Vec<String>>,
     parser: Option<(String, Value)>,
-    suggestions: Option<&'static str>,
+    suggestions: Option<NodeSuggestions>,
 }
 
 /// PermissionLevel names in the report's requirements.
@@ -127,7 +127,10 @@ impl CommandTree {
             parser: None,
             suggestions: None,
         }];
-        let suggestions: HashMap<&str, &'static str> = SUGGESTIONS.iter().copied().collect();
+        let suggestions: HashMap<&str, (&'static str, &'static [&'static str])> = SUGGESTIONS
+            .iter()
+            .map(|&(path, name, values)| (path, (name, values)))
+            .collect();
         let mut paths: HashMap<Vec<String>, usize> = HashMap::new();
         paths.insert(Vec::new(), 0);
         for root in [&self.root, extra] {
@@ -179,7 +182,7 @@ impl CommandTree {
                         let id = argument_types.and_then(|t| t.id(parser)).unwrap_or(0);
                         (id, properties(parser, props))
                     }),
-                    suggestions: node.suggestions.map(str::to_owned),
+                    suggestions: node.suggestions.clone(),
                 }
             })
             .collect();
@@ -199,7 +202,7 @@ fn fill(
     level: u8,
     dedicated: bool,
     minecart_improvements: bool,
-    suggestions: &HashMap<&str, &'static str>,
+    suggestions: &HashMap<&str, (&'static str, &'static [&'static str])>,
     nodes: &mut Vec<Node>,
     paths: &mut HashMap<Vec<String>, usize>,
 ) {
@@ -259,7 +262,13 @@ fn fill(
                 )
             }),
             suggestions: if argument {
-                suggestions.get(path.join(" ").as_str()).copied()
+                suggestions.get(path.join(" ").as_str()).map(|&(name, values)| {
+                    if name == "minecraft:literal" {
+                        NodeSuggestions::Literal(values.iter().map(|value| (*value).to_owned()).collect())
+                    } else {
+                        NodeSuggestions::Provider(name.to_owned())
+                    }
+                })
             } else {
                 None
             },
