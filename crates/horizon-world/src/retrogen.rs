@@ -77,7 +77,10 @@ impl BelowZeroRetrogen {
                 "statuses_to_rerun",
                 Tag::List(self.rerun.iter().map(|status| status.to_nbt()).collect()),
             ),
-            ("has_below_zero_retrogen", Tag::Byte(if self.below_zero { 1 } else { 0 })),
+            (
+                "has_below_zero_retrogen",
+                Tag::Byte(if self.below_zero { 1 } else { 0 }),
+            ),
         ];
         if self.has_bedrock_holes() {
             fields.push((
