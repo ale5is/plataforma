@@ -206,6 +206,11 @@ impl Launcher {
             ),
             Load::Ready(releases) => {
                 let newest = releases.first().map(|release| release.tag.as_str());
+                let latest: Vec<&str> = releases
+                    .iter()
+                    .take(3)
+                    .map(|release| release.tag.as_str())
+                    .collect();
                 for release in releases.iter().take(3) {
                     let tag = release.tag.clone();
                     // The validated GitHub release name is the user-facing identity.
@@ -250,6 +255,40 @@ impl Launcher {
                         on_disk,
                         right,
                     ));
+                }
+                // Keep the catalog compact, but never hide an installed official client merely
+                // because three newer releases have displaced it from the latest-release list.
+                // These rows come from the on-disk install scan, so they remain removable even
+                // when GitHub no longer returns the old release in its recent page.
+                let older: Vec<String> = self
+                    .installed
+                    .iter()
+                    .filter(|tag| tag.starts_with("client@"))
+                    .filter(|tag| !latest.iter().any(|recent| recent == &tag.as_str()))
+                    .cloned()
+                    .collect();
+                if !older.is_empty() {
+                    let mut installed_older = div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(10.))
+                        .mt(px(8.))
+                        .mb(px(24.))
+                        .child(ui::card_heading(tr("Previously released versions").to_string()));
+                    for tag in older {
+                        let title = tag.strip_prefix("client@").unwrap_or(&tag).to_string();
+                        let mut line = tr("Installed older version").to_string();
+                        let right = if self.removing.contains(&tag) {
+                            self.glass_progress(None, tr("Removing…"))
+                                .into_any_element()
+                        } else {
+                            self.glass_version_actions(&tag, cx).into_any_element()
+                        };
+                        installed_older = installed_older.child(self.glass_version_card(
+                            &tag, title, &mut line, false, on_disk, right,
+                        ));
+                    }
+                    section = section.child(installed_older);
                 }
                 section
             }
