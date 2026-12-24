@@ -486,14 +486,12 @@ mod tests {
         for (id, name) in ARGUMENT_TYPES.iter().enumerate() {
             let mut w = Writer::new();
             match *name {
-                "minecraft:integer"
-                | "minecraft:long"
-                | "minecraft:float"
-                | "minecraft:double"
+                "minecraft:integer" | "minecraft:long" | "minecraft:float" | "minecraft:double"
                 | "minecraft:time" => w.u8(0),
-                "minecraft:entity" | "minecraft:score_holder" | "minecraft:vec2" | "minecraft:vec3" => {
-                    w.u8(1)
-                }
+                "minecraft:entity"
+                | "minecraft:score_holder"
+                | "minecraft:vec2"
+                | "minecraft:vec3" => w.u8(1),
                 "minecraft:resource"
                 | "minecraft:resource_or_tag"
                 | "minecraft:resource_selector" => w.string("minecraft:item"),

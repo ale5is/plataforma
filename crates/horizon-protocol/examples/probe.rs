@@ -6,9 +6,9 @@
 use horizon_protocol::{
     PROTOCOL_VERSION, State,
     connection::Connection,
+    crypto::{OPTION_COMPRESSION, OPTION_ENCRYPTION},
     ids,
     packets::{Empty, configuration as cfg, handshake, login, play},
-    crypto::{OPTION_COMPRESSION, OPTION_ENCRYPTION},
     registry::{Builtin, Dynamic, ceil_log2},
     servers::parse_address,
 };
@@ -57,7 +57,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 if p.options & OPTION_COMPRESSION != 0 {
                     c.set_compression(compression.ok_or("missing compression threshold")?);
                 }
-            },
+            }
             login::Clientbound::LoginFinished(p) => {
                 if p.options & OPTION_ENCRYPTION != 0 {
                     return Err("protocol probe does not implement login encryption".into());
@@ -180,7 +180,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     ticks += 1;
                 }
                 play::Clientbound::LevelChunkWithLight(p) => {
-                    if let Err(e) = p.chunk.sections_block_biomes(dimension.sections(), 16, biome_bits) {
+                    if let Err(e) =
+                        p.chunk
+                            .sections_block_biomes(dimension.sections(), 16, biome_bits)
+                    {
                         println!("chunk {} {} sections: {e}", p.x, p.z);
                         entry.1 += 1;
                     }

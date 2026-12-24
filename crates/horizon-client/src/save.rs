@@ -1667,7 +1667,9 @@ fn biome_palette(tag: &Tag, biomes: &Biomes, per_block: bool) -> Option<Paletted
         })
         .collect();
     let data = match tag.get("data") {
-        Some(Tag::LongArray(data)) => Some(data.iter().map(|&word| word as u64).collect::<Vec<_>>()),
+        Some(Tag::LongArray(data)) => {
+            Some(data.iter().map(|&word| word as u64).collect::<Vec<_>>())
+        }
         _ => None,
     };
     if per_block
@@ -1960,7 +1962,10 @@ pub fn decode_proto(
         let Tag::List(sections) = tag else {
             return None;
         };
-        if !sections.iter().any(|section| section.get("noise_biomes").is_some()) {
+        if !sections
+            .iter()
+            .any(|section| section.get("noise_biomes").is_some())
+        {
             return None;
         }
         let mut noise = vec![PalettedContainer::new(BIOME_STRATEGY, 0); layout.section_count()];
@@ -2793,7 +2798,10 @@ impl SaveDir {
             .datafix_context
             .get_or_init(|| DatafixContext::of(&self.root))
             .as_ref()
-            .map_or_else(|| horizon_core::biome::obfuscate_seed(0), |context| context.biome_seed);
+            .map_or_else(
+                || horizon_core::biome::obfuscate_seed(0),
+                |context| context.biome_seed,
+            );
         let pos = ChunkPos::new(chunk.x, chunk.z);
         let layout = self.shape.column();
         let mut neighbours = HashMap::new();

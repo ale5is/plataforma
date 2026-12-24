@@ -134,7 +134,6 @@ fn index(x: i32, y: i32, z: i32) -> usize {
     (((y & 3) << 4) | ((z & 3) << 2) | (x & 3)) as usize
 }
 
-
 /// A chunk's baked 16×16×16 biome sections, compact until the client-side
 /// paletted section is made.
 #[derive(Clone, Debug)]
@@ -629,4 +628,3 @@ impl<T: Clone> BiomeRegion<T> {
             .collect())
     }
 }
-

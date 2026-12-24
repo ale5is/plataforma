@@ -462,7 +462,9 @@ impl Section {
         }
         for (q, cell) in out.iter_mut().enumerate() {
             let (x, z, y) = (q & 3, q >> 2 & 3, q >> 4);
-            *cell = self.biomes.get((4 * y + 2) << 8 | (4 * z + 2) << 4 | (4 * x + 2));
+            *cell = self
+                .biomes
+                .get((4 * y + 2) << 8 | (4 * z + 2) << 4 | (4 * x + 2));
         }
     }
     #[inline]
@@ -798,8 +800,7 @@ impl Chunk {
     #[inline]
     pub fn biome(&self, x: i32, y: i32, z: i32) -> u16 {
         let y = (y - self.min_y).clamp(0, self.sections.len() as i32 * 16 - 1);
-        self.sections[(y >> 4) as usize]
-            .biome_at_block(index(x, y, z)) as u16
+        self.sections[(y >> 4) as usize].biome_at_block(index(x, y, z)) as u16
     }
     pub fn block_biomes(&self) -> bool {
         self.block_biomes_at_y(self.min_y)
