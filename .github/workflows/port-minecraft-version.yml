@@ -15,7 +15,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: minecraft-version-port-${{ github.ref }}
@@ -133,6 +133,7 @@ jobs:
             git commit -m "Pin accepted Minecraft 26.4.1 asset index"
           fi
       - name: Generate 26.3 and 26.4 protocol ID tables
+        id: generate-adapters
         if: always()
         continue-on-error: true
         shell: bash
@@ -149,6 +150,28 @@ jobs:
           git add crates/horizon-protocol/src/adapter/v26_3.rs crates/horizon-protocol/src/adapter/v26_3_ids.rs crates/horizon-protocol/src/adapter/v26_4.rs crates/horizon-protocol/src/adapter/v26_4_ids.rs
           if ! git diff --cached --quiet; then
             git commit -m "Generate protocol ID tables for Minecraft 26.3 and 26.4"
+          fi
+
+      - name: Commit generated protocol adapter tables to this branch
+        if: steps.generate-adapters.outcome == 'success'
+        shell: bash
+        run: |
+          set -euo pipefail
+          candidate="$HORIZON_PORTS/26.4.1"
+          for name in v26_3.rs v26_3_ids.rs v26_4.rs v26_4_ids.rs; do
+            test -s "$candidate/crates/horizon-protocol/src/adapter/$name"
+            cp "$candidate/crates/horizon-protocol/src/adapter/$name" \
+              "$GITHUB_WORKSPACE/crates/horizon-protocol/src/adapter/$name"
+          done
+          git config user.name "PavoHorizon CI"
+          git config user.email "pavohorizon-ci@users.noreply.github.com"
+          git add crates/horizon-protocol/src/adapter/v26_3.rs \
+            crates/horizon-protocol/src/adapter/v26_3_ids.rs \
+            crates/horizon-protocol/src/adapter/v26_4.rs \
+            crates/horizon-protocol/src/adapter/v26_4_ids.rs
+          if ! git diff --cached --quiet; then
+            git commit -m "feat(protocol): add generated 26.3 and 26.4 adapters"
+            git push
           fi
 
       - name: Verify generated version tables and Pavo-specific tracking
