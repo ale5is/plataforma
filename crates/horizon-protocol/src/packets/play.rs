@@ -1124,28 +1124,31 @@ pub struct ExplosionParticle {
     pub speed: f32,
     pub weight: i32,
 }
-/// ClientboundExplodePacket: the centre, radius and blocks destroyed, the
-/// push the receiving player takes, the particle at the centre, the sound,
-/// the particles the blast scatters, and whether the sound plays.
+/// ClientboundExplodePacket (26.4): the centre, radius and blocks destroyed,
+/// the particle at the centre and the sound (each absent when the blast has
+/// none: a silent source's sound is empty), and the particles the blast
+/// scatters. The push a player takes is no longer carried here: 26.4 sends
+/// it as a ClientboundAddEntityMotionPacket (`ServerExplosion.hurtEntities`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Explode {
     pub center: [f64; 3],
     pub radius: f32,
     pub block_count: i32,
-    pub knockback: Option<[f64; 3]>,
-    pub particle: Particle,
-    pub sound: (i32, Option<(String, Option<f32>)>),
+    pub particle: Option<Particle>,
+    pub sound: Option<(i32, Option<(String, Option<f32>)>)>,
     pub block_particles: Vec<ExplosionParticle>,
-    pub play_sound: bool,
 }
 impl Codec<Explode> for Explode {
     fn read(r: &mut Reader) -> Result<Self> {
         let center = Vec3d::read(r)?;
         let radius = r.f32()?;
         let block_count = r.i32()?;
-        let knockback = <Opt<Vec3d>>::read(r)?;
-        let particle = Particle::read(r)?;
-        let sound = SoundHolder::read(r)?;
+        let particle = if r.bool()? {
+            Some(Particle::read(r)?)
+        } else {
+            None
+        };
+        let sound = <Opt<SoundHolder>>::read(r)?;
         let n = r.varint()?;
         let mut block_particles = Vec::new();
         for _ in 0..n {
@@ -1160,20 +1163,20 @@ impl Codec<Explode> for Explode {
             center,
             radius,
             block_count,
-            knockback,
             particle,
             sound,
             block_particles,
-            play_sound: r.bool()?,
         })
     }
     fn write(v: &Self, w: &mut Writer) {
         Vec3d::write(&v.center, w);
         w.f32(v.radius);
         w.i32(v.block_count);
-        <Opt<Vec3d>>::write(&v.knockback, w);
-        v.particle.write(w);
-        SoundHolder::write(&v.sound, w);
+        w.bool(v.particle.is_some());
+        if let Some(particle) = &v.particle {
+            particle.write(w);
+        }
+        <Opt<SoundHolder>>::write(&v.sound, w);
         w.varint(v.block_particles.len() as i32);
         for b in &v.block_particles {
             b.particle.write(w);
@@ -1181,7 +1184,6 @@ impl Codec<Explode> for Explode {
             w.f32(b.speed);
             w.varint(b.weight);
         }
-        w.bool(v.play_sound);
     }
 }
 /// `ClientboundSetPlayerTeamPacket.Parameters`.
