@@ -137,15 +137,28 @@ jobs:
             shift
             python3 tools/rea_vanilla.py "$@" > "$RUNNER_TEMP/vanilla-api/$name.out" 2> "$RUNNER_TEMP/vanilla-api/$name.err" || true
           }
-          run_rea commands_class class net.minecraft.commands.Commands
-          run_rea command_build_context class net.minecraft.commands.CommandBuildContext
-          run_rea shared_suggestion_provider_search classes SharedSuggestionProvider
-          run_rea suggestion_providers_search classes SuggestionProviders
-          run_rea argument_type_infos_search classes ArgumentTypeInfos
-          run_rea commands_constructor method net.minecraft.commands.Commands '<init>'
-          run_rea commands_validation_context method net.minecraft.commands.Commands createValidationContext
-          run_rea commands_dispatcher method net.minecraft.commands.Commands getDispatcher
-          run_rea command_context_simple method net.minecraft.commands.CommandBuildContext simple
+          run_rea commands_class --jar server-game class net.minecraft.commands.Commands
+          run_rea command_build_context --jar server-game class net.minecraft.commands.CommandBuildContext
+          run_rea shared_suggestion_provider_search --jar server-game classes SharedSuggestionProvider
+          run_rea suggestion_providers_search --jar server-game classes SuggestionProviders
+          run_rea argument_type_infos_search --jar server-game classes ArgumentTypeInfos
+          run_rea commands_constructor --jar server-game method net.minecraft.commands.Commands '<init>'
+          run_rea commands_validation_context --jar server-game method net.minecraft.commands.Commands createValidationContext
+          run_rea commands_dispatcher --jar server-game method net.minecraft.commands.Commands getDispatcher
+          run_rea command_context_simple --jar server-game method net.minecraft.commands.CommandBuildContext simple
+          run_rea dispense_behavior --jar server-game class net.minecraft.world.item.component.DispenseBehavior
+          run_rea consumable_component --jar server-game class net.minecraft.world.item.component.Consumable
+          run_rea equippable_component --jar server-game class net.minecraft.world.item.component.Equippable
+          run_rea game_rules --jar server-game class net.minecraft.world.level.GameRules
+          run_rea serverbound_set_game_rule --jar server-game class net.minecraft.network.protocol.game.ServerboundSetGameRulePacket
+          run_rea clientbound_game_rule_values --jar server-game class net.minecraft.network.protocol.game.ClientboundGameRuleValuesPacket
+          run_rea clientbound_commands --jar server-game class net.minecraft.network.protocol.game.ClientboundCommandsPacket
+          run_rea clientbound_key --jar server-game class net.minecraft.network.protocol.login.ClientboundKeyPacket
+          run_rea clientbound_setup_compression --jar server-game class net.minecraft.network.protocol.login.ClientboundSetupCompressionPacket
+          run_rea clientbound_add_entity_motion --jar server-game class net.minecraft.network.protocol.game.ClientboundAddEntityMotionPacket
+          run_rea clear_level_chunk_heightmaps --jar server-game class net.minecraft.util.datafix.fixes.ClearLevelChunkHeightmapsFix
+          run_rea game_rule_registry_fix --jar server-game class net.minecraft.util.datafix.fixes.GameRuleRegistryFix
+          run_rea remove_data_component_fix --jar server-game class net.minecraft.util.datafix.fixes.RemoveDataComponentFix
 
       - name: Produce ranked port report
         if: always()
