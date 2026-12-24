@@ -465,4 +465,3 @@ impl Commands {
         w.varint(self.root);
     }
 }
-

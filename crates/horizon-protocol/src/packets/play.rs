@@ -74,10 +74,6 @@ packet!(AddEntity {
     head_yaw: i8 => Byte,
     data: i32 => VarInt,
 });
-packet!(
-    /// ClientboundAddEntityMotionPacket: an impulse applied to an entity that already exists.
-    AddEntityMotion { id: i32 => VarInt, impulse: [f64; 3] => LpVec3 }
-);
 packet!(Animate { id: i32 => VarInt, action: u8 => UByte });
 packet!(BlockChangedAck { sequence: i32 => VarInt });
 packet!(
@@ -1666,7 +1662,6 @@ impl Codec<BossEvent> for BossEvent {
 packet_enum!(Clientbound, crate::ids::play::clientbound {
     BundleDelimiter(Empty) = BUNDLE_DELIMITER,
     AddEntity(AddEntity) = ADD_ENTITY,
-    AddEntityMotion(AddEntityMotion) = ADD_ENTITY_MOTION,
     Animate(Animate) = ANIMATE,
     AwardStats(AwardStats) = AWARD_STATS,
     BlockChangedAck(BlockChangedAck) = BLOCK_CHANGED_ACK,
