@@ -93,9 +93,10 @@ fn valid(dir: &Path, key: &str) -> bool {
 }
 
 fn with_compiler_log(error: String, path: &Path) -> String {
-    let Ok(contents) = fs::read_to_string(path) else {
+    let Ok(contents) = fs::read(path) else {
         return format!("{error}; compiler log unavailable: {}", path.display());
     };
+    let contents = String::from_utf8_lossy(&contents);
     let tail = contents.lines().rev().take(80).collect::<Vec<_>>();
     if tail.is_empty() {
         return format!("{error}; compiler log is empty: {}", path.display());
