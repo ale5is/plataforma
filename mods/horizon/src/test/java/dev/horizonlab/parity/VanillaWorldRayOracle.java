@@ -41,7 +41,8 @@ public final class VanillaWorldRayOracle {
         @Override public VoxelShape getVisualShape(BlockGetter w,BlockPos p,CollisionContext c){d.query("visual "+id+" "+pos(p));return shapes[2];}
         @Override public VoxelShape getInteractionShape(BlockGetter w,BlockPos p){d.query("interaction "+id+" "+pos(p));return shapes[3];}
     }
-    static final class Fluid extends WaterFluid.Source {
+    static final class Fluid extends WaterFluid {
+        Fluid(){super(Fluid.Properties.of());}
         Data d;int id;VoxelShape shape;
         boolean flag(String n){return d.f.getAsJsonArray("states").get(id).getAsJsonObject().get(n).getAsBoolean();}
         @Override public boolean isSource(FluidState state){d.query("source "+id);return flag("source");}
@@ -54,7 +55,7 @@ public final class VanillaWorldRayOracle {
         @SuppressWarnings("unchecked") @Override public <T>T get(GameRule<T> rule){if(rule!=GameRules.PLAYERS_NETHER_PORTAL_DEFAULT_DELAY)throw new AssertionError();d.query("portal-delay");return (T)Integer.valueOf(d.f.get("delay").getAsInt());}
     }
     static final class ServerWorld extends net.minecraft.server.level.ServerLevel {
-        Data d;ServerWorld(){super(null,null,null,null,null,null,false,0L,List.of(),false);}
+        Data d;ServerWorld(){super(null,null,null,null,null,null,List.of(),false);}
         @Override public BlockState getBlockState(BlockPos p){return d.block(p);}
         @Override public FluidState getFluidState(BlockPos p){return d.fluid(p);}
         @Override public GameRules getGameRules(){d.query("rules");return d.rules;}

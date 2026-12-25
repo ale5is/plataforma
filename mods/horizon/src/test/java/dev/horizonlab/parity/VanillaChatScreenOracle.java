@@ -29,13 +29,13 @@ import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.client.input.MouseButtonInfo;
 import net.minecraft.client.multiplayer.ClientPacketListener;
-import net.minecraft.client.multiplayer.ClientSuggestionProvider;
+import net.minecraft.client.multiplayer.ClientSuggestionContext;
 import net.minecraft.client.multiplayer.chat.ChatAbilities;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.commands.CommandBuildContext;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
-import net.minecraft.commands.SharedSuggestionProvider;
+import net.minecraft.commands.suggestions.SuggestionContext;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.Registry;
 import net.minecraft.core.RegistryAccess;
@@ -110,14 +110,14 @@ public final class VanillaChatScreenOracle {
     }
 
     /** The client's suggestion provider; what it asks the server is answered at once. */
-    public static final class Provider extends ClientSuggestionProvider {
-        private Provider() { super(null, null, null); }
-        @Override public Collection<String> getOnlinePlayerNames() { return new ArrayList<>(List.of(VanillaCommandParseOracle.PLAYERS)); }
-        @Override public Collection<String> getCustomTabSuggestions() { return getOnlinePlayerNames(); }
-        @Override public Collection<String> getSelectedEntities() { return new ArrayList<>(List.of(VanillaCommandParseOracle.SELECTED)); }
-        @Override public Collection<String> getAllTeams() { return new ArrayList<>(List.of(VanillaCommandParseOracle.TEAMS)); }
-        @Override public java.util.stream.Stream<Identifier> getAvailableSounds() { return BuiltInRegistries.SOUND_EVENT.keySet().stream(); }
-        @Override public java.util.stream.Stream<Identifier> getAvailablePostEffects() { return source.getAvailablePostEffects(); }
+    public static final class Provider extends ClientSuggestionContext {
+        private Provider() { super(null, null, PermissionSet.NO_PERMISSIONS); }
+        @Override public Collection<String> onlinePlayerNames() { return new ArrayList<>(List.of(VanillaCommandParseOracle.PLAYERS)); }
+        @Override public Collection<String> customTabSuggestions() { return onlinePlayerNames(); }
+        @Override public Collection<String> selectedEntities() { return new ArrayList<>(List.of(VanillaCommandParseOracle.SELECTED)); }
+        @Override public Collection<String> allTeams() { return new ArrayList<>(List.of(VanillaCommandParseOracle.TEAMS)); }
+        @Override public java.util.stream.Stream<Identifier> availableSounds() { return BuiltInRegistries.SOUND_EVENT.keySet().stream(); }
+        @Override public java.util.stream.Stream<Identifier> availablePostEffects() { return java.util.stream.Stream.empty(); }
         /** ClientPacketListener's: the player's (an operator's) and ALLOW_RESTRICTED_COMMANDS. */
         @Override public PermissionSet permissions() {
             try {
@@ -128,14 +128,15 @@ public final class VanillaChatScreenOracle {
                 throw new IllegalStateException(e);
             }
         }
-        @Override public Collection<SharedSuggestionProvider.TextCoordinates> getRelevantCoordinates() { return source.getRelevantCoordinates(); }
-        @Override public Collection<SharedSuggestionProvider.TextCoordinates> getAbsoluteCoordinates() { return source.getAbsoluteCoordinates(); }
         @Override public Set<ResourceKey<Level>> levels() { return source.levels(); }
-        @Override public RegistryAccess registryAccess() { return access; }
+        @Override public HolderLookup.Provider holderLookups() { return lookup; }
         @Override public FeatureFlagSet enabledFeatures() { return FeatureFlags.VANILLA_SET; }
-        @Override public <E> CompletableFuture<Suggestions> suggestRegistryElements(ResourceKey<? extends Registry<E>> key,
-            SharedSuggestionProvider.ElementSuggestionType elements, SuggestionsBuilder builder, CommandContext<?> context, java.util.function.Predicate<E> filter) {
-            return source.suggestRegistryElements(key, elements, builder, context, filter);
+        @Override public MinecraftServer server() { return source.getServer(); }
+        @Override public Level level() { return source.getLevel(); }
+        @Override public net.minecraft.world.entity.Entity entity() { return source.getEntity(); }
+        @Override public net.minecraft.world.phys.Vec3 position() { return source.getPosition(); }
+        @Override public CompletableFuture<Suggestions> suggestObjectiveNames(CommandContext<?> context, SuggestionsBuilder builder) {
+            return SuggestionContext.suggest(List.of(VanillaCommandParseOracle.OBJECTIVES), builder);
         }
         @Override public CompletableFuture<Suggestions> customSuggestion(CommandContext<?> context) {
             StringReader reader = new StringReader(context.getInput());
@@ -225,7 +226,7 @@ public final class VanillaChatScreenOracle {
 
     /** Commands.sendCommands for an operator, then ClientPacketListener.handleCommands. */
     @SuppressWarnings("unchecked")
-    static CommandDispatcher<ClientSuggestionProvider> clientTree() throws Exception {
+    static CommandDispatcher<ClientSuggestionContext> clientTree() throws Exception {
         RootCommandNode<CommandSourceStack> root = new RootCommandNode<>();
         Map<com.mojang.brigadier.tree.CommandNode<CommandSourceStack>, com.mojang.brigadier.tree.CommandNode<CommandSourceStack>> converted = new HashMap<>();
         converted.put(server.getRoot(), root);
@@ -238,7 +239,7 @@ public final class VanillaChatScreenOracle {
         Field builder = ClientPacketListener.class.getDeclaredField("COMMAND_NODE_BUILDER");
         builder.setAccessible(true);
         return new CommandDispatcher<>(packet.getRoot(CommandBuildContext.simple(access, FeatureFlags.VANILLA_SET),
-            (ClientboundCommandsPacket.NodeBuilder<ClientSuggestionProvider>) builder.get(null)));
+            (ClientboundCommandsPacket.NodeBuilder<ClientSuggestionContext>) builder.get(null)));
     }
 
     /** A key by name: [SDL scancode, keycode], with "shift+" and "ctrl+" modifiers. */
@@ -357,7 +358,7 @@ public final class VanillaChatScreenOracle {
         var connection = alloc(ClientPacketListener.class);
         put(connection, ClientPacketListener.class, "commands", clientTree());
         var provider = alloc(Provider.class);
-        put(provider, ClientSuggestionProvider.class, "minecraft", mc);
+        put(provider, ClientSuggestionContext.class, "minecraft", mc);
         put(connection, ClientPacketListener.class, "suggestionsProvider", provider);
         var player = alloc(LocalPlayer.class);
         put(player, LocalPlayer.class, "connection", connection);

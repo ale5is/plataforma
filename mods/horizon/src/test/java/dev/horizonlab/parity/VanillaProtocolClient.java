@@ -71,7 +71,7 @@ import net.minecraft.network.protocol.game.ServerboundPlayerLoadedPacket;
 import net.minecraft.network.protocol.handshake.ClientIntent;
 import net.minecraft.network.protocol.handshake.ClientIntentionPacket;
 import net.minecraft.network.protocol.handshake.HandshakeProtocols;
-import net.minecraft.network.protocol.login.ClientboundLoginCompressionPacket;
+import net.minecraft.network.protocol.login.ClientboundSetupCompressionPacket;
 import net.minecraft.network.protocol.login.ClientboundLoginDisconnectPacket;
 import net.minecraft.network.protocol.login.ClientboundLoginFinishedPacket;
 import net.minecraft.network.protocol.login.LoginProtocols;
@@ -368,8 +368,8 @@ public final class VanillaProtocolClient {
         send(new ServerboundHelloPacket(name, uuid));
         while (true) {
             Received r = read();
-            if (r.packet instanceof ClientboundLoginCompressionPacket p) {
-                threshold = p.getCompressionThreshold();
+            if (r.packet instanceof ClientboundSetupCompressionPacket p) {
+                threshold = p.compressionThreshold();
                 record("login", r.type + " " + threshold);
             } else if (r.packet instanceof ClientboundLoginFinishedPacket p) {
                 record("login", r.type + " " + p.gameProfile().id() + " " + p.gameProfile().name() + " " + p.gameProfile().properties().size());

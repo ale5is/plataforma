@@ -32,8 +32,8 @@ public final class VanillaTerrainOracle {
         noises=new MappedRegistry<>(Registries.NOISE,Lifecycle.stable());
         var densities=new MappedRegistry<DensityFunction>(Registries.DENSITY_FUNCTION,Lifecycle.stable());
         var noiseLookup=noises.createRegistrationLookup();var densityLookup=densities.createRegistrationLookup();
-        ops=RegistryOps.create(JsonOps.INSTANCE,new RegistryOps.RegistryInfoLookup() {
-            public <T> Optional<HolderGetter<T>> lookup(ResourceKey<? extends Registry<? extends T>> key) {
+        ops=RegistryOps.create(JsonOps.INSTANCE,new net.minecraft.core.HolderGetter.Provider() {
+            public <T> Optional<? extends HolderGetter<T>> lookup(ResourceKey<? extends Registry<? extends T>> key) {
                 if(key.equals(Registries.NOISE))return (Optional<HolderGetter<T>>)(Optional<?>)Optional.of(noiseLookup);
                 if(key.equals(Registries.DENSITY_FUNCTION))return (Optional<HolderGetter<T>>)(Optional<?>)Optional.of(densityLookup);
                 return Optional.empty();
@@ -46,7 +46,7 @@ public final class VanillaTerrainOracle {
         VanillaHeightmapOracle.bindTags(bundle.getAsJsonObject("tags"));
         biome=Holder.Reference.createStandAlone(new HolderOwner<Biome>(){},Biomes.PLAINS);
         var ids=new IdMapper<Holder<Biome>>();ids.add(biome);
-        factory=new PalettedContainerFactory(Strategy.createForBlockStates(Block.BLOCK_STATE_REGISTRY),Blocks.AIR.defaultBlockState(),null,Strategy.createForBiomes(ids),biome,null);
+        factory=VanillaPalettedContainerFactory.create(ids,biome);
     }
     private static Beardifier structure(JsonObject f) {
         if(!f.has("structure"))return Beardifier.EMPTY;
@@ -66,7 +66,7 @@ public final class VanillaTerrainOracle {
         Optional<Aquifer.Config> config=f.get("aquifers").isJsonNull()?Optional.empty():Optional.of(Aquifer.Config.CODEC.parse(ops,f.get("aquifers")).getOrThrow());
         // Neither material rules nor biome properties are evaluated by doFill.
         var rule=Holder.Reference.createStandAlone(new HolderOwner<MaterialRule>(){},ResourceKey.create(Registries.MATERIAL_RULE,Identifier.parse("horizon:unused")));
-        var settings=new NoiseGeneratorSettings(NoiseSettings.create(noiseMin,noiseHeight),block,fluid,router,rule,List.of(),sea,false,config,legacy,NoiseGeneratorSettings.DebugFunctions.EMPTY);
+        var settings=new NoiseGeneratorSettings(NoiseSettings.create(noiseMin,noiseHeight),block,router,rule,List.of(),sea,false,config,legacy,NoiseGeneratorSettings.DebugFunctions.EMPTY);
         var state=RandomState.create(noises,seed,legacy,block,sea,router);
         var generator=new NoiseBasedChunkGenerator(new FixedBiomeSource(biome),Holder.direct(settings));
         var pickerMethod=NoiseBasedChunkGenerator.class.getDeclaredMethod("createFluidPicker",NoiseGeneratorSettings.class);pickerMethod.setAccessible(true);

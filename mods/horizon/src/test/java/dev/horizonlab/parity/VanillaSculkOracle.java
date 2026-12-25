@@ -354,7 +354,7 @@ public final class VanillaSculkOracle {
 
         Server(Thread thread, LevelStorageSource.LevelStorageAccess access, PackRepository packs, WorldStem stem, GameRules rules, Services services) {
             super(thread, access, packs, stem, Optional.of(rules), Proxy.NO_PROXY, DataFixers.getDataFixer(), services,
-                LoggingLevelLoadListener.forDedicatedServer(), false, new NotificationManager());
+                LoggingLevelLoadListener.forDedicatedServer(), false, new NotificationManager(), 0L);
         }
 
         @Override
@@ -382,9 +382,9 @@ public final class VanillaSculkOracle {
                     // LevelEventHandler: the block's break sound (the client plays it).
                     BlockState state = net.minecraft.world.level.block.Block.stateById(p.getData());
                     if (!state.isAir()) {
-                        var sound = state.getSoundType();
-                        LOG.add("sound " + sound.getBreakSound().location() + " " + pos(p.getPos()) + " " + f((sound.getVolume() + 1.0F) / 2.0F)
-                            + " " + f(sound.getPitch() * 0.8F));
+                        var sound = state.getSounds(VanillaTestLevelReader.INSTANCE);
+                        LOG.add("sound " + sound.breakSound().orElseThrow().value().location() + " " + pos(p.getPos()) + " " + f((sound.volume() + 1.0F) / 2.0F)
+                            + " " + f(sound.pitch() * 0.8F));
                     }
                 }
             }
