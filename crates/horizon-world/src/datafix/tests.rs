@@ -78,3 +78,25 @@ fn block_states_take_their_new_field_names() {
     assert!(state.get("properties").is_some());
     assert_eq!(chunk.get("DataVersion"), Some(&Tag::Int(CURRENT)));
 }
+
+
+/// 26.4.1 (5138) clears runtime heightmaps from older full chunks, retaining worldgen maps.
+#[test]
+fn chunk_heightmaps_saved_before_5138_are_cleared() {
+    let mut chunk = snbt(
+        "{Heightmaps: {WORLD_SURFACE: [L; 1L], OCEAN_FLOOR: [L; 2L], MOTION_BLOCKING: [L; 3L], MOTION_BLOCKING_NO_LEAVES: [L; 4L], WORLD_SURFACE_WG: [L; 5L], OCEAN_FLOOR_WG: [L; 6L]}}",
+    );
+    update(Ty::Chunk, &mut chunk, 5136, 5141);
+    assert_eq!(
+        chunk,
+        snbt("{Heightmaps: {WORLD_SURFACE_WG: [L; 5L], OCEAN_FLOOR_WG: [L; 6L]}}"),
+    );
+
+    let mut newer = snbt("{Heightmaps: {WORLD_SURFACE: [L; 1L]}}");
+    update(Ty::Chunk, &mut newer, 5138, 5141);
+    assert_eq!(newer, snbt("{Heightmaps: {WORLD_SURFACE: [L; 1L]}}"));
+
+    let mut none = snbt("{status: \"minecraft:full\"}");
+    update(Ty::Chunk, &mut none, 5136, 5141);
+    assert_eq!(none, snbt("{status: \"minecraft:full\"}"));
+}
