@@ -926,7 +926,7 @@ fn validate_pavo_package(
         || metadata["version"].as_str() != Some(expected_version)
         || metadata["platform"].as_str() != Some("windows")
         || metadata["architecture"].as_str() != Some("x86_64")
-        || metadata["minecraft_version"].as_str() != Some("26.3")
+        || metadata["minecraft_version"].as_str() != Some(horizon_core::version::VERSION_ID)
         || commit.len() != 40
         || !commit.bytes().all(|byte| byte.is_ascii_hexdigit())
     {
@@ -965,7 +965,7 @@ fn validate_pavo_package(
             .map_err(|e| format!("Missing research lock: {e}"))?,
     )
     .map_err(|e| format!("Invalid research-lock.json: {e}"))?;
-    if lock["minecraft"]["version"].as_str() != Some("26.3") {
+    if lock["minecraft"]["version"].as_str() != Some(horizon_core::version::VERSION_ID) {
         return Err("PavoHorizon package targets an unexpected Minecraft version.".into());
     }
     if contains_minecraft_jar(dir, ignore_prepared_runtime_data)? {
@@ -1713,7 +1713,7 @@ mod tests {
             "schema": 1,
             "build": {
                 "commit": "7ec3f5b46c2cd06bff377e8080bffef3e7edff19",
-                "game": "26.3",
+                "game": horizon_core::version::VERSION_ID,
                 "date": "2026-12-13"
             },
             "package_format": 6
