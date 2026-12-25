@@ -666,7 +666,6 @@ mod v1_21_10 {
     #[cfg(test)]
     mod tests {
         use super::*;
-        use crate::entity_data::{Value, serializer};
 
         #[test]
         fn bee_wolf_player_and_mannequin_use_pinned_entity_type_ids() {
@@ -882,6 +881,7 @@ mod v1_21_11 {
     #[cfg(test)]
     mod tests {
         use super::*;
+        use crate::entity_data::{Value, serializer};
 
         #[test]
         fn a_1_21_11_time_becomes_the_overworld_clock() {
