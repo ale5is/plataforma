@@ -6,6 +6,8 @@ on:
     paths:
       - ".github/workflows/port-minecraft-version.yml"
       - "tools/generate_entity_tracking.py"
+      - "tools/port_regen.py"
+      - "tools/version_port.py"
       - "mods/horizon/src/test/java/dev/horizonlab/parity/**"
       - "crates/horizon-client/src/**"
       - "crates/horizon-protocol/src/**"
