@@ -826,6 +826,10 @@ packet!(SetDefaultSpawnPosition { pos: GlobalPos => GlobalPos, yaw: f32 => Float
 packet!(SetEntityData { id: i32 => VarInt, values: Vec<(u8, i32, Value)> => EntityData });
 packet!(SetEntityMotion { id: i32 => VarInt, velocity: [f64; 3] => LpVec3 });
 packet!(
+    /// ClientboundAddEntityMotionPacket: an impulse applied to an entity that already exists.
+    AddEntityMotion { id: i32 => VarInt, impulse: [f64; 3] => LpVec3 }
+);
+packet!(
     /// ClientboundSetEntityLinkPacket: the entity holding a leashed entity's
     /// lead, 0 when none (Leashable.setDelayedLeashHolderId).
     SetEntityLink { source: i32 => Int, dest: i32 => Int }
@@ -1964,6 +1968,7 @@ impl Codec<BossEvent> for BossEvent {
 packet_enum!(Clientbound, crate::ids::play::clientbound {
     BundleDelimiter(Empty) = BUNDLE_DELIMITER,
     AddEntity(AddEntity) = ADD_ENTITY,
+    AddEntityMotion(AddEntityMotion) = ADD_ENTITY_MOTION,
     Animate(Animate) = ANIMATE,
     AwardStats(AwardStats) = AWARD_STATS,
     BlockChangedAck(BlockChangedAck) = BLOCK_CHANGED_ACK,
