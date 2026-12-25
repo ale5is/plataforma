@@ -1302,7 +1302,18 @@ mod tests {
             .push((component::OMINOUS_BOTTLE_AMPLIFIER, Component::Int(3)));
         let mut w = Writer::new();
         Slot::write(&Some(bottle.clone()), &mut w);
-        assert_eq!(w.data, [1, 0xb0, 0x09, 1, 0, component::OMINOUS_BOTTLE_AMPLIFIER as u8, 3]);
+        assert_eq!(
+            w.data,
+            [
+                1,
+                0xb0,
+                0x09,
+                1,
+                0,
+                component::OMINOUS_BOTTLE_AMPLIFIER as u8,
+                3
+            ]
+        );
         round::<Option<Stack>, Slot>(Some(bottle));
         let mut quill = Stack::new(1099, 1);
         quill.added.push((
@@ -1361,7 +1372,18 @@ mod tests {
     fn charged_projectiles_are_item_stack_templates() {
         // A crossbow (id 7) loaded with one arrow (id 9): ChargedProjectiles
         // is a list of ItemStackTemplate, the item before the count.
-        let bytes = [1, 7, 1, 0, component::CHARGED_PROJECTILES as u8, 1, 9, 1, 0, 0];
+        let bytes = [
+            1,
+            7,
+            1,
+            0,
+            component::CHARGED_PROJECTILES as u8,
+            1,
+            9,
+            1,
+            0,
+            0,
+        ];
         let stack = Slot::read(&mut Reader::new(&bytes)).unwrap().unwrap();
         assert_eq!(
             stack.component(component::CHARGED_PROJECTILES),
@@ -1390,7 +1412,21 @@ mod tests {
     #[test]
     fn filtered_book_pages_are_read_and_kept() {
         // A writable book with one page "hi" and its filtered "**".
-        let bytes = [1, 7, 1, 0, component::WRITABLE_BOOK_CONTENT as u8, 1, 2, b'h', b'i', 1, 2, b'*', b'*'];
+        let bytes = [
+            1,
+            7,
+            1,
+            0,
+            component::WRITABLE_BOOK_CONTENT as u8,
+            1,
+            2,
+            b'h',
+            b'i',
+            1,
+            2,
+            b'*',
+            b'*',
+        ];
         let stack = Slot::read(&mut Reader::new(&bytes)).unwrap().unwrap();
         assert_eq!(
             stack.component(component::WRITABLE_BOOK_CONTENT),
@@ -1414,11 +1450,9 @@ mod tests {
     #[test]
     fn dispense_behavior_component_is_preserved_as_nbt() {
         let value = Tag::Compound(Default::default());
-        let bytes = horizon_world::nbt::write_network(
-            &value,
-            horizon_world::nbt::Limits::default(),
-        )
-        .unwrap();
+        let bytes =
+            horizon_world::nbt::write_network(&value, horizon_world::nbt::Limits::default())
+                .unwrap();
         let mut reader = Reader::new(&bytes);
         let component = Component::read(component::DISPENSE_BEHAVIOR, &mut reader).unwrap();
         assert_eq!(component, Component::Raw(bytes.clone()));
