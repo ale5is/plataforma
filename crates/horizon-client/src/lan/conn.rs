@@ -639,7 +639,7 @@ fn authenticate(
             key_der: &client.client_key,
         },
     );
-    if keys.integrity_digest() != client.signature {
+    if !keys.verify_integrity_digest(&client.signature) {
         return Err(protocol_error());
     }
     let digest = keys.authentication_digest();
