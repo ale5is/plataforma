@@ -209,13 +209,13 @@ def decompile_classes(root, version, store):
 
 # --- the generators ------------------------------------------------------------------------------------------
 
-def compile_oracle(root, version, classpath, sources, build):
+def compile_oracle(root, version, classpath, sources, build, log=None):
     lock = json.loads((root / "research-lock.json").read_text())
     classes = build / "classes"
     classes.mkdir(parents=True, exist_ok=True)
     run(["javac", "--release", lock["minecraft"]["java_major"], "-proc:none", "-sourcepath",
          root / "mods/horizon/src/test/java", "-cp", os.pathsep.join(map(str, classpath)), "-d", classes,
-         *sources], root)
+         *sources], root, log=log)
     return classes
 
 
@@ -239,15 +239,17 @@ def gen_vanilla_order(root, version, store, build):
     """vanilla's tree (the command-parse oracle's export) against Horizon's (command_parse_fixture tree)."""
     server = classpaths(root, version)["server"]
     classes = compile_oracle(root, version, server, [root / PARITY / "VanillaCommandParseOracle.java"],
-                             build / "parse")
+                             build / "parse", log=build / "vanilla-command-oracle-javac.log")
     run(["java", "-Xmx1G", "-cp", os.pathsep.join(map(str, [classes, *server])),
-         "dev.horizonlab.parity.VanillaCommandParseOracle", "tree", build], build)
+         "dev.horizonlab.parity.VanillaCommandParseOracle", "tree", build], build,
+        log=build / "vanilla-command-tree-export.log")
     env = dict(os.environ, CARGO_TARGET_DIR=str(root / ".local" / "port-target"))
     jobs = os.environ.get("FLEET_LOAD_JOBS")
-    run(["cargo", "build", "-p", 'horizon-client-lib', "--example", "client_probe",
-         *(["-j", jobs] if jobs else [])], root, env=env)
+    run(["cargo", "build", "-p", "horizon-client-lib", "--example", "client_probe",
+         *(["-j", jobs] if jobs else [])], root, env=env, log=build / "client-probe-build.log")
     fixture = root / ".local/port-target/debug/examples/client_probe"
-    run([fixture, "command_parse_fixture", "tree", build / "rust_tree.json"], root)
+    run([fixture, "command_parse_fixture", "tree", build / "rust_tree.json"], root,
+        log=build / "rust-command-tree-export.log")
     return [python(), "tools/generate_command_order.py", build / "tree.json", build / "rust_tree.json"]
 
 
