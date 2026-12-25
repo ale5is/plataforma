@@ -922,12 +922,11 @@ fn login_and_configure(
         .encode(),
     )
     .map_err(e)?;
-    // The client sends this acknowledgment before enabling its outbound crypto.
+    // The acknowledgment is encrypted, but precedes the compression switch.
     loop {
         let (id, payload) = c.recv().map_err(e)?;
         match login::Serverbound::decode(id, &payload).map_err(e)? {
             login::Serverbound::LoginAcknowledged(_) => break,
-            login::Serverbound::CustomQueryAnswer(_) | login::Serverbound::CookieResponse(_) => {}
             _ => return Err("unexpected packet during login".into()),
         }
     }
