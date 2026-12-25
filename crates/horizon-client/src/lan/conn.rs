@@ -921,9 +921,9 @@ fn login_and_configure(
     }
     if let Some(keys) = keys {
         let (in_key, out_key) = keys.stream_keys(Side::A);
-        let (in_iv, out_iv) = keys.iv_pair(Side::A);
-        c.enable_inbound_encryption(&in_key, &in_iv);
-        c.enable_outbound_encryption(&out_key, &out_iv);
+        let (server_to_client_iv, client_to_server_iv) = keys.iv_pair();
+        c.enable_inbound_encryption(&in_key, &client_to_server_iv);
+        c.enable_outbound_encryption(&out_key, &server_to_client_iv);
     }
     c.reader.set_read_timeout(Some(READ_TIMEOUT)).map_err(e)?;
     // Configuration.
