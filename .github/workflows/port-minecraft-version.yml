@@ -228,7 +228,7 @@ jobs:
           candidate="$HORIZON_PORTS/26.4.1"
           test -d "$candidate"
           cd "$candidate"
-          CARGO_TARGET_DIR="$candidate/.local/port-target" cargo test -p horizon-protocol -p horizon-client -p horizon-world --lib -j 2 2>&1 | tee "$RUNNER_TEMP/cargo-test.log"
+          CARGO_TARGET_DIR="$candidate/.local/port-target" cargo test -p horizon-core -p horizon-protocol -p horizon-command -p horizon-client-render -p horizon-client -p horizon-world --lib -j 2 2>&1 | tee "$RUNNER_TEMP/cargo-test.log"
       - name: Run parity harnesses affected by the 26.4.1 port
         if: success()
         timeout-minutes: 180
