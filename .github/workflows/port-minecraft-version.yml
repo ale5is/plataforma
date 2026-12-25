@@ -13,6 +13,7 @@ on:
       - "crates/horizon-client-render/src/**"
       - "crates/horizon-command/src/**"
       - "crates/horizon-protocol/src/**"
+      - "crates/horizon-protocol/examples/**"
       - "crates/horizon-core/src/version.rs"
       - "crates/horizon-world/src/**"
       - "research-lock.json"
