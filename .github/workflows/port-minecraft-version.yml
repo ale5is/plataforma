@@ -228,7 +228,23 @@ jobs:
           candidate="$HORIZON_PORTS/26.4.1"
           test -d "$candidate"
           cd "$candidate"
-          CARGO_TARGET_DIR="$candidate/.local/port-target" cargo test -p horizon-protocol -p horizon-client --lib -j 2 2>&1 | tee "$RUNNER_TEMP/cargo-test.log"
+          CARGO_TARGET_DIR="$candidate/.local/port-target" cargo test -p horizon-protocol -p horizon-client -p horizon-world --lib -j 2 2>&1 | tee "$RUNNER_TEMP/cargo-test.log"
+      - name: Run parity harnesses affected by the 26.4.1 port
+        if: success()
+        timeout-minutes: 180
+        shell: bash
+        env:
+          PARITY_HOSTS: ""
+          PARITY_LOCAL_JOBS: "2"
+          PARITY_MACHINE_JOBS: "2"
+          FLEET_LOAD_JOBS: "2"
+        run: |
+          set -euo pipefail
+          candidate="$HORIZON_PORTS/26.4.1"
+          test -d "$candidate"
+          cd "$candidate"
+          python3 tools/parity.py --changed origin/main --list
+          python3 tools/parity.py --changed origin/main -j 2
       - name: Inspect changed vanilla APIs with JDK javap (clean-room)
         if: always()
         timeout-minutes: 15
