@@ -63,6 +63,7 @@ pub const TRACKING: &[(&str, u8, u32, bool)] = &[
     ("minecraft:fishing_bobber", 4, 5, true),
     ("minecraft:fox", 8, 3, true),
     ("minecraft:frog", 10, 3, true),
+    ("minecraft:frostbite", 8, 3, true),
     ("minecraft:furnace_minecart", 8, 3, true),
     ("minecraft:ghast", 10, 3, true),
     ("minecraft:giant", 10, 3, true),
@@ -75,6 +76,7 @@ pub const TRACKING: &[(&str, u8, u32, bool)] = &[
     ("minecraft:hopper_minecart", 8, 3, true),
     ("minecraft:horse", 10, 3, true),
     ("minecraft:husk", 8, 3, true),
+    ("minecraft:ice_ball", 4, 10, true),
     ("minecraft:illusioner", 8, 3, true),
     ("minecraft:interaction", 10, 3, true),
     ("minecraft:iron_golem", 10, 3, true),
@@ -88,7 +90,7 @@ pub const TRACKING: &[(&str, u8, u32, bool)] = &[
     ("minecraft:lingering_potion", 4, 10, true),
     ("minecraft:llama", 10, 3, true),
     ("minecraft:llama_spit", 4, 10, false),
-    ("minecraft:magma_cube", 8, 3, true),
+    ("minecraft:magma_cube", 10, 3, true),
     ("minecraft:mangrove_boat", 10, 3, true),
     ("minecraft:mangrove_chest_boat", 10, 3, true),
     ("minecraft:mannequin", 32, 2, true),
@@ -168,8 +170,7 @@ pub const TRACKING: &[(&str, u8, u32, bool)] = &[
     ("minecraft:zombified_piglin", 8, 3, true),
 ];
 
-/// the settings of one entity type: a content mod's type takes its
-/// template's, other unknown types the builder defaults.
+/// The settings of one entity type; unknown types get the builder defaults.
 pub fn settings(kind: &str) -> (u8, u32, bool) {
     let row = |kind: &str| TRACKING.binary_search_by(|row| row.0.cmp(kind)).ok();
     let row = row(kind)
