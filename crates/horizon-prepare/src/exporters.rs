@@ -92,6 +92,21 @@ fn valid(dir: &Path, key: &str) -> bool {
         })
 }
 
+fn with_compiler_log(error: String, path: &Path) -> String {
+    let Ok(contents) = fs::read_to_string(path) else {
+        return format!("{error}; compiler log unavailable: {}", path.display());
+    };
+    let tail = contents.lines().rev().take(80).collect::<Vec<_>>();
+    if tail.is_empty() {
+        return format!("{error}; compiler log is empty: {}", path.display());
+    }
+    format!(
+        "{error}; last compiler output from {}:\n{}",
+        path.display(),
+        tail.into_iter().rev().collect::<Vec<_>>().join("\n")
+    )
+}
+
 /// Whether the version ships a matching, intact bundle and needs only a Java runtime.
 pub fn available(root: &Path) -> bool {
     key(root).is_ok_and(|key| valid(&root.join("exporters"), &key))
@@ -140,7 +155,8 @@ pub(crate) fn classes(run: &Run) -> Result<PathBuf, String> {
             arg(&classes),
         ];
         args.extend(mains.iter().map(|n| arg(&run.oracle(&format!("{n}.java")))));
-        jdk.javac(run.java_major, &args, &log)?;
+        jdk.javac(run.java_major, &args, &log)
+            .map_err(|error| with_compiler_log(error, &cached.join(format!("{side}.log"))))?;
         let validate = vec![
             "-Xverify:all".into(),
             "-cp".into(),
@@ -155,7 +171,9 @@ pub(crate) fn classes(run: &Run) -> Result<PathBuf, String> {
             arg(&classes),
         ];
         // No exporter executes here: resolve every class and its signatures against pinned jars.
-        run.jdk.java(&validate, Some(&run.local), &log)?;
+        run.jdk
+            .java(&validate, Some(&run.local), &log)
+            .map_err(|error| with_compiler_log(error, &cached.join(format!("{side}.log"))))?;
         (run.log)(&format!(
             "Compiled {side} exporters{}",
             crate::took(started)
@@ -181,6 +199,24 @@ pub(crate) fn classes(run: &Run) -> Result<PathBuf, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn compiler_failures_include_a_bounded_log_tail() {
+        let dir = std::env::temp_dir().join(format!("prepare-compiler-log-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        mkdir(&dir).unwrap();
+        let path = dir.join("javac.log");
+        let contents = (1..=100)
+            .map(|line| format!("compiler line {line}\n"))
+            .collect::<String>();
+        write(&path, contents.as_bytes()).unwrap();
+
+        let message = with_compiler_log("javac failed".into(), &path);
+        assert!(message.contains("compiler line 21"));
+        assert!(message.contains("compiler line 100"));
+        assert!(!message.contains("compiler line 20\n"));
+        fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn bundles_invalidate_sources_pins_and_damaged_classes() {
