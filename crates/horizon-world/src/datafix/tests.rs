@@ -124,27 +124,24 @@ fn chunk_fluid_ticks_rename_flowing_fluids() {
 
 #[test]
 fn blending_data_is_rebuilt_for_26_4_overworld_chunks() {
-    let mut chunk = snbt(
-        "{DataVersion: 5121, status: \"minecraft:full\", blending_data: {old: 1}}",
-    );
+    let mut chunk =
+        snbt("{DataVersion: 5121, status: \"minecraft:full\", blending_data: {old: 1}}");
     update_chunk(&mut chunk, "minecraft:overworld", Some("minecraft:noise"));
     assert_eq!(
         chunk.get("blending_data"),
         Some(&snbt("{min_section: -4, max_section: 20}"))
     );
 
-    let mut nether = snbt(
-        "{DataVersion: 5121, status: \"minecraft:full\", blending_data: {old: 1}}",
-    );
+    let mut nether =
+        snbt("{DataVersion: 5121, status: \"minecraft:full\", blending_data: {old: 1}}");
     update_chunk(&mut nether, "minecraft:the_nether", Some("minecraft:noise"));
     assert!(nether.get("blending_data").is_none());
 }
 
 #[test]
 fn component_default_sounds_are_added_without_overwriting_custom_values() {
-    let mut components = snbt(
-        "{minecraft:equippable: {equip_sound: \"custom:equip\"}, minecraft:consumable: {}}",
-    );
+    let mut components =
+        snbt("{minecraft:equippable: {equip_sound: \"custom:equip\"}, minecraft:consumable: {}}");
     update(Ty::DataComponents, &mut components, 5124, CURRENT);
     assert_eq!(
         components
