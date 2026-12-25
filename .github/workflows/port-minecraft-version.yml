@@ -14,7 +14,7 @@ on:
       - "crates/horizon-command/src/**"
       - "crates/horizon-protocol/src/**"
       - "crates/horizon-protocol/examples/**"
-      - "crates/horizon-core/src/version.rs"
+      - "crates/horizon-core/src/**"
       - "crates/horizon-world/src/**"
       - "research-lock.json"
   workflow_dispatch:
