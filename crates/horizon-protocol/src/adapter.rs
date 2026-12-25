@@ -16,6 +16,10 @@ pub mod v26_1_2;
 mod v26_1_2_ids;
 pub mod v26_2;
 mod v26_2_ids;
+pub mod v26_3;
+mod v26_3_ids;
+pub mod v26_4;
+mod v26_4_ids;
 
 pub use session::Session;
 
@@ -30,6 +34,8 @@ pub enum ServerVersion {
     /// The pinned version ([`crate::PROTOCOL_VERSION`]): nothing to translate.
     #[default]
     Current,
+    V26_4,
+    V26_3,
     V26_2,
     /// 26.1, 26.1.1 and 26.1.2: one protocol.
     V26_1,
@@ -40,8 +46,10 @@ pub enum ServerVersion {
 
 impl ServerVersion {
     /// Newest first.
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 7] = [
         Self::Current,
+        Self::V26_4,
+        Self::V26_3,
         Self::V26_2,
         Self::V26_1,
         Self::V1_21_11,
@@ -58,6 +66,8 @@ impl ServerVersion {
     pub fn protocol(self) -> i32 {
         match self {
             Self::Current => crate::PROTOCOL_VERSION,
+            Self::V26_4 => v26_4::PROTOCOL,
+            Self::V26_3 => v26_3::PROTOCOL,
             Self::V26_2 => v26_2::PROTOCOL,
             Self::V26_1 => v26_1_2::PROTOCOL,
             Self::V1_21_11 => v1_21_11::PROTOCOL,
@@ -69,6 +79,8 @@ impl ServerVersion {
     pub fn name(self) -> &'static str {
         match self {
             Self::Current => crate::GAME_VERSION,
+            Self::V26_4 => v26_4::NAME,
+            Self::V26_3 => v26_3::NAME,
             Self::V26_2 => v26_2::NAME,
             Self::V26_1 => "26.1",
             Self::V1_21_11 => v1_21_11::NAME,
@@ -110,6 +122,8 @@ impl ServerVersion {
             stacks_in_components: true,
             ..BEFORE_26_3
         };
+        static V26_4: ids::Ids = v26_4_ids::IDS;
+        static V26_3: ids::Ids = v26_3_ids::IDS;
         static V26_2: ids::Ids = ids::Ids {
             quirks: BEFORE_26_3,
             ..v26_2_ids::IDS
@@ -162,6 +176,8 @@ impl ServerVersion {
         };
         match self {
             Self::Current => None,
+            Self::V26_4 => Some(&V26_4),
+            Self::V26_3 => Some(&V26_3),
             Self::V26_2 => Some(&V26_2),
             Self::V26_1 => Some(&V26_1),
             Self::V1_21_11 => Some(&V1_21_11),
@@ -172,6 +188,10 @@ impl ServerVersion {
     fn map(self, state: State, direction: Direction, id: i32) -> Option<i32> {
         let table = match (self, direction) {
             (Self::Current, _) => return Some(id),
+            (Self::V26_4, Direction::Clientbound) => v26_4::clientbound(state),
+            (Self::V26_4, Direction::Serverbound) => v26_4::serverbound(state),
+            (Self::V26_3, Direction::Clientbound) => v26_3::clientbound(state),
+            (Self::V26_3, Direction::Serverbound) => v26_3::serverbound(state),
             (Self::V26_2, Direction::Clientbound) => v26_2::clientbound(state),
             (Self::V26_2, Direction::Serverbound) => v26_2::serverbound(state),
             (Self::V26_1, Direction::Clientbound) => v26_1_2::clientbound(state),

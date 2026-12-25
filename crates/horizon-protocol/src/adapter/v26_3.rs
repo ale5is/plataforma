@@ -23,7 +23,10 @@ const STATUS_SERVERBOUND: &[Option<u8>] = &[
 ];
 #[rustfmt::skip]
 const LOGIN_CLIENTBOUND: &[Option<u8>] = &[
-    Some(0), None, Some(2), None, Some(4), Some(5),
+    // 26.3's RSA Encryption Request and Login Compression use the same packet
+    // slots as 26.4.1's Key and SetupCompression; the client decodes the old
+    // payload layout before the typed 26.4.1 decoder sees it.
+    Some(0), Some(1), Some(2), Some(3), Some(4), Some(5),
 ];
 #[rustfmt::skip]
 const LOGIN_SERVERBOUND: &[Option<u8>] = &[
