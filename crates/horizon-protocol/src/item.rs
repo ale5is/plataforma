@@ -1412,6 +1412,46 @@ mod tests {
     }
 
     #[test]
+    fn tooltip_display_split_flag_round_trips_26_4_1() {
+        let bytes = [1, 0, 1, component::CUSTOM_NAME as u8];
+        let mut reader = Reader::new(&bytes);
+        let value = Component::read(component::TOOLTIP_DISPLAY, &mut reader).unwrap();
+        assert_eq!(
+            value,
+            Component::TooltipDisplay {
+                split: true,
+                hide: false,
+                hidden: vec![component::CUSTOM_NAME],
+            }
+        );
+        assert_eq!(reader.remaining(), 0);
+        let mut writer = Writer::new();
+        value.write(component::TOOLTIP_DISPLAY, &mut writer);
+        assert_eq!(writer.data, bytes);
+    }
+
+    #[test]
+    fn tooltip_display_26_4_adapter_omits_split_flag() {
+        let ids = crate::adapter::ServerVersion::V26_4.ids().unwrap();
+        let _adapter = crate::adapter::ids::renumbering(ids, crate::adapter::ids::Way::Up);
+        let bytes = [0, 0];
+        let mut reader = Reader::new(&bytes);
+        let value = Component::read(component::TOOLTIP_DISPLAY, &mut reader).unwrap();
+        assert_eq!(
+            value,
+            Component::TooltipDisplay {
+                split: true,
+                hide: false,
+                hidden: Vec::new(),
+            }
+        );
+        assert_eq!(reader.remaining(), 0);
+        let mut writer = Writer::new();
+        value.write(component::TOOLTIP_DISPLAY, &mut writer);
+        assert_eq!(writer.data, bytes);
+    }
+
+    #[test]
     fn unknown_components_are_errors() {
         // 123 is past DataComponents' last id (cushion_color, 122).
         let bytes = [1, 5, 1, 0, 123];
