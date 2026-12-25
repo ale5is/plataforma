@@ -710,6 +710,8 @@ fn run(
         .encode(),
     )
     .map_err(e)?;
+    let mut pending_compression: Option<i32> = None;
+    let mut pending_keys: Option<horizon_protocol::crypto::SessionKeys> = None;
     let profile = loop {
         let (id, payload) = c.recv().map_err(e)?;
 
