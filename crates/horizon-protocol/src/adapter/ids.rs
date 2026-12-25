@@ -298,6 +298,7 @@ mod tests {
                 (
                     18,
                     Component::TooltipDisplay {
+                        split: true,
                         hide: false,
                         hidden: vec![47],
                     },
