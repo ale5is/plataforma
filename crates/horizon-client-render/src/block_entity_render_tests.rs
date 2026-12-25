@@ -1,6 +1,7 @@
 use crate::{
     block_entity_render::{
         BlockAnim, BlockEntityRenderer, BlockEntityShapes, CacheOptions, ChestPart, Kind,
+        extended_christmas,
         ModelPart, SIGN_TEXT_KEEP, Scene, StaticSectionRevision, classify,
     },
     chunk::Chunk,
@@ -220,17 +221,19 @@ fn copper_statue_renderer() -> BlockEntityRenderer {
 }
 
 fn sprites(texture: &str) -> HashMap<String, Rect> {
-    HashMap::from([(
-        texture.to_owned(),
-        Rect {
-            u0: 0.125,
-            v0: 0.25,
-            u1: 0.375,
-            v1: 0.5,
-            w: 16,
-            h: 16,
-        },
-    )])
+    let rect = Rect {
+        u0: 0.125,
+        v0: 0.25,
+        u1: 0.375,
+        v1: 0.5,
+        w: 16,
+        h: 16,
+    };
+    let mut sprites = HashMap::from([(texture.to_owned(), rect)]);
+    if texture == "entity/chest/normal" {
+        sprites.insert("entity/chest/christmas".into(), rect);
+    }
+    sprites
 }
 
 fn sprite_atlas(textures: &[&str]) -> HashMap<String, Rect> {
@@ -938,7 +941,7 @@ fn cached_bells_keep_shaking_until_the_animation_ends() {
 fn cached_closed_chests_match_the_direct_model_and_rebuild_when_opening() {
     let renderer = chest_renderer();
     let world = World::new(BlockStateId(0), 1);
-    let sprites = sprite_atlas(&["entity/chest/normal"]);
+    let sprites = sprite_atlas(&["entity/chest/normal", "entity/chest/christmas"]);
     let opening = Cell::new(0.0);
     let lid = |_: [i32; 3]| opening.get();
     let anim = |_: [i32; 3]| BlockAnim::default();
@@ -1034,7 +1037,8 @@ fn closed_chest_cache_covers_all_materials_and_atlas_reloads() {
         .map(|(name, _)| classified_chest(name, "east", "single"))
         .collect();
     let renderer = chest_renderer_with(kinds);
-    let textures: Vec<_> = variants.iter().map(|(_, texture)| *texture).collect();
+    let mut textures: Vec<_> = variants.iter().map(|(_, texture)| *texture).collect();
+    textures.push("entity/chest/christmas");
     let sprites = sprite_atlas(&textures);
     let world = World::new(BlockStateId(99), 1);
     let anim = |_: [i32; 3]| BlockAnim::default();
@@ -1072,13 +1076,20 @@ fn closed_chest_cache_covers_all_materials_and_atlas_reloads() {
         let mut cached = Vec::new();
         renderer.render_with_cache_options(&scene, blocks.iter(), options, &mut cached);
         assert_same_vertices(&cached, &render_direct(&renderer, &scene, &blocks));
-        let sprite = sprites.get(*texture).unwrap();
+        let effective_texture = if extended_christmas()
+            && matches!(variants[state].0, "minecraft:chest" | "minecraft:trapped_chest")
+        {
+            "entity/chest/christmas"
+        } else {
+            *texture
+        };
+        let sprite = sprites.get(effective_texture).unwrap();
         assert_eq!(cached[0].uv, [sprite.u0, sprite.v0]);
         assert_eq!(renderer.static_geometry.lock().unwrap().len, 1);
-        if previous_texture != Some(*texture) {
+        if previous_texture != Some(effective_texture) {
             assert_ne!(previous_uv, Some(cached[0].uv));
         }
-        previous_texture = Some(*texture);
+        previous_texture = Some(effective_texture);
         previous_uv = Some(cached[0].uv);
     }
 
@@ -1123,6 +1134,8 @@ fn double_chest_cache_bypasses_both_halves_while_either_lid_is_open() {
         "entity/chest/normal_left",
         "entity/chest/normal_right",
         "entity/chest/trapped_right",
+        "entity/chest/christmas_left",
+        "entity/chest/christmas_right",
     ]);
     let openings = Cell::new([0.0, 0.0]);
     let lid = |pos: [i32; 3]| openings.get()[usize::from(pos[0] != 0)];
