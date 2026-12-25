@@ -529,7 +529,7 @@ mod tests {
         std::fs::create_dir_all(&package).unwrap();
         std::fs::write(
             package.join(horizon_mods::manifest::MANIFEST),
-            "id = \"native_content_fixture\"\nname = \"Native Content Fixture\"\nversion = \"1.0.0\"\napi = \"0.1\"\ncapabilities = [\"registries\"]\n",
+            "id = \"native_content_fixture\"\nname = \"Native Content Fixture\"\nversion = \"1.0.0\"\napi = \"0.2\"\ncapabilities = [\"registries\"]\n",
         )
         .unwrap();
         let paths = native_content_paths(Some(&root));
