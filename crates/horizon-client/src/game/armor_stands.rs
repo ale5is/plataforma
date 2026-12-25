@@ -549,12 +549,7 @@ impl Game<'_> {
         best
     }
     fn equipment_slot(&self, stack: &ItemStack) -> usize {
-        match self
-            .res
-            .items()
-            .get(&stack.item)
-            .and_then(|i| i.equip_slot.as_deref())
-        {
+        match horizon_client::item_sync::equippable_slot(stack, self.res.items()).as_deref() {
             Some("feet") => 2,
             Some("legs") => 3,
             Some("chest") => 4,
@@ -1455,24 +1450,87 @@ fn swap_with_equipment_slot(
         to_inventory: current,
     }
 }
+
+/// The hand-use armour slot, if this particular stack is allowed to swap
+/// into it. Stack components replace the item's prototype values.
+pub(super) fn hand_equip_slot(
+    stack: &ItemStack,
+    items: &horizon_client::items::Items,
+) -> Option<(usize, &'static str)> {
+    let equippable = horizon_client::item_sync::equippable(stack, items)?;
+    let (slot, swappable) = if equippable.supported {
+        (equippable.slot.as_str(), equippable.swappable)
+    } else {
+        let info = items.get(&stack.item)?;
+        (info.equip_slot.as_deref()?, info.swappable)
+    };
+    if !swappable {
+        return None;
+    }
+    Some(match slot {
+        "head" => (0, "head"),
+        "chest" => (1, "chest"),
+        "legs" => (2, "legs"),
+        "feet" => (3, "feet"),
+        _ => return None,
+    })
+}
+
+#[cfg(test)]
+mod stack_component_equip_tests {
+    use super::hand_equip_slot;
+    use horizon_client::items::{ItemInfo, ItemStack, Items};
+    use horizon_world::nbt::Tag;
+
+    #[test]
+    fn hand_equip_uses_the_stacks_slot_and_swappable_flag() {
+        let mut items = Items::for_tests(Default::default());
+        items.items.insert(
+            "minecraft:iron_helmet".into(),
+            ItemInfo {
+                equip_slot: Some("head".into()),
+                swappable: true,
+                ..Default::default()
+            },
+        );
+        let base = ItemStack::new("minecraft:iron_helmet", 1);
+        assert_eq!(hand_equip_slot(&base, &items), Some((0, "head")));
+
+        let mut chest = base.clone();
+        chest.data_mut().set_other(
+            "minecraft:equippable",
+            Some(Tag::compound([("slot", Tag::String("chest".into()))])),
+        );
+        assert_eq!(hand_equip_slot(&chest, &items), Some((1, "chest")));
+
+        let mut restricted = chest.clone();
+        restricted.data_mut().set_other(
+            "minecraft:equippable",
+            Some(Tag::compound([
+                ("slot", Tag::String("chest".into())),
+                ("allowed_entities", Tag::List(Vec::new())),
+            ])),
+        );
+        assert_eq!(hand_equip_slot(&restricted, &items), Some((0, "head")));
+
+        let mut locked = base;
+        locked.data_mut().set_other(
+            "minecraft:equippable",
+            Some(Tag::compound([
+                ("slot", Tag::String("head".into())),
+                ("swappable", Tag::Byte(0)),
+            ])),
+        );
+        assert_eq!(hand_equip_slot(&locked, &items), None);
+    }
+}
+
 impl Game<'_> {
     /// `Equippable.swapWithEquipmentSlot`: right-clicking armor swaps it into
     /// its slot (the worn piece comes back to the hand). It runs on a client
     /// too (`Item.use`), as the prediction the server's slot packets confirm.
     pub(super) fn equip_from_hand(&mut self, stack: &ItemStack) -> bool {
-        let Some(info) = self.items().get(&stack.item) else {
-            return false;
-        };
-        let (index, slot) = match info.equip_slot.as_deref() {
-            Some("head") => (0, "head"),
-            Some("chest") => (1, "chest"),
-            Some("legs") => (2, "legs"),
-            Some("feet") => (3, "feet"),
-            _ => return false,
-        };
-        if !info.swappable {
-            return false;
-        }
+        let Some((index, slot)) = hand_equip_slot(stack, self.items()) else { return false };
         let current = self.armor[index].clone();
         // PREVENT_ARMOR_CHANGE (Curse of Binding) outside creative, or the same item.
         if current.as_ref().is_some_and(|c| {

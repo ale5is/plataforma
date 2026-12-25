@@ -119,6 +119,11 @@ pub fn permitted(stack: &Stack, negotiated: bool) -> crate::Result<bool> {
                         }
                     }
                 }
+                Component::UseRemainder(stack) => {
+                    if contains_custom(stack)? {
+                        return Ok(true);
+                    }
+                }
                 Component::TooltipDisplay { hidden, .. }
                     if hidden.iter().any(|id| contains(*id)) =>
                 {

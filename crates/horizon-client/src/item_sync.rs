@@ -54,6 +54,147 @@ pub fn can_glide_using(stack: &ItemStack, slot: &str, items: &crate::items::Item
     glider && equip_slot.as_deref() == Some(slot)
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Equippable {
+    pub slot: String,
+    pub swappable: bool,
+    /// False when the server's patch restricts eligible entities, which this
+    /// client does not yet evaluate for hand-use prediction.
+    pub supported: bool,
+}
+
+/// The effective `equippable` component of this stack, including a saved
+/// override or removal. An override that uses fields not modelled here leaves
+/// the item's existing behaviour in place.
+pub fn equippable(stack: &ItemStack, items: &crate::items::Items) -> Option<Equippable> {
+    let info = items.get(&stack.item)?;
+    let mut value = info.equip_slot.clone().map(|slot| Equippable {
+        slot,
+        swappable: info.swappable,
+        supported: true,
+    });
+    let Some(data) = stack.data() else {
+        return value;
+    };
+    if data.other("!minecraft:equippable").is_some() {
+        value = None;
+    }
+    if let Some(tag) = data.other("minecraft:equippable")
+        && let Some(override_value) = equippable_tag(tag)
+    {
+        value = Some(override_value);
+    }
+    if let Some((added, removed)) = data
+        .wire
+        .patch()
+        .and_then(|patch| horizon_protocol::item::WirePatch::decode(patch).ok())
+    {
+        if removed.contains(&component::EQUIPPABLE) {
+            value = None;
+        }
+        for (kind, component) in added {
+            if kind == component::EQUIPPABLE
+                && let Component::Raw(bytes) = component
+                && let Some(override_value) = equippable_bytes(&bytes)
+            {
+                value = Some(override_value);
+            }
+        }
+    }
+    value
+}
+
+pub fn equippable_slot(stack: &ItemStack, items: &crate::items::Items) -> Option<String> {
+    equippable(stack, items).map(|value| value.slot)
+}
+
+/// The stack's own `use_remainder`, or its item's default when not patched.
+/// An explicit component removal suppresses the default.
+pub fn use_remainder(stack: &ItemStack, default: Option<&str>) -> Option<ItemStack> {
+    if let Some(data) = stack.data() {
+        if data.other("!minecraft:use_remainder").is_some() {
+            return None;
+        }
+        if let Some(value) = data.other("minecraft:use_remainder") {
+            return remainder_from_tag(value);
+        }
+    }
+    default.map(|item| ItemStack::new(item, 1))
+}
+
+fn remainder_from_tag(value: &Tag) -> Option<ItemStack> {
+    let Tag::Compound(_) = value else { return None };
+    let Tag::String(item) = value.get("id")? else { return None };
+    let count = match value.get("count") {
+        Some(Tag::Int(count)) if *count > 0 => *count as u32,
+        Some(Tag::Int(_)) => return None,
+        None => 1,
+        _ => return None,
+    };
+    let mut stack = ItemStack::new(item.to_string_lossy(), count);
+    if let Some(components) = value.get("components") {
+        let (damage, data) = crate::item_data::decode_components(Some(components));
+        stack.damage = damage;
+        if let Some(data) = data {
+            *stack.data_mut() = *data;
+        }
+    }
+    Some(stack)
+}
+
+fn equippable_tag(value: &Tag) -> Option<Equippable> {
+    let Tag::Compound(fields) = value else { return None };
+    let supported = !fields
+        .keys()
+        .any(|key| !matches!(key.to_string_lossy().as_str(), "slot" | "swappable"));
+    let Tag::String(slot) = value.get("slot")? else { return None };
+    let swappable = match value.get("swappable") {
+        None => true,
+        Some(Tag::Byte(flag)) => *flag != 0,
+        Some(Tag::Int(flag)) => *flag != 0,
+        _ => return None,
+    };
+    Some(Equippable {
+        slot: slot.to_string_lossy(),
+        swappable,
+        supported,
+    })
+}
+
+fn equippable_bytes(bytes: &[u8]) -> Option<Equippable> {
+    let mut reader = Reader::new(bytes);
+    let slot = equipment_slot_name(reader.varint().ok()?)?.to_owned();
+    if reader.varint().ok()? == 0 {
+        reader.string(32767).ok()?;
+    }
+    for _ in 0..2 {
+        if reader.bool().ok()? {
+            reader.string(32767).ok()?;
+        }
+    }
+    let restricted = reader.bool().ok()?;
+    if restricted {
+        let count = reader.varint().ok()?;
+        if count == 0 {
+            reader.string(32767).ok()?;
+        } else {
+            let count = usize::try_from(count).ok()?.checked_sub(1)?;
+            if count > reader.remaining() {
+                return None;
+            }
+            for _ in 0..count {
+                reader.varint().ok()?;
+            }
+        }
+    }
+    let _dispensable = reader.bool().ok()?;
+    Some(Equippable {
+        slot,
+        swappable: reader.bool().ok()?,
+        supported: !restricted,
+    })
+}
+
 /// The `glider` and `equippable` slot `stack` has, from its item's own: the
 /// saved components (a command's, a save's) patch them, then the server's
 /// patch, which may also remove them and whose `equippable` isn't kept as a
@@ -174,6 +315,15 @@ fn components_tag(s: &Stack, builtin: &Builtin, synced: &Dynamic) -> Option<Tag>
                     continue;
                 };
                 data
+            }
+            Component::Raw(bytes) if *kind == component::EQUIPPABLE => {
+                let Some(equippable) = equippable_bytes(bytes) else {
+                    continue;
+                };
+                Tag::compound([
+                    ("slot", Tag::String(equippable.slot.into())),
+                    ("swappable", Tag::Byte(i8::from(equippable.swappable))),
+                ])
             }
             // `SignText`: a copied sign's text, which this client's own placement
             // puts on the sign it predicts (#8102).
@@ -332,6 +482,7 @@ fn components_tag(s: &Stack, builtin: &Builtin, synced: &Dynamic) -> Option<Tag>
                     .map(|t| template_tag(t, builtin, synced))
                     .collect(),
             ),
+            Component::UseRemainder(stack) => template_tag(stack, builtin, synced),
             Component::CustomModelData {
                 floats,
                 flags,
@@ -378,6 +529,17 @@ fn components_tag(s: &Stack, builtin: &Builtin, synced: &Dynamic) -> Option<Tag>
             if *id == component::MAX_STACK_SIZE {
                 map.insert(
                     "!minecraft:max_stack_size".into(),
+                    Tag::Compound(Default::default()),
+                );
+            }
+            if matches!(*id, component::EQUIPPABLE | component::USE_REMAINDER) {
+                let name = if *id == component::EQUIPPABLE {
+                    "equippable"
+                } else {
+                    "use_remainder"
+                };
+                map.insert(
+                    format!("!minecraft:{name}").as_str().into(),
                     Tag::Compound(Default::default()),
                 );
             }
@@ -576,6 +738,108 @@ mod tests {
             Tag::Compound(Default::default()),
         )];
         assert_eq!(glider_and_slot(&stack, true, Some("chest".into())).1, None);
+    }
+
+    #[test]
+    fn same_item_stacks_keep_their_own_equippable_values() {
+        let mut items = crate::items::Items::for_tests(Default::default());
+        items.items.insert(
+            "minecraft:iron_helmet".into(),
+            crate::items::ItemInfo {
+                equip_slot: Some("head".into()),
+                ..Default::default()
+            },
+        );
+        let mut head = ItemStack::new("minecraft:iron_helmet", 1);
+        let mut chest = head.clone();
+        head.data_mut().set_other(
+            "minecraft:equippable",
+            Some(Tag::compound([("slot", Tag::String("head".into()))])),
+        );
+        chest.data_mut().set_other(
+            "minecraft:equippable",
+            Some(Tag::compound([("slot", Tag::String("chest".into()))])),
+        );
+        assert_eq!(equippable_slot(&head, &items).as_deref(), Some("head"));
+        assert_eq!(equippable_slot(&chest, &items).as_deref(), Some("chest"));
+    }
+
+    #[test]
+    fn an_equippable_wire_patch_supplies_its_slot_and_swappable_flag() {
+        let items = crate::items::Items::for_tests(Default::default());
+        let mut stack = ItemStack::new("minecraft:stick", 1);
+        // Slot head, sound reference 1, no asset, overlay or entity filter,
+        // then dispensable=false and swappable=false.
+        let mut patch = vec![1, 0, component::EQUIPPABLE as u8, 7];
+        patch.extend([4, 1, 0, 0, 0, 0, 0]);
+        stack.data_mut().wire = crate::item_data::Wire::new(stack.clone(), Arc::from(patch));
+        assert_eq!(
+            equippable(&stack, &items),
+            Some(Equippable {
+                slot: "head".into(),
+                swappable: false,
+                supported: true,
+            })
+        );
+    }
+
+    #[test]
+    fn use_remainder_prefers_the_stack_then_honours_removal() {
+        let mut stack = ItemStack::new("minecraft:mushroom_stew", 1);
+        stack.data_mut().set_other(
+            "minecraft:use_remainder",
+            Some(Tag::compound([
+                ("id", Tag::String("minecraft:bowl".into())),
+                ("count", Tag::Int(2)),
+            ])),
+        );
+        let remainder = use_remainder(&stack, Some("minecraft:glass_bottle")).unwrap();
+        assert_eq!((&*remainder.item, remainder.count), ("minecraft:bowl", 2));
+
+        let plain = ItemStack::new("minecraft:mushroom_stew", 1);
+        assert_eq!(
+            use_remainder(&plain, Some("minecraft:glass_bottle"))
+                .unwrap()
+                .item
+                .as_ref(),
+            "minecraft:glass_bottle"
+        );
+        stack.data_mut().set_other(
+            "!minecraft:use_remainder",
+            Some(Tag::Compound(Default::default())),
+        );
+        assert!(use_remainder(&stack, Some("minecraft:glass_bottle")).is_none());
+    }
+
+    #[test]
+    fn a_server_use_remainder_template_becomes_the_stacks_component() {
+        let mut component_names = vec![String::new(); component::USE_REMAINDER as usize + 1];
+        component_names[component::USE_REMAINDER as usize] = "minecraft:use_remainder".into();
+        let builtin = Builtin {
+            registries: [
+                (
+                    "minecraft:item".into(),
+                    Ids::from_names(vec![
+                        "minecraft:air".into(),
+                        "minecraft:mushroom_stew".into(),
+                        "minecraft:bowl".into(),
+                    ]),
+                ),
+                (
+                    "minecraft:data_component_type".into(),
+                    Ids::from_names(component_names),
+                ),
+            ]
+            .into(),
+        };
+        let mut stew = Stack::new(1, 1);
+        stew.added.push((
+            component::USE_REMAINDER,
+            Component::UseRemainder(Box::new(Stack::new(2, 3))),
+        ));
+        let back = from_network(&stew, &builtin, &Dynamic::default());
+        let remainder = use_remainder(&back, None).unwrap();
+        assert_eq!((&*remainder.item, remainder.count), ("minecraft:bowl", 3));
     }
 
     #[test]

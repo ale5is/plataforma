@@ -162,6 +162,8 @@ pub enum Component {
     WrittenBook(WrittenBook),
     /// `ChargedProjectiles`: a loaded crossbow's ammunition, as templates.
     Stacks(Vec<Stack>),
+    /// `UseRemainder`: the item stack a consumed stack turns into.
+    UseRemainder(Box<Stack>),
     /// `Fireworks`: flight duration and its explosions.
     Fireworks {
         flight: i32,
@@ -338,6 +340,7 @@ impl Component {
                     resolved: r.bool()?,
                 })
             }
+            USE_REMAINDER => Self::UseRemainder(Box::new(Template::read(r)?)),
             CHARGED_PROJECTILES | BUNDLE_CONTENTS => {
                 let n = r.count(1024)?;
                 Self::Stacks((0..n).map(|_| Template::read(r)).collect::<Result<_>>()?)
@@ -656,6 +659,7 @@ impl Component {
                 w.varint(stacks.len() as i32);
                 stacks.iter().for_each(|s| Template::write(s, w));
             }
+            Self::UseRemainder(stack) => Template::write(stack, w),
             Self::Fireworks { flight, explosions } => {
                 w.varint(*flight);
                 w.varint(explosions.len() as i32);
@@ -1400,6 +1404,16 @@ mod tests {
         let mut w = Writer::new();
         Slot::write(&Some(stack), &mut w);
         assert_eq!(w.data, bytes);
+    }
+
+    #[test]
+    fn use_remainder_is_a_single_stack_template() {
+        let mut stack = Stack::new(7, 1);
+        stack.added.push((
+            component::USE_REMAINDER,
+            Component::UseRemainder(Box::new(Stack::new(9, 2))),
+        ));
+        round::<Option<Stack>, Slot>(Some(stack));
     }
 
     #[test]

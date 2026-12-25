@@ -345,6 +345,7 @@ impl Component {
                 }
                 HashOps::create_list(list)
             }
+            Self::UseRemainder(stack) => template(stack, names)?,
             Self::Fireworks { flight, explosions } => {
                 // `ExtraCodecs.UNSIGNED_BYTE` is `Codec.BYTE`: a byte tag.
                 let rec = or_default(
