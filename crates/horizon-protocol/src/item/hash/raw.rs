@@ -5,6 +5,10 @@
 //! encodes: a component without a `networkSynchronized` stream codec goes as
 //! its codec's NBT, so that NBT converts to hashes as it is (`NbtOps.convertTo`).
 use super::*;
+use crate::adapter::{
+    ServerVersion,
+    ids::{self, Way},
+};
 use crate::buf::{Codec, Reader};
 use crate::item::{Profile, Template};
 use horizon_world::nbt::Tag;
@@ -471,6 +475,19 @@ mod tests {
     struct Pinned;
     impl Names for Pinned {
         fn name(&self, registry: &str, id: i32) -> Option<String> {
+            let ids = ServerVersion::V26_3.ids()?;
+            let id = match registry {
+                "minecraft:item" => ids.item.down(id)?,
+                "minecraft:mob_effect" => ids.mob_effect.down(id)?,
+                "minecraft:entity_type" => ids.entity_type.down(id)?,
+                "minecraft:block_entity_type" => ids.block_entity_type.down(id)?,
+                "minecraft:attribute" => ids.attribute.down(id)?,
+                "minecraft:sound_event" => ids.sound_event.down(id)?,
+                "minecraft:block" => ids.block.down(id)?,
+                "minecraft:data_component_type" => ids.data_component_type.down(id)?,
+                "minecraft:villager_type" => ids.villager_type.down(id)?,
+                _ => id,
+            };
             let name = match (registry, id) {
                 ("minecraft:item", 1) => "minecraft:stone",
                 ("minecraft:item", 1009) => "minecraft:arrow",
@@ -537,6 +554,8 @@ mod tests {
     /// through `HashOps.CRC32C_INSTANCE`).
     #[test]
     fn components_read_past_hash_as_vanilla_does() {
+        let ids = ServerVersion::V26_3.ids().unwrap();
+        let _up = ids::renumbering(ids, Way::Up);
         let cases: [(&str, i32, &str, i32); 48] = [
             (
                 "potion_contents",
@@ -688,17 +707,20 @@ mod tests {
             ("axolotl/variant", 111, "04", 199633461),
         ];
         for (name, kind, hex, expected) in cases {
+            let pinned_kind = ids.data_component_type.up(kind).unwrap();
             let bytes = unhex(hex);
             let mut r = Reader::new(&bytes);
             let c = Component::read(kind, &mut r).unwrap();
             assert_eq!(r.remaining(), 0, "{name}");
-            assert_eq!(c.hash(kind, &Pinned), Some(expected), "{name} {hex}");
+            assert_eq!(c.hash(pinned_kind, &Pinned), Some(expected), "{name} {hex}");
         }
     }
 
     /// The same for the components that tune an item's behaviour.
     #[test]
     fn gameplay_components_hash_as_vanilla_does() {
+        let ids = ServerVersion::V26_3.ids().unwrap();
+        let _up = ids::renumbering(ids, Way::Up);
         let cases: [(&str, i32, &str, i32); 52] = [
             (
                 "trim",
@@ -854,11 +876,12 @@ mod tests {
             ("mob_visibility", 87, "02203f000000", 1234665895),
         ];
         for (name, kind, hex, expected) in cases {
+            let pinned_kind = ids.data_component_type.up(kind).unwrap();
             let bytes = unhex(hex);
             let mut r = Reader::new(&bytes);
             let c = Component::read(kind, &mut r).unwrap();
             assert_eq!(r.remaining(), 0, "{name}");
-            assert_eq!(c.hash(kind, &Pinned), Some(expected), "{name} {hex}");
+            assert_eq!(c.hash(pinned_kind, &Pinned), Some(expected), "{name} {hex}");
         }
     }
 
@@ -879,6 +902,8 @@ mod tests {
     /// hashed too, when every byte in them is a named `Codec.BOOL`.
     #[test]
     fn predicates_and_filtered_books_hash_as_vanilla_does() {
+        let ids = ServerVersion::V26_3.ids().unwrap();
+        let _up = ids::renumbering(ids, Way::Up);
         let cases: [(&str, i32, &str, Option<i32>); 24] = [
             (
                 "stone_nbt",
@@ -1021,11 +1046,12 @@ mod tests {
             ),
         ];
         for (name, kind, hex, expected) in cases {
+            let pinned_kind = ids.data_component_type.up(kind).unwrap();
             let bytes = unhex(hex);
             let mut r = Reader::new(&bytes);
             let c = Component::read(kind, &mut r).unwrap();
             assert_eq!(r.remaining(), 0, "{name}");
-            assert_eq!(c.hash(kind, &Pinned), expected, "{name} {hex}");
+            assert_eq!(c.hash(pinned_kind, &Pinned), expected, "{name} {hex}");
         }
     }
 
@@ -1037,6 +1063,8 @@ mod tests {
     /// `HashOps.CRC32C_INSTANCE`).
     #[test]
     fn exact_components_in_predicates_hash_as_vanilla_does() {
+        let ids = ServerVersion::V26_3.ids().unwrap();
+        let _up = ids::renumbering(ids, Way::Up);
         let cases: [(&str, &str, i32); 21] = [
             (
                 "glint_true",

@@ -212,6 +212,7 @@ jobs:
           PY
 
       - name: Compile generated core, protocol and world tables
+        id: compile_generated
         if: success()
         timeout-minutes: 30
         shell: bash
@@ -240,7 +241,7 @@ jobs:
           echo "$isolated_status" > "$RUNNER_TEMP/renderer-static-cache-isolated-status.txt"
           CARGO_TARGET_DIR="$candidate/.local/port-target" cargo test --no-fail-fast -p horizon-core -p horizon-protocol -p horizon-command -p horizon-client-render -p horizon-client -p horizon-world -p horizon-server -p horizon-port-pack -p cargo-horizon-mod --lib -j 2 2>&1 | tee "$RUNNER_TEMP/cargo-test.log"
       - name: Prepare 26.4.1 resources and run every parity harness
-        if: success()
+        if: always() && steps.compile_generated.outcome == 'success'
         timeout-minutes: 240
         shell: bash
         env:

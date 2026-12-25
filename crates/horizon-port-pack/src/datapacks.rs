@@ -295,6 +295,7 @@ mod tests {
 
     const META: &str = r#"{"pack": {"description": "Void", "pack_format": 107}}"#;
     const NOISE: &str = r#"{"firstOctave": -7, "amplitudes": [1.0]}"#;
+    const NOISE_26_3: &str = r#"{"base_amplitude": 0.955388882960065, "base_octave": -7}"#;
 
     fn root(name: &str) -> PathBuf {
         let root =
@@ -423,19 +424,21 @@ mod tests {
     }
 
     #[test]
-    fn a_26_3_jar_gets_the_pinned_pack_format_without_rewriting_worldgen() {
+    fn a_26_3_jar_gets_the_pinned_pack_format_without_changing_worldgen_meaning() {
         let root = root("as-is");
         let work = root.join("work");
         let files = [
             ("pack.mcmeta", META),
-            ("data/m/worldgen/noise/ice.json", NOISE),
+            ("data/m/worldgen/noise/ice.json", NOISE_26_3),
         ];
         let records = [record("void", jar(&root, "void", &files))];
         assert_eq!(install(&work, &records, "26.3", &|_| {}), Ok(1));
         let pack = folder(&work).join("void");
+        let noise: serde_json::Value =
+            pipeline::read_json(&pack.join("data/m/worldgen/noise/ice.json")).unwrap();
         assert_eq!(
-            fs::read_to_string(pack.join("data/m/worldgen/noise/ice.json")).unwrap(),
-            NOISE
+            noise,
+            serde_json::from_str::<serde_json::Value>(NOISE_26_3).unwrap()
         );
         let meta: serde_json::Value = pipeline::read_json(&pack.join("pack.mcmeta")).unwrap();
         assert_eq!(meta["pack"]["pack_format"], upgrade::PACK_FORMAT);

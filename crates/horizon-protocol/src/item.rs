@@ -760,8 +760,8 @@ enum Older {
     Rewritten(Vec<u8>),
 }
 
-/// `minecraft:brick` (26.3): an older pot's undecorated side.
-const BRICK: i32 = 1142;
+/// `minecraft:brick` in pinned 26.4.1: an older pot's undecorated side after item-id remapping.
+const BRICK: i32 = 1166;
 
 /// Reads the start of a component `kind` (a pinned id) whose layout changed since the version of the
 /// server whose packet is read on this thread ([`ids::quirks`]).
@@ -1563,10 +1563,11 @@ mod tests {
 
     #[test]
     fn components_read_past_keep_their_bytes() {
-        // Vanilla 26.3's encoding (tools/test_item_wire_parity.py) of a chestplate's
+        // Vanilla 26.3's encoding (tools/test_item_wire_parity.py), adapted to the pinned 26.4.1, of a chestplate's
         // armour trim (decoded: both holders are references), a banner's patterns
         // (one direct), a pot's sherds and a stew's effects: one server's
         // inventory, recipe book and advancements had them.
+        let ids = crate::adapter::ServerVersion::V26_3.ids().unwrap();
         for (hex, kind) in [
             ("01bd0801003a0502", 58),
             ("01890b01004a02200e000b6d696e6563726166743a7801790b", 74),
@@ -1579,8 +1580,12 @@ mod tests {
                 .step_by(2)
                 .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
                 .collect();
+            let pinned_kind = ids.data_component_type.up(kind).unwrap();
             let mut r = Reader::new(&bytes);
-            let stack = Slot::read(&mut r).unwrap();
+            let stack = {
+                let _up = crate::adapter::ids::renumbering(ids, crate::adapter::ids::Way::Up);
+                Slot::read(&mut r).unwrap()
+            };
             assert_eq!(r.remaining(), 0, "component {kind}");
             let expected = |c: &Component| match kind {
                 58 => {
@@ -1597,11 +1602,14 @@ mod tests {
             assert!(
                 stack
                     .as_ref()
-                    .and_then(|s| s.component(kind))
+                    .and_then(|s| s.component(pinned_kind))
                     .is_some_and(expected)
             );
             let mut w = Writer::new();
-            Slot::write(&stack, &mut w);
+            {
+                let _down = crate::adapter::ids::renumbering(ids, crate::adapter::ids::Way::Down);
+                Slot::write(&stack, &mut w);
+            }
             assert_eq!(w.data, bytes, "component {kind}");
         }
     }
@@ -1612,6 +1620,7 @@ mod tests {
         // direct variant (0, width, height, asset id, no title, no author)
         // is read past. Both encode back to the same bytes.
         let asset = b"minecraft:x";
+        let ids = crate::adapter::ServerVersion::V26_3.ids().unwrap();
         let mut direct = vec![1u8, 7, 1, 0, 109, 0, 2, 1, asset.len() as u8];
         direct.extend_from_slice(asset);
         direct.extend_from_slice(&[0, 0]);
@@ -1623,7 +1632,10 @@ mod tests {
             (direct, None),
         ] {
             let mut r = Reader::new(&bytes);
-            let stack = Slot::read(&mut r).unwrap();
+            let stack = {
+                let _up = crate::adapter::ids::renumbering(ids, crate::adapter::ids::Way::Up);
+                Slot::read(&mut r).unwrap()
+            };
             assert_eq!(r.remaining(), 0);
             let c = stack
                 .as_ref()
@@ -1634,7 +1646,10 @@ mod tests {
                 None => assert!(matches!(c, Component::Raw(_))),
             }
             let mut w = Writer::new();
-            Slot::write(&stack, &mut w);
+            {
+                let _down = crate::adapter::ids::renumbering(ids, crate::adapter::ids::Way::Down);
+                Slot::write(&stack, &mut w);
+            }
             assert_eq!(w.data, bytes);
         }
     }

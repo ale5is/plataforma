@@ -238,7 +238,7 @@ mod tests {
         let s = Session::new(ServerVersion::V26_2);
         s.set_reading(State::Play);
         s.set_writing(State::Play);
-        // 26.2's keep_alive is 44, 26.3's 45.
+        // 26.2's keep_alive is 44; compose 26.2 -> 26.3 -> pinned 26.4.1.
         let (id, payload) = s.clientbound(44, vec![0; 8]).unwrap().unwrap();
         assert_eq!((id, payload.len()), (ids::play::clientbound::KEEP_ALIVE, 8));
         assert_eq!(s.clientbound(141, Vec::new()).unwrap(), None);

@@ -7,7 +7,9 @@ fn snbt(s: &str) -> Tag {
 
 #[test]
 fn current_data_is_left_alone() {
-    let mut tag = snbt("{DataVersion: 5023, Status: \"minecraft:full\"}");
+    let mut tag = snbt(&format!(
+        "{{DataVersion: {CURRENT}, Status: \"minecraft:full\"}}"
+    ));
     let before = tag.clone();
     update_chunk(&mut tag, "minecraft:overworld", Some("minecraft:noise"));
     assert_eq!(tag, before);
@@ -142,7 +144,7 @@ fn blending_data_is_rebuilt_for_26_4_overworld_chunks() {
 #[test]
 fn ice_ball_item_stack_uses_the_5121_entity_schema() {
     let mut entity = snbt(
-        "{id: \"minecraft:ice_ball\", Item: {id: \"minecraft:leather_boots\", count: 1, components: {minecraft:equippable: {}}}}",
+        "{id: \"minecraft:ice_ball\", Item: {id: \"minecraft:leather_boots\", count: 1, components: {\"minecraft:equippable\": {}}}}",
     );
     update(Ty::Entity, &mut entity, 5121, CURRENT);
     assert_eq!(
@@ -157,8 +159,9 @@ fn ice_ball_item_stack_uses_the_5121_entity_schema() {
 
 #[test]
 fn component_default_sounds_are_added_without_overwriting_custom_values() {
-    let mut components =
-        snbt("{minecraft:equippable: {equip_sound: \"custom:equip\"}, minecraft:consumable: {}}");
+    let mut components = snbt(
+        "{\"minecraft:equippable\": {equip_sound: \"custom:equip\"}, \"minecraft:consumable\": {}}",
+    );
     update(Ty::DataComponents, &mut components, 5124, CURRENT);
     assert_eq!(
         components

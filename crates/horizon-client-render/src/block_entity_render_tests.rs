@@ -625,7 +625,14 @@ fn gpu_static_cache_uses_section_local_chests_and_keeps_visibility_separate() {
 
     // A resource-pack sprite with fractional alpha must use the ordinary
     // blended entity path instead of the no-blend cutout snapshot.
-    let translucent_sprites = HashSet::from(["entity/chest/normal".to_owned()]);
+    // `extended_christmas()` selects the holiday texture around Christmas; cover both so this
+    // cache test exercises fractional alpha independently of the calendar.
+    let translucent_sprites = HashSet::from([
+        "entity/chest/normal".to_owned(),
+        "entity/chest/christmas".to_owned(),
+        "entity/chest/christmas_left".to_owned(),
+        "entity/chest/christmas_right".to_owned(),
+    ]);
     scene.translucent_sprites = &translucent_sprites;
     scene.atlas_revision = 3;
     let (translucent_dynamic, translucent_static, _, _) =
