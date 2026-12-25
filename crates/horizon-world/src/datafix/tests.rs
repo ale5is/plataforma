@@ -138,6 +138,23 @@ fn blending_data_is_rebuilt_for_26_4_overworld_chunks() {
     assert!(nether.get("blending_data").is_none());
 }
 
+/// V5121 registers the 26.4 ice-ball entity's nested Item as an ItemStack.
+#[test]
+fn ice_ball_item_stack_uses_the_5121_entity_schema() {
+    let mut entity = snbt(
+        "{id: \"minecraft:ice_ball\", Item: {id: \"minecraft:leather_boots\", count: 1, components: {minecraft:equippable: {}}}}",
+    );
+    update(Ty::Entity, &mut entity, 5121, CURRENT);
+    assert_eq!(
+        entity
+            .get("Item")
+            .and_then(|item| item.get("components"))
+            .and_then(|components| components.get("minecraft:equippable"))
+            .and_then(|equippable| equippable.get("equip_sound")),
+        Some(&dynamic::string("minecraft:item.armor.equip_generic"))
+    );
+}
+
 #[test]
 fn component_default_sounds_are_added_without_overwriting_custom_values() {
     let mut components =
