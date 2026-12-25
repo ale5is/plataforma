@@ -3,8 +3,8 @@ use crate::{
     Error, Result,
     buf::{
         Bool, Byte, BytesN, ChunkPos, Codec, Double, Float, Ident, Int, List, Long, LpVec3, Nbt,
-        Opt, OptVarInt, Pos, Reader, SectionPos, Short, Str, StrN, UByte, Uuid, VarInt, VarLong,
-        VarVec3i, Vec3d, Writer,
+        Opt, OptVarInt, Pos, Reader, SectionPos, Short, Str, StrN, TrustedNbt, UByte, Uuid,
+        VarInt, VarLong, VarVec3i, Vec3d, Writer,
     },
     chunk::{ChunkData, LightData},
     entity_data::{EntityData, Particle, Value},
@@ -79,7 +79,7 @@ packet!(
     SelectAdvancementsTab { tab: Option<String> => Opt<Ident> }
 );
 packet!(BlockDestruction { id: i32 => VarInt, pos: [i32; 3] => Pos, progress: u8 => UByte });
-packet!(BlockEntityData { pos: [i32; 3] => Pos, kind: i32 => VarInt, tag: Tag => Nbt });
+packet!(BlockEntityData { pos: [i32; 3] => Pos, kind: i32 => VarInt, tag: Tag => TrustedNbt });
 packet!(BlockUpdate { pos: [i32; 3] => Pos, state: i32 => VarInt });
 // ClientboundAddTransientBlockPacket: a block the client shows for a moment
 // while its section mesh catches up (a falling block that landed).
@@ -257,7 +257,7 @@ pub enum DialogHolder {
 impl Codec<DialogHolder> for DialogHolder {
     fn read(r: &mut Reader) -> Result<Self> {
         Ok(match r.varint()? {
-            0 => Self::Direct(r.nbt()?),
+            0 => Self::Direct(r.nbt_trusted()?),
             id => Self::Registry(id - 1),
         })
     }
@@ -266,7 +266,7 @@ impl Codec<DialogHolder> for DialogHolder {
             Self::Registry(id) => w.varint(id + 1),
             Self::Direct(tag) => {
                 w.varint(0);
-                w.nbt(tag);
+                w.nbt_trusted(tag);
             }
         }
     }
@@ -277,9 +277,9 @@ packet!(
 );
 packet!(
     /// ChatType.Bound.
-    ChatTypeBound { chat_type: i32 => HolderId, name: Tag => Nbt, target: Option<Tag> => Opt<Nbt> }
+    ChatTypeBound { chat_type: i32 => HolderId, name: Tag => TrustedNbt, target: Option<Tag> => Opt<TrustedNbt> }
 );
-packet!(DisguisedChat { message: Tag => Nbt, chat_type: ChatTypeBound => ChatTypeBound });
+packet!(DisguisedChat { message: Tag => TrustedNbt, chat_type: ChatTypeBound => ChatTypeBound });
 packet!(EntityEvent { id: i32 => Int, event: i8 => Byte });
 /// PositionPath: Linear(end position) or Stepped(list of (position, tick offset)).
 #[derive(Clone, Debug, PartialEq)]
@@ -578,7 +578,7 @@ macro_rules! move_entity {
 move_entity!(MoveEntityPos, pos: true, rot: false);
 move_entity!(MoveEntityPosRot, pos: true, rot: true);
 move_entity!(MoveEntityRot, pos: false, rot: true);
-packet!(OpenScreen { container: i32 => VarInt, menu: i32 => VarInt, title: Tag => Nbt });
+packet!(OpenScreen { container: i32 => VarInt, menu: i32 => VarInt, title: Tag => TrustedNbt });
 // ClientboundMountScreenOpenPacket: a horse's or llama's inventory, with its
 // chest's columns (`getInventoryColumns`).
 packet!(MountScreenOpen { container: i32 => VarInt, columns: i32 => VarInt, entity: i32 => Int });
@@ -650,7 +650,7 @@ packet!(PlayerChat {
     timestamp: i64 => Long,
     salt: i64 => Long,
     last_seen: Vec<(i32, Option<Vec<u8>>)> => List<PackedSignature>,
-    unsigned_content: Option<Tag> => Opt<Nbt>,
+    unsigned_content: Option<Tag> => Opt<TrustedNbt>,
     filter: (i32, Vec<i64>) => FilterMask,
     chat_type: ChatTypeBound => ChatTypeBound,
 });
@@ -659,7 +659,7 @@ packet!(
     /// named by its packed signature.
     DeleteChat { signature: (i32, Option<Vec<u8>>) => PackedSignature }
 );
-packet!(PlayerCombatKill { id: i32 => VarInt, message: Tag => Nbt });
+packet!(PlayerCombatKill { id: i32 => VarInt, message: Tag => TrustedNbt });
 packet!(PlayerInfoRemove { uuids: Vec<u128> => List<Uuid> });
 /// One ClientboundPlayerInfoUpdatePacket entry; fields are set for the
 /// actions in the packet.
@@ -715,7 +715,11 @@ impl Codec<PlayerInfoUpdate> for PlayerInfoUpdate {
                 e.latency = Some(r.varint()?);
             }
             if actions & 32 != 0 {
-                e.display_name = Some(if r.bool()? { Some(r.nbt()?) } else { None });
+                e.display_name = Some(if r.bool()? {
+                    Some(r.nbt_trusted()?)
+                } else {
+                    None
+                });
             }
             if actions & 64 != 0 {
                 e.list_order = Some(r.varint()?);
@@ -759,7 +763,7 @@ impl Codec<PlayerInfoUpdate> for PlayerInfoUpdate {
                 let name = e.display_name.clone().flatten();
                 w.bool(name.is_some());
                 if let Some(t) = &name {
-                    w.nbt(t);
+                    w.nbt_trusted(t);
                 }
             }
             if v.actions & 64 != 0 {
@@ -810,7 +814,7 @@ packet!(
     /// Each change is `state << 12 | x << 8 | z << 4 | y` within the section.
     SectionBlocksUpdate { section: [i32; 3] => SectionPos, changes: Vec<i64> => List<VarLong> }
 );
-packet!(Text { text: Tag => Nbt });
+packet!(Text { text: Tag => TrustedNbt });
 packet!(SetChunkCacheCenter { x: i32 => VarInt, z: i32 => VarInt });
 packet!(
     /// ClientboundTickingStatePacket: the tick rate and whether the level is frozen.
@@ -932,7 +936,7 @@ packet!(Sound {
     pitch: f32 => Float,
     seed: i64 => Long,
 });
-packet!(SystemChat { content: Tag => Nbt, overlay: bool => Bool });
+packet!(SystemChat { content: Tag => TrustedNbt, overlay: bool => Bool });
 packet!(
     /// ClientboundTagQueryPacket: the answer to a debug NBT query (F3+I), with
     /// the transaction it answers; `Tag::End` when there was no block entity.
@@ -963,7 +967,7 @@ packet!(
         warning_time: i32 => VarInt,
     }
 );
-packet!(TabList { header: Tag => Nbt, footer: Tag => Nbt });
+packet!(TabList { header: Tag => TrustedNbt, footer: Tag => TrustedNbt });
 packet!(
     /// ClientboundSetBorderCenterPacket.
     SetBorderCenter { x: f64 => Double, z: f64 => Double }
@@ -1007,8 +1011,8 @@ impl Codec<NumberFormat> for NumberFormat {
     fn read(r: &mut Reader) -> Result<Self> {
         Ok(match r.varint()? {
             0 => NumberFormat::Blank,
-            1 => NumberFormat::Styled(r.nbt()?),
-            2 => NumberFormat::Fixed(r.nbt()?),
+            1 => NumberFormat::Styled(r.nbt_trusted()?),
+            2 => NumberFormat::Fixed(r.nbt_trusted()?),
             other => return Err(crate::Error::new(format!("unknown number format {other}"))),
         })
     }
@@ -1017,11 +1021,11 @@ impl Codec<NumberFormat> for NumberFormat {
             NumberFormat::Blank => w.varint(0),
             NumberFormat::Styled(t) => {
                 w.varint(1);
-                w.nbt(t);
+                w.nbt_trusted(t);
             }
             NumberFormat::Fixed(t) => {
                 w.varint(2);
-                w.nbt(t);
+                w.nbt_trusted(t);
             }
         }
     }
@@ -1032,7 +1036,7 @@ packet!(
         owner: String => Str,
         objective: String => Str,
         score: i32 => VarInt,
-        display: Option<Tag> => Opt<Nbt>,
+        display: Option<Tag> => Opt<TrustedNbt>,
         number_format: Option<NumberFormat> => Opt<NumberFormat>,
     }
 );
@@ -1050,7 +1054,7 @@ impl Codec<SetObjective> for SetObjective {
         let name = r.string(32767)?;
         let method = r.i8()?;
         let display = if method == 0 || method == 2 {
-            Some((r.nbt()?, r.varint()?, <Opt<NumberFormat>>::read(r)?))
+            Some((r.nbt_trusted()?, r.varint()?, <Opt<NumberFormat>>::read(r)?))
         } else {
             None
         };
@@ -1065,7 +1069,7 @@ impl Codec<SetObjective> for SetObjective {
         w.i8(v.method);
         if v.method == 0 || v.method == 2 {
             let (name, render, format) = v.display.clone().unwrap_or((Tag::End, 0, None));
-            w.nbt(&name);
+            w.nbt_trusted(&name);
             w.varint(render);
             <Opt<NumberFormat>>::write(&format, w);
         }
@@ -1212,9 +1216,9 @@ impl Codec<SetPlayerTeam> for SetPlayerTeam {
         let method = r.i8()?;
         let parameters = if method == 0 || method == 2 {
             Some(TeamParameters {
-                display_name: r.nbt()?,
-                prefix: r.nbt()?,
-                suffix: r.nbt()?,
+                display_name: r.nbt_trusted()?,
+                prefix: r.nbt_trusted()?,
+                suffix: r.nbt_trusted()?,
                 name_tag_visibility: r.varint()?,
                 collision_rule: r.varint()?,
                 color: <Opt<VarInt>>::read(r)?,
@@ -1248,9 +1252,9 @@ impl Codec<SetPlayerTeam> for SetPlayerTeam {
                 color: None,
                 options: 0,
             });
-            w.nbt(&p.display_name);
-            w.nbt(&p.prefix);
-            w.nbt(&p.suffix);
+                w.nbt_trusted(&p.display_name);
+                w.nbt_trusted(&p.prefix);
+                w.nbt_trusted(&p.suffix);
             w.varint(p.name_tag_visibility);
             w.varint(p.collision_rule);
             <Opt<VarInt>>::write(&p.color, w);
@@ -1261,7 +1265,7 @@ impl Codec<SetPlayerTeam> for SetPlayerTeam {
         }
     }
 }
-packet!(ServerData { motd: Tag => Nbt, icon: Option<Vec<u8>> => Opt<crate::buf::Bytes> });
+packet!(ServerData { motd: Tag => TrustedNbt, icon: Option<Vec<u8>> => Opt<crate::buf::Bytes> });
 packet!(
     /// ClientboundUpdateMobEffectPacket; flags: 1 ambient, 2 visible, 4 icon, 8 blend.
     UpdateMobEffect { id: i32 => VarInt, effect: i32 => VarInt, amplifier: i32 => VarInt, duration: i32 => VarInt, flags: i8 => Byte }
@@ -1701,8 +1705,8 @@ impl Codec<UpdateAdvancements> for UpdateAdvancements {
                 None
             };
             let display = if r.bool()? {
-                let title = r.nbt()?;
-                let description = r.nbt()?;
+                let title = r.nbt_trusted()?;
+                let description = r.nbt_trusted()?;
                 let icon = crate::item::Template::read(r)?;
                 let frame = r.varint()?;
                 let flags = r.i32()?;
@@ -1776,8 +1780,8 @@ impl Codec<UpdateAdvancements> for UpdateAdvancements {
             }
             w.bool(a.display.is_some());
             if let Some(d) = &a.display {
-                w.nbt(&d.title);
-                w.nbt(&d.description);
+                w.nbt_trusted(&d.title);
+                w.nbt_trusted(&d.description);
                 crate::item::Template::write(&d.icon, w);
                 w.varint(d.frame);
                 w.i32(
@@ -1890,7 +1894,7 @@ impl Codec<BossEvent> for BossEvent {
         let id = r.uuid()?;
         let action = match r.varint()? {
             0 => {
-                let name = r.nbt()?;
+                let name = r.nbt_trusted()?;
                 let progress = r.f32()?;
                 let color = r.varint()?;
                 let overlay = r.varint()?;
@@ -1907,7 +1911,7 @@ impl Codec<BossEvent> for BossEvent {
             }
             1 => BossAction::Remove,
             2 => BossAction::UpdateProgress { progress: r.f32()? },
-            3 => BossAction::UpdateName { name: r.nbt()? },
+            3 => BossAction::UpdateName { name: r.nbt_trusted()? },
             4 => BossAction::UpdateStyle {
                 color: r.varint()?,
                 overlay: r.varint()?,
@@ -1933,7 +1937,7 @@ impl Codec<BossEvent> for BossEvent {
                 fog,
             } => {
                 w.varint(0);
-                w.nbt(name);
+                w.nbt_trusted(name);
                 w.f32(*progress);
                 w.varint(*color);
                 w.varint(*overlay);
@@ -1946,7 +1950,7 @@ impl Codec<BossEvent> for BossEvent {
             }
             BossAction::UpdateName { name } => {
                 w.varint(3);
-                w.nbt(name);
+                w.nbt_trusted(name);
             }
             BossAction::UpdateStyle { color, overlay } => {
                 w.varint(4);

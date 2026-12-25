@@ -3,8 +3,8 @@
 use crate::{
     Result,
     buf::{
-        Bool, Byte, Codec, Ident, Int, List, Long, Nbt, Opt, Reader, Rest, Str, StrN, UByte, Uuid,
-        VarInt, Writer,
+        Bool, Byte, Codec, Ident, Int, List, Long, Nbt, Opt, Reader, Rest, Str, StrN, TrustedNbt,
+        UByte, Uuid, VarInt, Writer,
     },
     packet, packet_enum,
     packets::Empty,
@@ -15,7 +15,7 @@ packet!(CookieRequest { key: String => Ident });
 packet!(CustomPayload { channel: String => Ident, data: Vec<u8> => Rest });
 packet!(
     /// Common disconnect: a chat component (NBT).
-    Disconnect { reason: Tag => Nbt }
+    Disconnect { reason: Tag => TrustedNbt }
 );
 packet!(KeepAlive { id: i64 => Long });
 packet!(Ping { id: i32 => Int });
@@ -31,7 +31,7 @@ packet!(ResourcePackPush {
     url: String => Str,
     hash: String => StrN<40>,
     required: bool => Bool,
-    prompt: Option<Tag> => Opt<Nbt>,
+    prompt: Option<Tag> => Opt<TrustedNbt>,
 });
 packet!(StoreCookie { key: String => Ident, payload: Vec<u8> => crate::buf::Bytes });
 packet!(Transfer { host: String => Str, port: i32 => VarInt });
@@ -67,7 +67,7 @@ impl Codec<ServerLink> for ServerLink {
         let kind = if Bool::read(r)? {
             ServerLinkKind::Known(VarInt::read(r)?)
         } else {
-            ServerLinkKind::Custom(Nbt::read(r)?)
+            ServerLinkKind::Custom(r.nbt_trusted()?)
         };
         Ok(Self {
             kind,
@@ -82,7 +82,7 @@ impl Codec<ServerLink> for ServerLink {
             }
             ServerLinkKind::Custom(tag) => {
                 Bool::write(&false, w);
-                Nbt::write(tag, w);
+                TrustedNbt::write(tag, w);
             }
         }
         Str::write(&v.link, w);
@@ -96,7 +96,7 @@ packet!(
 packet!(
     /// ClientboundShowDialogPacket.CONTEXT_FREE_STREAM_CODEC: the dialog
     /// itself (`Dialog.DIRECT_CODEC` as NBT).
-    ShowDialog { dialog: Tag => Nbt }
+    ShowDialog { dialog: Tag => TrustedNbt }
 );
 packet!(
     /// ServerboundCustomClickActionPacket: a `custom` click event's id and

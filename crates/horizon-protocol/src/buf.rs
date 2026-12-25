@@ -140,6 +140,23 @@ impl<'a> Reader<'a> {
         self.pos += used;
         Ok(tag)
     }
+    /// Decode a vanilla-trusted clientbound tag. Its input is still bounded
+    /// by the packet's uncompressed ceiling, and the normal node/depth and
+    /// available-array checks remain in force; only the 2 MiB tag quota lifts.
+    pub fn nbt_trusted(&mut self) -> Result<Tag> {
+        let limits = nbt::Limits {
+            max_bytes: self
+                .data
+                .len()
+                .min(crate::frame::MAX_UNCOMPRESSED)
+                .saturating_sub(self.pos),
+            ..nbt::Limits::default()
+        };
+        let (tag, used) = nbt::read_network(&self.data[self.pos..], limits)
+            .map_err(|e| Error::new(format!("NBT: {e}")))?;
+        self.pos += used;
+        Ok(tag)
+    }
     pub fn long_array(&mut self) -> Result<Vec<i64>> {
         let n = self.count(self.remaining() / 8)?;
         (0..n).map(|_| self.i64()).collect()
@@ -223,6 +240,17 @@ impl Writer {
         match nbt::write_network(tag, nbt::Limits::default()) {
             Ok(bytes) => self.data.extend_from_slice(&bytes),
             // Unencodable tags (too deep) are sent as "no tag".
+            Err(_) => self.data.push(0),
+        }
+    }
+    /// Encode a vanilla-trusted clientbound tag with the packet-sized limit.
+    pub fn nbt_trusted(&mut self, tag: &Tag) {
+        let limits = nbt::Limits {
+            max_bytes: crate::frame::MAX_UNCOMPRESSED,
+            ..nbt::Limits::default()
+        };
+        match nbt::write_network(tag, limits) {
+            Ok(bytes) => self.data.extend_from_slice(&bytes),
             Err(_) => self.data.push(0),
         }
     }
@@ -340,6 +368,16 @@ impl Codec<Tag> for Nbt {
     }
     fn write(v: &Tag, w: &mut Writer) {
         w.nbt(v)
+    }
+}
+/// A clientbound tag whose vanilla codec explicitly uses trusted NBT limits.
+pub struct TrustedNbt;
+impl Codec<Tag> for TrustedNbt {
+    fn read(r: &mut Reader) -> Result<Tag> {
+        r.nbt_trusted()
+    }
+    fn write(v: &Tag, w: &mut Writer) {
+        w.nbt_trusted(v)
     }
 }
 /// ByteBufCodecs.LONG_ARRAY.
@@ -712,6 +750,82 @@ mod tests {
         let mut w = Writer::new();
         LpVec3::write(&[0.0, 1e-9, 0.0], &mut w);
         assert_eq!(w.data, [0]);
+    }
+
+    #[test]
+    fn trusted_clientbound_nbt_lifts_only_the_small_tag_quota() {
+        let tag = Tag::ByteArray(vec![0; NBT_QUOTA + 1024]);
+        let bytes = nbt::write_network(&tag, nbt::Limits::default()).unwrap();
+        assert!(bytes.len() > NBT_QUOTA);
+        assert!(Reader::new(&bytes).nbt().is_err());
+        assert!(Nbt::read(&mut Reader::new(&bytes)).is_err());
+        let mut untrusted_wire = Writer::new();
+        Ident::write(&"minecraft:test".to_owned(), &mut untrusted_wire);
+        Bool::write(&true, &mut untrusted_wire);
+        untrusted_wire.bytes(&bytes);
+        assert!(crate::packets::configuration::RegistryEntry::read(
+            &mut Reader::new(&untrusted_wire.data)
+        )
+        .is_err());
+
+        let mut reader = Reader::new(&bytes);
+        assert_eq!(reader.nbt_trusted().unwrap(), tag);
+        assert_eq!(reader.remaining(), 0);
+        assert_eq!(round::<Tag, TrustedNbt>(tag.clone()), bytes);
+
+        let packet = crate::packets::play::BlockEntityData {
+            pos: [0, 0, 0],
+            kind: 0,
+            tag,
+        };
+        round::<
+            crate::packets::play::BlockEntityData,
+            crate::packets::play::BlockEntityData,
+        >(packet);
+    }
+
+    #[test]
+    fn trusted_clientbound_nbt_keeps_packet_depth_and_array_guards() {
+        let mut nested = Tag::Byte(1);
+        for _ in 0..513 {
+            nested = Tag::List(vec![nested]);
+        }
+        let deep_bytes = nbt::write_network(
+            &nested,
+            nbt::Limits {
+                max_depth: 514,
+                ..nbt::Limits::default()
+            },
+        )
+        .unwrap();
+        assert!(Reader::new(&deep_bytes).nbt().is_err());
+        assert!(Reader::new(&deep_bytes).nbt_trusted().is_err());
+
+        let negative_length = [7, 0xff, 0xff, 0xff, 0xff];
+        assert!(Reader::new(&negative_length).nbt_trusted().is_err());
+
+        let payload = crate::frame::MAX_UNCOMPRESSED - 5;
+        let mut beyond_packet = vec![0; 16];
+        beyond_packet.push(7);
+        beyond_packet.extend_from_slice(&(payload as i32).to_be_bytes());
+        beyond_packet.resize(16 + 5 + payload, 0);
+        let mut reader = Reader::new(&beyond_packet);
+        reader.bytes(16).unwrap();
+        assert!(reader.nbt_trusted().is_err());
+    }
+
+    #[test]
+    fn trusted_clientbound_nbt_retains_the_node_heap_guard() {
+        let tag = Tag::List(vec![Tag::Byte(1); 1_000_001]);
+        let bytes = nbt::write_network(
+            &tag,
+            nbt::Limits {
+                max_nodes: 1_000_002,
+                ..nbt::Limits::default()
+            },
+        )
+        .unwrap();
+        assert!(Reader::new(&bytes).nbt_trusted().is_err());
     }
 
     #[test]

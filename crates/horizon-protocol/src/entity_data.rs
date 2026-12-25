@@ -341,8 +341,12 @@ fn read_value(kind: i32, r: &mut Reader) -> Result<Option<Value>> {
         LONG => Value::Long(r.varlong()?),
         FLOAT => Value::Float(r.f32()?),
         STRING => Value::String(r.string(32767)?),
-        COMPONENT => Value::Text(r.nbt()?),
-        OPTIONAL_COMPONENT => Value::OptText(if r.bool()? { Some(r.nbt()?) } else { None }),
+        COMPONENT => Value::Text(r.nbt_trusted()?),
+        OPTIONAL_COMPONENT => Value::OptText(if r.bool()? {
+            Some(r.nbt_trusted()?)
+        } else {
+            None
+        }),
         ITEM_STACK => Value::Item(Slot::read(r)?),
         BOOLEAN => Value::Bool(r.bool()?),
         ROTATIONS | VECTOR3 => Value::Floats(vec![r.f32()?, r.f32()?, r.f32()?]),
@@ -391,11 +395,11 @@ fn write_value(kind: i32, v: &Value, w: &mut Writer) {
         Value::Long(l) => w.varlong(*l),
         Value::Float(f) => w.f32(*f),
         Value::String(s) => w.string(s),
-        Value::Text(t) => w.nbt(t),
+        Value::Text(t) => w.nbt_trusted(t),
         Value::OptText(t) => {
             w.bool(t.is_some());
             if let Some(t) = t {
-                w.nbt(t);
+                w.nbt_trusted(t);
             }
         }
         Value::Item(s) => Slot::write(s, w),
