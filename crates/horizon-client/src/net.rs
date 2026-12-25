@@ -790,7 +790,17 @@ fn run(
 
         match login::Clientbound::decode(id, &payload).map_err(e)? {
             login::Clientbound::SetupCompression(p) => {
-                pending_compression = Some(p.threshold);
+                if c.older_server()
+                    .is_some_and(|version| version.protocol() < 778)
+                {
+                    // Legacy Login Compression takes effect immediately, before
+                    // the old-layout Login Finished and Login Acknowledged packets.
+                    c.set_compression_inbound(p.threshold);
+                    c.set_compression_outbound(p.threshold);
+                } else {
+                    // 26.4+ applies options only after Login Finished.
+                    pending_compression = Some(p.threshold);
+                }
             }
             login::Clientbound::LoginFinished(p) => {
                 horizon_protocol::login_client::apply_connection_options(
