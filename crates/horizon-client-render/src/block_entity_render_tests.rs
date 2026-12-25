@@ -196,7 +196,8 @@ fn copper_statue_renderer() -> BlockEntityRenderer {
     let model = |copies: usize| ModelPart {
         pose: unit_pose(),
         polygons: vec![quad(); copies],
-        children: Vec::new(),    };
+        children: Vec::new(),
+    };
     renderer_with_shapes(
         HashMap::from([
             ("copper_golem", model(1)),
@@ -793,7 +794,8 @@ fn shulker_cache_covers_all_colors_and_facing_directions() {
         "lime",
         "pink",
         "gray",
-        "light_gray",        "cyan",
+        "light_gray",
+        "cyan",
         "purple",
         "blue",
         "brown",
@@ -1193,7 +1195,8 @@ fn double_chest_cache_bypasses_both_halves_while_either_lid_is_open() {
         pair[0].0,
         pair[0].1,
         &|pos| if pos[0] == 1 { 3 } else { 99 },
-        &|pos| if pos[0] == 0 { 0.0 } else { 0.8 },    );
+        &|pos| if pos[0] == 0 { 0.0 } else { 0.8 },
+    );
     assert_eq!(wrong_facing, (0.0, None), "mismatched facings do not pair");
 }
 
@@ -1392,7 +1395,8 @@ fn cached_wall_banner_poles_use_the_wall_model() {
         &cached_standing,
         &render_direct(&renderer, &scene, &standing),
     );
-    let mut cached_wall = Vec::new();    renderer.render_with_cache_options(&scene, wall.iter(), options, &mut cached_wall);
+    let mut cached_wall = Vec::new();
+    renderer.render_with_cache_options(&scene, wall.iter(), options, &mut cached_wall);
     assert_same_vertices(&cached_wall, &render_direct(&renderer, &scene, &wall));
     assert_vertices_differ(&cached_standing[..4], &cached_wall[..4]);
     assert_eq!(renderer.static_geometry.lock().unwrap().len, 1);
