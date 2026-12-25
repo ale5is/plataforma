@@ -1134,8 +1134,8 @@ mod tests {
         assert_eq!(old.bits, 15);
         let new = renumber_states(ids, &old, 16);
         assert_eq!(new.bits, 16);
-        // oak_slab's first state, 13330 in 26.2, is 15177 in 26.3.
-        assert_eq!(new.get(330), 15177);
+        // oak_slab's first state, 13330 in 26.2, is 16002 in pinned 26.4.1.
+        assert_eq!(new.get(330), 16002);
         assert_eq!(new.get(0), ids.block_state.up(13000).unwrap());
     }
 

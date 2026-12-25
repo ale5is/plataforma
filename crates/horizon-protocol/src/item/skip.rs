@@ -331,7 +331,7 @@ fn block_predicate(r: &mut Reader) -> Result<()> {
     optional(r, nbt)?;
     // DataComponentExactPredicate: TypedDataComponents, a component type id and its value.
     list(r, |r| {
-        let kind = r.varint()?;
+        let kind = ids::component(r.varint()?);
         Component::read(kind, r).map(drop)
     })?;
     // DataComponentPredicate.STREAM_CODEC: an Either of a predicate type id or a component

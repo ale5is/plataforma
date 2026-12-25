@@ -2,6 +2,7 @@
 //! `tool`, `equippable`, `attribute_modifiers`, ...), from their stream form to
 //! the codec form. See [`super::raw`] for the rest.
 use super::*;
+use crate::adapter::ids;
 use crate::buf::Reader;
 use horizon_world::snbt_text::to_snbt;
 
@@ -244,7 +245,13 @@ fn partial_predicate(r: &mut Reader, names: &dyn Names) -> Option<(HashCode, Has
     } else {
         "minecraft:data_component_type"
     };
-    let key = entry(names, registry, int(r)?)?;
+    let raw = int(r)?;
+    let kind = if registry == "minecraft:data_component_type" {
+        ids::component(raw)
+    } else {
+        raw
+    };
+    let key = entry(names, registry, kind)?;
     let tag = r.nbt().ok()?;
     // The nested `components` of an item predicate (`container`,
     // `bundle_contents`) are component values as NBT: `exact` hashes them by
@@ -281,7 +288,7 @@ fn block_predicate(r: &mut Reader, names: &dyn Names) -> Option<HashCode> {
     })?;
     // DataComponentExactPredicate: the expected components, by type name.
     let exact = list(r, |r| {
-        let kind = int(r)?;
+        let kind = ids::component(int(r)?);
         let name = entry(names, "minecraft:data_component_type", kind)?;
         let value = Component::read(kind, r).ok()?.code(kind, names)?;
         Some((name, value))
@@ -577,26 +584,26 @@ pub(super) fn code(kind: i32, r: &mut Reader, names: &dyn Names) -> Option<HashC
         40 | 41 => swing(r)?,
         // `JukeboxSong.CODEC` is a `RegistryFixedCodec`: a direct song cannot be
         // encoded (vanilla's client would throw), so only a reference hashes.
-        66 => match int(r)? {
+        67 => match int(r)? {
             0 => return None,
             id => entry(names, "minecraft:jukebox_song", id - 1)?,
         },
-        67 => holder_set("minecraft:banner_pattern", names, r)?,
-        83 => sound(r, names)?.code,
-        84 => RecordHash::new()
+        68 => holder_set("minecraft:banner_pattern", names, r)?,
+        84 => sound(r, names)?.code,
+        85 => RecordHash::new()
             .field("layers", resolvable(r, fixed_int)?)
             .build(),
         // CookingFuel (burnTime, speedMultiplier), BrewingFuel (uses, speedMultiplier).
-        85 | 86 => {
+        86 | 87 => {
             let first = resolvable(r, fixed_int)?;
             let speed = resolvable(r, fixed_float)?;
             RecordHash::new()
-                .field(if kind == 85 { "burn_time" } else { "uses" }, first)
+                .field(if kind == 86 { "burn_time" } else { "uses" }, first)
                 .field("speed_multiplier", speed)
                 .build()
         }
         // MobVisibility: targetingEntityTypes, visibility.
-        87 => {
+        88 => {
             let types = holder_set("minecraft:entity_type", names, r)?;
             RecordHash::new()
                 .field("targeting_entity_types", types)
