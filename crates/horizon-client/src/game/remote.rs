@@ -5769,47 +5769,40 @@ impl Game<'_> {
         }
     }
     /// Apply the 26.4 ClientboundAddEntityMotionPacket impulse to a tracked entity.
+    /// Apply the 26.4 ClientboundAddEntityMotionPacket impulse to a tracked entity.
+    /// Vanilla's packet is an impulse, so add it to the last known motion before
+    /// routing through the ordinary entity-motion handler.
     fn remote_add_motion(&mut self, id: i32, impulse: [f64; 3]) {
-        let v = Vec3::new(impulse[0], impulse[1], impulse[2]);
-        if self.remote.as_ref().is_some_and(|r| r.entity_id == id) {
-            if let Some(player) = self.player.as_mut() {
-                player.velocity = player.velocity.add_vector(v);
-                return;
-            }
-        }
-        if let Some(m) = self.mob_index.get_mut(&mut self.mobs, id as u32) {
-            m.velocity = m.velocity.add_vector(v);
-        } else if let Some(d) = self.dropped.iter_mut().find(|d| d.id == id as u32) {
-            d.velocity = d.velocity.add_vector(v);
-        } else if let Some(f) = self.falling.iter_mut().find(|f| f.id == id as u32) {
-            f.velocity = f.velocity.add_vector(v);
-        } else if let Some(t) = self.tnts.iter_mut().find(|t| t.id == id as u32) {
-            t.velocity = t.velocity.add_vector(v);
-        } else if let Some(o) = self.orbs.iter_mut().find(|o| o.id == id as u32) {
-            o.velocity = o.velocity.add_vector(v);
-        } else if let Some(c) = self.carts.iter_mut().find(|c| c.id == id as u32) {
-            c.velocity = c.velocity.add_vector(v);
-        } else if let Some(p) = self
-            .creatures
-            .projectiles
-            .iter_mut()
-            .find(|p| p.id == id as u32)
-        {
-            p.velocity = p.velocity.add_vector(v);
-        } else if let Some(b) = self.dragon_fireballs.iter_mut().find(|b| b.id == id as u32) {
-            b.velocity = b.velocity.add_vector(v);
-        } else if let Some(t) = self.tridents.iter_mut().find(|t| t.id == id as u32) {
-            t.velocity = t.velocity.add_vector(v);
-        } else if let Some(r) = self.rockets.iter_mut().find(|r| r.id == id as u32) {
-            r.velocity = r.velocity.add_vector(v);
-        } else if let Some(p) = self
-            .remote
-            .as_mut()
-            .and_then(|r| r.pending_items.get_mut(&id))
-        {
-            p.1 = p.1.add_vector(v);
-        }
+        let n = id as u32;
+        let current = if let Some(m) = self.mob_index.get(&self.mobs, n) {
+            m.velocity
+        } else if let Some(d) = self.dropped.iter().find(|d| d.id == n) {
+            d.velocity
+        } else if let Some(f) = self.falling.iter().rev().find(|f| f.id == n) {
+            f.velocity
+        } else if let Some(t) = self.tnts.iter().rev().find(|t| t.id == n) {
+            t.velocity
+        } else if let Some(o) = self.orbs.iter().find(|o| o.id == n) {
+            o.velocity
+        } else if let Some(c) = self.carts.iter().find(|c| c.id == n) {
+            c.velocity
+        } else if let Some(p) = self.creatures.projectiles.iter().find(|p| p.id == n) {
+            p.velocity
+        } else if let Some(t) = self.tridents.iter().find(|t| t.id == n) {
+            t.velocity
+        } else if let Some(r) = self.rockets.iter().find(|r| r.id == n) {
+            r.velocity
+        } else {
+            return;
+        };
+        let velocity = Vec3::new(
+            current.x + impulse[0],
+            current.y + impulse[1],
+            current.z + impulse[2],
+        );
+        self.remote_motion(id, [velocity.x, velocity.y, velocity.z]);
     }
+
     fn apply_remote_health(&mut self) {
         let Some((health, food, saturation)) = self.remote.as_ref().map(|r| r.health) else {
             return;
