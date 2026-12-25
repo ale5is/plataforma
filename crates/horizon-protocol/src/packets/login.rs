@@ -1,12 +1,12 @@
 //! Login state for Minecraft 26.4.1: X25519 key exchange, connection options,
 //! login plugin queries and the finished game profile. Legacy RSA login is
 //! decoded by the client before this typed 26.4 packet decoder is invoked.
-use std::marker::PhantomData;
 use crate::{
     buf::{Bool, BytesN, Codec, Ident, Long, Opt, Str, StrN, UByte, Uuid, VarInt},
     packet, packet_enum,
     packets::Empty,
 };
+use std::marker::PhantomData;
 
 /// A bounded list: the vanilla profile codec allows at most 16 properties.
 pub struct ListN<T, const N: usize>(PhantomData<T>);
@@ -17,17 +17,23 @@ impl<T: Codec<T>, const N: usize> Codec<Vec<T>> for ListN<T, N> {
     }
     fn write(values: &Vec<T>, w: &mut crate::buf::Writer) {
         w.varint(values.len() as i32);
-        for value in values { T::write(value, w); }
+        for value in values {
+            T::write(value, w);
+        }
     }
 }
 /// Bounded remainder codec for the 1 MiB login plugin payload limit.
 pub struct RestN<const N: usize>;
 impl<const N: usize> Codec<Vec<u8>> for RestN<N> {
     fn read(r: &mut crate::buf::Reader) -> crate::Result<Vec<u8>> {
-        if r.remaining() > N { return Err(crate::Error::new(format!("payload exceeds {N} bytes"))); }
+        if r.remaining() > N {
+            return Err(crate::Error::new(format!("payload exceeds {N} bytes")));
+        }
         Ok(r.rest().to_vec())
     }
-    fn write(value: &Vec<u8>, w: &mut crate::buf::Writer) { w.bytes(value); }
+    fn write(value: &Vec<u8>, w: &mut crate::buf::Writer) {
+        w.bytes(value);
+    }
 }
 
 packet!(
@@ -99,7 +105,9 @@ impl Codec<[u8; 32]> for FixedSignature {
         value.copy_from_slice(r.bytes(32)?);
         Ok(value)
     }
-    fn write(value: &[u8; 32], w: &mut crate::buf::Writer) { w.bytes(value); }
+    fn write(value: &[u8; 32], w: &mut crate::buf::Writer) {
+        w.bytes(value);
+    }
 }
 packet!(CustomQueryAnswer {
     transaction: i32 => VarInt,
@@ -126,25 +134,62 @@ mod tests {
         let profile = GameProfile {
             uuid: crate::crypto::offline_uuid("Horizon"),
             name: "Horizon".into(),
-            properties: vec![Property { name: "textures".into(), value: "e30=".into(), signature: None }],
+            properties: vec![Property {
+                name: "textures".into(),
+                value: "e30=".into(),
+                signature: None,
+            }],
         };
         for packet in [
-            Clientbound::Disconnect(Disconnect { reason_json: "{\\\"text\\\":\\\"bye\\\"}".into() }),
-            Clientbound::Key(Key { salt: -7, server_id: "server".into(), public_key: vec![1,2,3,4], should_authenticate: true }),
-            Clientbound::LoginFinished(LoginFinished { profile, session: 7, options: crate::crypto::OPTION_COMPRESSION }),
+            Clientbound::Disconnect(Disconnect {
+                reason_json: "{\\\"text\\\":\\\"bye\\\"}".into(),
+            }),
+            Clientbound::Key(Key {
+                salt: -7,
+                server_id: "server".into(),
+                public_key: vec![1, 2, 3, 4],
+                should_authenticate: true,
+            }),
+            Clientbound::LoginFinished(LoginFinished {
+                profile,
+                session: 7,
+                options: crate::crypto::OPTION_COMPRESSION,
+            }),
             Clientbound::SetupCompression(SetupCompression { threshold: 256 }),
-            Clientbound::ApplyOptions(ApplyOptions { options: crate::crypto::OPTION_ENCRYPTION }),
-            Clientbound::CustomQuery(CustomQuery { transaction: 3, channel: "velocity:player_info".into(), data: vec![1] }),
+            Clientbound::ApplyOptions(ApplyOptions {
+                options: crate::crypto::OPTION_ENCRYPTION,
+            }),
+            Clientbound::CustomQuery(CustomQuery {
+                transaction: 3,
+                channel: "velocity:player_info".into(),
+                data: vec![1],
+            }),
             Clientbound::CookieRequest(CookieRequest { key: "a:b".into() }),
-        ] { round_trip(packet, Clientbound::encode, Clientbound::decode); }
+        ] {
+            round_trip(packet, Clientbound::encode, Clientbound::decode);
+        }
         for packet in [
-            Serverbound::Hello(ServerHello { name: "Horizon".into(), uuid: 1 }),
-            Serverbound::Key(ClientKey { client_key: vec![9; 44], signature: [8; 32] }),
-            Serverbound::CustomQueryAnswer(CustomQueryAnswer { transaction: 3, payload: None }),
+            Serverbound::Hello(ServerHello {
+                name: "Horizon".into(),
+                uuid: 1,
+            }),
+            Serverbound::Key(ClientKey {
+                client_key: vec![9; 44],
+                signature: [8; 32],
+            }),
+            Serverbound::CustomQueryAnswer(CustomQueryAnswer {
+                transaction: 3,
+                payload: None,
+            }),
             Serverbound::LoginAcknowledged(Empty),
-            Serverbound::CookieResponse(CookieResponse { key: "a:b".into(), payload: Some(vec![1]) }),
+            Serverbound::CookieResponse(CookieResponse {
+                key: "a:b".into(),
+                payload: Some(vec![1]),
+            }),
             Serverbound::OptionsApplied(Empty),
-        ] { round_trip(packet, Serverbound::encode, Serverbound::decode); }
+        ] {
+            round_trip(packet, Serverbound::encode, Serverbound::decode);
+        }
     }
 
     #[test]
@@ -152,6 +197,12 @@ mod tests {
         let mut writer = crate::buf::Writer::new();
         writer.varint(17);
         assert!(GameProfile::read(&mut crate::buf::Reader::new(&writer.data)).is_err());
-        assert!(RestN::<MAX_QUERY_PAYLOAD>::read(&mut crate::buf::Reader::new(&vec![0; MAX_QUERY_PAYLOAD + 1])).is_err());
+        assert!(
+            RestN::<MAX_QUERY_PAYLOAD>::read(&mut crate::buf::Reader::new(&vec![
+                0;
+                MAX_QUERY_PAYLOAD + 1
+            ]))
+            .is_err()
+        );
     }
 }

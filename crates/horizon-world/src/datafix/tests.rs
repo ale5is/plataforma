@@ -79,7 +79,6 @@ fn block_states_take_their_new_field_names() {
     assert_eq!(chunk.get("DataVersion"), Some(&Tag::Int(CURRENT)));
 }
 
-
 /// 26.4.1 (5138) clears runtime heightmaps from older full chunks, retaining worldgen maps.
 #[test]
 fn chunk_heightmaps_saved_before_5138_are_cleared() {

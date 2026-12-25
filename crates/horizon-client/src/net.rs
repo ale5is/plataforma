@@ -718,7 +718,10 @@ fn run(
         // Before 26.4, clientbound packet 1 was the RSA Encryption Request and
         // Login Finished had no options byte. The adapter has already renumbered
         // packet IDs; decode these two legacy layouts explicitly, never as X25519.
-        if c.older_server().is_some() {
+        if c
+            .older_server()
+            .is_some_and(|version| version.protocol() < 778)
+        {
             if id == horizon_protocol::ids::login::clientbound::KEY {
                 let mut r = Reader::new(&payload);
                 let server_id = r.string(20).map_err(e)?;
@@ -726,7 +729,9 @@ fn run(
                 let challenge = r.byte_array(1024).map_err(e)?;
                 let should_authenticate = r.bool().map_err(e)?;
                 if r.remaining() != 0 {
-                    return Err(Reason::plain("Protocol error: trailing bytes in legacy encryption request"));
+                    return Err(Reason::plain(
+                        "Protocol error: trailing bytes in legacy encryption request",
+                    ));
                 }
                 status(send, &tr(lang, "connect.authorizing"));
                 let key = RsaPublicKey::from_der(&public_key)
@@ -744,13 +749,18 @@ fn run(
                                     Err(message) => (message.to_owned(), None),
                                 };
                                 Reason {
-                                    text: plain(&translatable("disconnect.loginFailedInfo", &[&reason]), lang),
+                                    text: plain(
+                                        &translatable("disconnect.loginFailedInfo", &[&reason]),
+                                        lang,
+                                    ),
                                     key,
                                 }
                             })
                         });
                     if let Err(reason) = authenticated {
-                        if !continues_after_failed_join(lan, signed_in) { return Err(reason); }
+                        if !continues_after_failed_join(lan, signed_in) {
+                            return Err(reason);
+                        }
                         log::warn!("Authentication failed: {}", reason.text);
                     }
                 }
@@ -768,29 +778,40 @@ fn run(
                 let profile = login::GameProfile::read(&mut r).map_err(e)?;
                 let _session = r.uuid().map_err(e)?;
                 if r.remaining() != 0 {
-                    return Err(Reason::plain("Protocol error: trailing bytes in legacy login finished"));
+                    return Err(Reason::plain(
+                        "Protocol error: trailing bytes in legacy login finished",
+                    ));
                 }
-                c.send(&login::Serverbound::LoginAcknowledged(Empty).encode()).map_err(e)?;
+                c.send(&login::Serverbound::LoginAcknowledged(Empty).encode())
+                    .map_err(e)?;
                 break profile;
             }
         }
 
         match login::Clientbound::decode(id, &payload).map_err(e)? {
-            login::Clientbound::SetupCompression(p) => pending_compression = Some(p.threshold),
+            login::Clientbound::SetupCompression(p) => {
+                pending_compression = Some(p.threshold);
+            }
             login::Clientbound::LoginFinished(p) => {
                 horizon_protocol::login_client::apply_connection_options(
                     &mut c,
                     p.options,
                     pending_compression,
-                    pending_keys.take_if(|_| p.options & horizon_protocol::crypto::OPTION_ENCRYPTION != 0).as_ref(),
+                    pending_keys
+                        .take_if(|_| {
+                            p.options & horizon_protocol::crypto::OPTION_ENCRYPTION != 0
+                        })
+                        .as_ref(),
                     &login::Serverbound::LoginAcknowledged(Empty).encode(),
-                ).map_err(e)?;
+                )
+                .map_err(e)?;
                 break p.profile;
             }
             login::Clientbound::Key(hello) => {
                 status(send, &tr(lang, "connect.authorizing"));
-                let server_key = horizon_protocol::crypto::public_key_from_der(&hello.public_key)
-                    .map_err(|err| Reason::plain(format!("Protocol error: {err}")))?;
+                let server_key =
+                    horizon_protocol::crypto::public_key_from_der(&hello.public_key)
+                        .map_err(|err| Reason::plain(format!("Protocol error: {err}")))?;
                 let exchange = horizon_protocol::crypto::KeyExchange::generate().map_err(e)?;
                 let shared = exchange.agree(&server_key).map_err(e)?;
                 let client_der = exchange.public_key_der();
@@ -801,33 +822,57 @@ fn run(
                         salt: hello.salt,
                         authentication_requested: hello.should_authenticate,
                     },
-                    horizon_protocol::crypto::Peer { name: &hello.server_id, key_der: &hello.public_key },
-                    horizon_protocol::crypto::Peer { name, key_der: &client_der },
+                    horizon_protocol::crypto::Peer {
+                        name: &hello.server_id,
+                        key_der: &hello.public_key,
+                    },
+                    horizon_protocol::crypto::Peer {
+                        name,
+                        key_der: &client_der,
+                    },
                 );
                 if hello.should_authenticate {
                     let signed_in = auth.is_some();
                     let authenticated = auth
                         .ok_or_else(|| Reason::keyed("horizon.multiplayer.not_signed_in", lang))
-                        .and_then(|account| crate::auth::join_server(account, &keys.authentication_digest()).map_err(|err| {
-                            let (reason, key) = match err.reason() {
-                                Ok(key) => (tr(lang, key), Some(key.to_owned())),
-                                Err(message) => (message.to_owned(), None),
-                            };
-                            Reason {
-                                text: plain(&translatable("disconnect.loginFailedInfo", &[&reason]), lang),
-                                key,
-                            }
-                        }));
+                        .and_then(|account| {
+                            crate::auth::join_server(
+                                account,
+                                &keys.authentication_digest(),
+                            )
+                            .map_err(|err| {
+                                let (reason, key) = match err.reason() {
+                                    Ok(key) => (tr(lang, key), Some(key.to_owned())),
+                                    Err(message) => (message.to_owned(), None),
+                                };
+                                Reason {
+                                    text: plain(
+                                        &translatable(
+                                            "disconnect.loginFailedInfo",
+                                            &[&reason],
+                                        ),
+                                        lang,
+                                    ),
+                                    key,
+                                }
+                            })
+                        });
                     if let Err(reason) = authenticated {
-                        if !continues_after_failed_join(lan, signed_in) { return Err(reason); }
+                        if !continues_after_failed_join(lan, signed_in) {
+                            return Err(reason);
+                        }
                         log::warn!("Authentication failed: {}", reason.text);
                     }
                 }
                 status(send, &tr(lang, "connect.encrypting"));
-                c.send(&login::Serverbound::Key(login::ClientKey {
-                    client_key: client_der.to_vec(),
-                    signature: keys.integrity_digest(),
-                }).encode()).map_err(e)?;
+                c.send(
+                    &login::Serverbound::Key(login::ClientKey {
+                        client_key: client_der.to_vec(),
+                        signature: keys.integrity_digest(),
+                    })
+                    .encode(),
+                )
+                .map_err(e)?;
                 pending_keys = Some(keys);
             }
             login::Clientbound::ApplyOptions(p) => {
@@ -835,24 +880,39 @@ fn run(
                     &mut c,
                     p.options,
                     pending_compression,
-                    pending_keys.take_if(|_| p.options & horizon_protocol::crypto::OPTION_ENCRYPTION != 0).as_ref(),
+                    pending_keys
+                        .take_if(|_| {
+                            p.options & horizon_protocol::crypto::OPTION_ENCRYPTION != 0
+                        })
+                        .as_ref(),
                     &login::Serverbound::OptionsApplied(Empty).encode(),
-                ).map_err(e)?;
+                )
+                .map_err(e)?;
                 status(send, &tr(lang, "connect.encrypting"));
             }
-            login::Clientbound::Disconnect(p) => return Ok(Reason::component(&p.reason_json, lang)),
+            login::Clientbound::Disconnect(p) => {
+                return Ok(Reason::component(&p.reason_json, lang));
+            }
             login::Clientbound::CustomQuery(q) => {
-                c.send(&login::Serverbound::CustomQueryAnswer(login::CustomQueryAnswer {
-                    transaction: q.transaction,
-                    payload: None,
-                }).encode()).map_err(e)?;
+                c.send(
+                    &login::Serverbound::CustomQueryAnswer(login::CustomQueryAnswer {
+                        transaction: q.transaction,
+                        payload: None,
+                    })
+                    .encode(),
+                )
+                .map_err(e)?;
             }
             login::Clientbound::CookieRequest(q) => {
                 let payload = cookies.lock().unwrap().get(&q.key).cloned();
-                c.send(&login::Serverbound::CookieResponse(login::CookieResponse {
-                    key: q.key,
-                    payload,
-                }).encode()).map_err(e)?;
+                c.send(
+                    &login::Serverbound::CookieResponse(login::CookieResponse {
+                        key: q.key,
+                        payload,
+                    })
+                    .encode(),
+                )
+                .map_err(e)?;
             }
             login::Clientbound::Unknown(..) => {}
         }
