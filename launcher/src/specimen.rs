@@ -212,10 +212,7 @@ pub fn render(t: &Theme) -> Div {
                 .flex()
                 .gap(px(16.))
                 .mt(px(14.))
-                .child(chip(
-                    "Ready · 26.4.1",
-                    n.success,
-                ))
+                .child(chip("Ready · 26.4.1", n.success))
                 .child(chip("Update to 0.3.1", n.warn))
                 .child(chip("Crashed: see log", n.danger)),
         );
