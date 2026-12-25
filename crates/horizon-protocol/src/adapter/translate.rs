@@ -8,6 +8,7 @@
 use super::{
     ServerVersion,
     ids::{self, Ids, Way},
+    pinned_ids::entity_type as pinned_entity,
     session::Session,
 };
 use crate::{
@@ -208,8 +209,8 @@ pub fn clientbound(
 
 /// Pinned entity type ids the translation looks for.
 mod packet_ids_entity {
-    /// `minecraft:falling_block` in 26.3.
-    pub const FALLING_BLOCK: i32 = 52;
+    /// `minecraft:falling_block` in pinned 26.4.1.
+    pub const FALLING_BLOCK: i32 = super::pinned_entity::FALLING_BLOCK;
 }
 
 /// A serverbound packet with Horizon's `id`, as the older server numbers and lays it out: its id there and
@@ -635,11 +636,11 @@ mod v1_21_10 {
     // `mount_screen_open` (the id tables pair them): only entity data needs a step.
     use crate::entity_data::{Value, serializer};
 
-    /// Entity types (26.3 ids) whose entity data 1.21.11 changed.
-    const BEE: i32 = 11;
-    const WOLF: i32 = 152;
-    const MANNEQUIN: i32 = 84;
-    const PLAYER: i32 = 159;
+    /// Entity types in pinned 26.4.1 whose entity data 1.21.11 changed.
+    const BEE: i32 = super::pinned_entity::BEE;
+    const WOLF: i32 = super::pinned_entity::WOLF;
+    const MANNEQUIN: i32 = super::pinned_entity::MANNEQUIN;
+    const PLAYER: i32 = super::pinned_entity::PLAYER;
 
     /// 1.21.11 made the bee's and the wolf's anger end a LONG (an INT before) and an avatar's main arm a
     /// HUMANOID_ARM (a BYTE before, with the same 0 left, 1 right). Indexes as 1.21.10 numbers them.
@@ -667,10 +668,12 @@ mod v1_21_10 {
         use super::*;
 
         #[test]
-        fn a_bee_s_anger_and_a_player_s_arm_take_1_21_11_s_types() {
+        fn bee_wolf_player_and_mannequin_use_pinned_entity_type_ids() {
             let session = Session::new(ServerVersion::V1_21_10);
             session.kinds.lock().unwrap().insert(1, BEE);
             session.kinds.lock().unwrap().insert(2, PLAYER);
+            session.kinds.lock().unwrap().insert(3, WOLF);
+            session.kinds.lock().unwrap().insert(4, MANNEQUIN);
             let mut bee = play::SetEntityData {
                 id: 1,
                 values: vec![(18, serializer::INT, Value::Int(400))],
@@ -685,6 +688,21 @@ mod v1_21_10 {
             assert_eq!(
                 player.values,
                 vec![(15, serializer::HUMANOID_ARM, Value::Id(1))]
+            );
+            let mut wolf = play::SetEntityData {
+                id: 3,
+                values: vec![(21, serializer::INT, Value::Int(400))],
+            };
+            entity_data(&session, &mut wolf);
+            assert_eq!(wolf.values, vec![(21, serializer::LONG, Value::Long(400))]);
+            let mut mannequin = play::SetEntityData {
+                id: 4,
+                values: vec![(15, serializer::BYTE, Value::Byte(0))],
+            };
+            entity_data(&session, &mut mannequin);
+            assert_eq!(
+                mannequin.values,
+                vec![(15, serializer::HUMANOID_ARM, Value::Id(0))]
             );
         }
     }
@@ -701,10 +719,16 @@ mod v1_21_11 {
     /// Entity types (26.3 ids) whose class extends AgeableMob: 26.1 added a second boolean to it, after the
     /// baby flag (16), so their later entity data entries moved up one. Read off 26.1.2's EntityType
     /// registrations and class hierarchy.
-    const AGEABLE: [i32; 39] = [
+    const AGEABLE_26_3: [i32; 39] = [
         4, 7, 11, 19, 20, 21, 26, 30, 36, 37, 55, 56, 59, 62, 63, 65, 67, 79, 87, 88, 89, 92, 97,
         99, 101, 105, 111, 114, 119, 122, 130, 132, 138, 141, 143, 145, 152, 155, 156,
     ];
+
+    fn ageable(kind: i32) -> bool {
+        AGEABLE_26_3
+            .iter()
+            .any(|&old| super::super::v26_3_ids::IDS.entity_type.up(old) == Some(kind))
+    }
 
     /// 1.21.11's packet in 26.1's layout; `None` when it is laid out alike. Ids stay the server's.
     pub fn clientbound(
@@ -811,7 +835,7 @@ mod v1_21_11 {
     /// Entity data of an AgeableMob moves past the entry 26.1 inserted after the baby flag.
     pub fn entity_data(session: &Session, data: &mut play::SetEntityData) {
         let kind = session.kinds.lock().unwrap().get(&data.id).copied();
-        if kind.is_some_and(|k| AGEABLE.contains(&k)) {
+        if kind.is_some_and(ageable) {
             for (index, _, _) in &mut data.values {
                 if *index >= 17 {
                     *index += 1;
@@ -873,6 +897,33 @@ mod v1_21_11 {
             assert_eq!(t.game_time, 100);
             assert_eq!((t.clocks[0].clock, t.clocks[0].total_ticks), (0, 6000));
             assert_eq!(t.clocks[0].rate, 0.0); // the day time stands still
+        }
+
+        #[test]
+        fn ageable_entity_ids_are_composed_to_pinned_26_4_1() {
+            let session = Session::new(ServerVersion::V1_21_11);
+            let old_kind = AGEABLE_26_3[36];
+            let pinned_kind = super::super::super::v26_3_ids::IDS
+                .entity_type
+                .up(old_kind)
+                .unwrap();
+            session.kinds.lock().unwrap().insert(7, pinned_kind);
+            let mut data = play::SetEntityData {
+                id: 7,
+                values: vec![
+                    (16, serializer::BYTE, Value::Byte(1)),
+                    (17, serializer::BYTE, Value::Byte(0)),
+                    (18, serializer::BYTE, Value::Byte(1)),
+                ],
+            };
+            entity_data(&session, &mut data);
+            assert_eq!(
+                data.values
+                    .iter()
+                    .map(|(index, _, _)| *index)
+                    .collect::<Vec<_>>(),
+                [16, 18, 19]
+            );
         }
 
         #[test]
