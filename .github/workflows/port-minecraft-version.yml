@@ -10,6 +10,8 @@ on:
       - "tools/version_port.py"
       - "mods/horizon/src/test/java/dev/horizonlab/parity/**"
       - "crates/horizon-client/src/**"
+      - "crates/horizon-client-render/src/**"
+      - "crates/horizon-command/src/**"
       - "crates/horizon-protocol/src/**"
       - "crates/horizon-core/src/version.rs"
       - "crates/horizon-world/src/**"
