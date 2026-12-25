@@ -15,7 +15,10 @@ use super::{
 use horizon_protocol::{
     PROTOCOL_VERSION,
     connection::{ConnWriter, Connection},
-    crypto::{offline_uuid, server_hash, uuid_string},
+    crypto::{
+        KeyExchange, OPTION_COMPRESSION, OPTION_ENCRYPTION, Peer, SessionInfo, SessionKeys, Side,
+        offline_uuid, uuid_string,
+    },
     packets::{
         Empty,
         configuration::{self as cfg, ClientInformation, KnownPack},
@@ -583,6 +586,9 @@ static AUTHENTICATORS: AtomicU32 = AtomicU32::new(0);
 /// thread: check the client's answer to the encryption request, encrypt the
 /// connection, and ask the session service whether the player joined with
 /// this server's hash. The profile, or the text of the refusal.
+/// ServerLoginPacketListenerImpl.handleKey: verify the X25519 key exchange,
+/// enable the session service only for online-mode servers, and retain the
+/// derived directional keys until LoginFinished has been acknowledged.
 fn authenticate(
     c: &mut Connection,
     shared: &Shared,
@@ -590,38 +596,53 @@ fn authenticate(
     name: &str,
     address: std::net::SocketAddr,
     user: &str,
-) -> Result<Result<(u128, Vec<login::Property>), String>, String> {
+) -> Result<Result<((u128, Vec<login::Property>), SessionKeys), String>, String> {
     let e = |e: horizon_protocol::Error| e.to_string();
-    let mut challenge = [0u8; 4];
-    horizon_protocol::crypto::random_bytes(&mut challenge).map_err(e)?;
+    let exchange = KeyExchange::generate().map_err(e)?;
+    let server_key = exchange.public_key_der();
+    let mut salt_bytes = [0u8; 8];
+    horizon_protocol::crypto::random_bytes(&mut salt_bytes).map_err(e)?;
+    let salt = i64::from_be_bytes(salt_bytes);
+    let server_id = String::new();
     c.send(
-        &login::Clientbound::Hello(login::Hello {
-            server_id: String::new(),
-            public_key: online.public_der.clone(),
-            challenge: challenge.to_vec(),
+        &login::Clientbound::Key(login::Key {
+            salt,
+            server_id: server_id.clone(),
+            public_key: server_key.clone(),
             should_authenticate: true,
         })
         .encode(),
     )
     .map_err(e)?;
     let (id, payload) = c.recv().map_err(e)?;
-    let key = match login::Serverbound::decode(id, &payload).map_err(e)? {
-        login::Serverbound::Key(k) => k,
+    let client = match login::Serverbound::decode(id, &payload).map_err(e)? {
+        login::Serverbound::Key(key) => key,
         _ => return Err("Unexpected packet during login".into()),
     };
-    // ServerboundKeyPacket.isChallengeValid and getSecretKey.
     let protocol_error = || "Protocol error".to_owned();
-    if online.key.decrypt(&key.challenge).ok().as_deref() != Some(&challenge[..]) {
+    let client_key = horizon_protocol::crypto::public_key_from_der(&client.client_key)
+        .map_err(|_| protocol_error())?;
+    let shared_secret = exchange.agree(&client_key).map_err(|_| protocol_error())?;
+    let keys = SessionKeys::derive(
+        &shared_secret,
+        SessionInfo {
+            protocol: PROTOCOL_VERSION,
+            salt,
+            authentication_requested: true,
+        },
+        Peer {
+            name: &server_id,
+            key_der: &server_key,
+        },
+        Peer {
+            name,
+            key_der: &client.client_key,
+        },
+    );
+    if keys.integrity_digest() != client.signature {
         return Err(protocol_error());
     }
-    let secret: [u8; 16] = online
-        .key
-        .decrypt(&key.key)
-        .ok()
-        .and_then(|s| s.try_into().ok())
-        .ok_or_else(protocol_error)?;
-    let digest = server_hash("", &secret, &online.public_der);
-    c.enable_encryption(&secret);
+    let digest = keys.authentication_digest();
     let thread = format!(
         "User Authenticator #{}",
         AUTHENTICATORS.fetch_add(1, Ordering::Relaxed) + 1
@@ -638,7 +659,7 @@ fn authenticate(
                 "INFO",
                 &format!("UUID of player {name} is {}", uuid_string(profile.uuid)),
             );
-            Ok(Ok((profile.uuid, profile.properties)))
+            Ok(Ok(((profile.uuid, profile.properties), keys)))
         }
         Ok(None) => {
             let text = refuse(
@@ -717,10 +738,10 @@ fn serve_login(
         .forwarding_secret
         .as_deref()
         .filter(|_| online.is_none() && !c.is_memory());
-    let (uuid, properties) = match (online, forwarding) {
+    let (uuid, properties, keys) = match (online, forwarding) {
         (Some(online), _) => {
             match authenticate(&mut c, shared, online, &hello.name, address, &user) {
-                Ok(Ok(profile)) => profile,
+                Ok(Ok((profile, keys))) => (profile.0, profile.1, Some(keys)),
                 Ok(Err(refused)) => {
                     lost(shared, &user, &refused);
                     return Ok(());
@@ -738,7 +759,7 @@ fn serve_login(
                     std::net::SocketAddr::new(forwarded.address, address.port()),
                 );
                 user = user_of(&name, address);
-                (forwarded.uuid, forwarded.properties)
+                (forwarded.uuid, forwarded.properties, None)
             }
             Ok(Err(reason)) => {
                 let text = "This server is behind a proxy: join through the proxy.";
@@ -762,7 +783,7 @@ fn serve_login(
                 return Err(err);
             }
         },
-        (None, None) => (offline_uuid(&hello.name), Vec::new()),
+        (None, None) => (offline_uuid(&hello.name), Vec::new(), None),
     };
     // verifyLoginAndFinishConnectionSetup: PlayerList.canPlayerLogin, then
     // duplicates and a full server.
@@ -792,7 +813,7 @@ fn serve_login(
             );
         }
     };
-    let result = login_and_configure(&mut c, shared, uuid, &name, properties);
+    let result = login_and_configure(&mut c, shared, uuid, &name, properties, keys);
     match result {
         Ok(Some(parts)) => {
             play(c, shared, parts, address, counted, expected.is_some());
@@ -858,15 +879,20 @@ fn login_and_configure(
     uuid: u128,
     name: &str,
     properties: Vec<login::Property>,
+    keys: Option<SessionKeys>,
 ) -> Result<Option<Parts>, String> {
     let e = |e: horizon_protocol::Error| e.to_string();
     // ServerLoginPacketListenerImpl: memory connections are not compressed.
     let threshold = shared.config.compression_threshold;
-    if threshold >= 0 && !c.is_memory() {
-        c.send(&login::Clientbound::Compression(login::Compression { threshold }).encode())
-            .map_err(e)?;
-        c.set_compression(threshold);
+    let compress = threshold >= 0 && !c.is_memory();
+    if compress {
+        c.send(
+            &login::Clientbound::SetupCompression(login::SetupCompression { threshold }).encode(),
+        )
+        .map_err(e)?;
     }
+    let options = (if compress { OPTION_COMPRESSION } else { 0 })
+        | (if keys.is_some() { OPTION_ENCRYPTION } else { 0 });
     c.send(
         &login::Clientbound::LoginFinished(login::LoginFinished {
             profile: login::GameProfile {
@@ -875,11 +901,12 @@ fn login_and_configure(
                 properties: properties.clone(),
             },
             session: uuid,
+            options,
         })
         .encode(),
     )
     .map_err(e)?;
-    // The client may send its settings before acknowledging the login.
+    // The client sends this acknowledgment before enabling its outbound crypto.
     loop {
         let (id, payload) = c.recv().map_err(e)?;
         match login::Serverbound::decode(id, &payload).map_err(e)? {
@@ -887,6 +914,16 @@ fn login_and_configure(
             login::Serverbound::CustomQueryAnswer(_) | login::Serverbound::CookieResponse(_) => {}
             _ => return Err("unexpected packet during login".into()),
         }
+    }
+    if compress {
+        c.set_compression_inbound(threshold);
+        c.set_compression_outbound(threshold);
+    }
+    if let Some(keys) = keys {
+        let (in_key, out_key) = keys.stream_keys(Side::A);
+        let (in_iv, out_iv) = keys.iv_pair(Side::A);
+        c.enable_inbound_encryption(&in_key, &in_iv);
+        c.enable_outbound_encryption(&out_key, &out_iv);
     }
     c.reader.set_read_timeout(Some(READ_TIMEOUT)).map_err(e)?;
     // Configuration.
@@ -933,190 +970,8 @@ fn login_and_configure(
             packs: vec![core.clone()],
         }),
     )?;
-    let mut info = ClientInformation::new(10);
-    let mut brand = String::from("vanilla");
-    let known_pack = loop {
-        let (id, payload) = c.recv().map_err(e)?;
-        match decode_config(id, &payload).map_err(e)? {
-            cfg::Serverbound::ClientInformation(i) => info = i,
-            cfg::Serverbound::CustomPayload(p) if p.channel == "minecraft:brand" => {
-                brand = horizon_protocol::buf::Reader::new(&p.data)
-                    .string(32767)
-                    .unwrap_or(brand);
-            }
-            cfg::Serverbound::SelectKnownPacks(p) => break p.packs == vec![core.clone()],
-            _ => {}
-        }
-    };
-    // Custom component IDs need Horizon's registry check. The server may also
-    // require Horizon clients even when it has no custom components.
-    if brand != "horizon"
-        && (shared.config.horizon_clients_only
-            || horizon_protocol::item::custom::entries().next().is_some())
-    {
-        let text = if shared.config.horizon_clients_only {
-            super::HORIZON_CLIENTS_ONLY_REASON
-        } else {
-            crate::content_identity::MISMATCH
-        };
-        let reason = horizon_world::nbt::Tag::String(horizon_world::nbt::JavaString::from(text));
-        let _ = send(c, cfg::Clientbound::Disconnect(cfg::Disconnect { reason }));
-        if let Some(log) = &shared.config.log {
-            let line =
-                format!("Disconnecting {name}: its client is \"{brand}\", not Horizon ({text})");
-            (log.write)("Server thread", "INFO", &line);
-        }
-        lost(shared, &format!("{name} ({})", uuid_string(uuid)), text);
-        return Ok(None);
-    }
-    // A Horizon client hears that this server runs its mods' quiet commands
-    // (horizon_protocol::quiet); a vanilla one is told nothing.
-    if brand == "horizon" {
-        send(
-            c,
-            cfg::Clientbound::CustomPayload(cfg::CustomPayload {
-                channel: horizon_protocol::quiet::CHANNEL.into(),
-                data: Vec::new(),
-            }),
-        )?;
-        // And that it carries native mods' messages (horizon_protocol::mod_net).
-        send(
-            c,
-            cfg::Clientbound::CustomPayload(cfg::CustomPayload {
-                channel: horizon_protocol::mod_net::CHANNEL.into(),
-                data: Vec::new(),
-            }),
-        )?;
-    }
-    // And how far it samples far terrain for it (crate::lod_net).
-    if brand == "horizon" && shared.config.lod_distance > 0 {
-        send(
-            c,
-            cfg::Clientbound::CustomPayload(cfg::CustomPayload {
-                channel: crate::lod_net::CHANNEL.into(),
-                data: crate::lod_net::Offer::new(shared.config.lod_distance).encode(),
-            }),
-        )?;
-    }
-    // The mods that must be the same on both sides, named when they are not
-    // (horizon_protocol::mod_list); the registry hash below only sees ids.
-    let server_mods = horizon_protocol::mod_list::local();
-    if brand == "horizon" && !server_mods.is_empty() {
-        send(
-            c,
-            cfg::Clientbound::CustomPayload(cfg::CustomPayload {
-                channel: horizon_protocol::mod_list::CHANNEL.into(),
-                data: horizon_protocol::mod_list::encode(&horizon_protocol::mod_list::shared(
-                    &server_mods,
-                )),
-            }),
-        )?;
-        send(c, cfg::Clientbound::Ping(cfg::Ping { id: 1 }))?;
-        // A client that does not answer has no mods to offer.
-        let mut client_mods = Vec::new();
-        loop {
-            let (id, payload) = c.recv().map_err(e)?;
-            match decode_config(id, &payload).map_err(e)? {
-                cfg::Serverbound::CustomPayload(p)
-                    if p.channel == horizon_protocol::mod_list::CHANNEL =>
-                {
-                    client_mods = horizon_protocol::mod_list::decode(&p.data).unwrap_or_default();
-                }
-                cfg::Serverbound::Pong(p) if p.id == 1 => break,
-                cfg::Serverbound::ClientInformation(i) => info = i,
-                _ => {}
-            }
-        }
-        let difference = horizon_protocol::mod_list::compare(&server_mods, &client_mods);
-        if !difference.is_empty() {
-            let text = difference.reason();
-            let reason = horizon_world::nbt::Tag::String(horizon_world::nbt::JavaString::from(
-                text.as_str(),
-            ));
-            let _ = send(c, cfg::Clientbound::Disconnect(cfg::Disconnect { reason }));
-            lost(shared, &format!("{name} ({})", uuid_string(uuid)), &text);
-            return Ok(None);
-        }
-    }
-    if brand == "horizon"
-        && let Some(hash) = sync.content_identity
-    {
-        send(
-            c,
-            cfg::Clientbound::CustomPayload(cfg::CustomPayload {
-                channel: crate::content_identity::CHANNEL.into(),
-                data: hash.to_vec(),
-            }),
-        )?;
-        send(c, cfg::Clientbound::Ping(cfg::Ping { id: 0 }))?;
-        let mut content_match = false;
-        loop {
-            let (id, payload) = c.recv().map_err(e)?;
-            match decode_config(id, &payload).map_err(e)? {
-                cfg::Serverbound::CustomPayload(p)
-                    if p.channel == crate::content_identity::CHANNEL =>
-                {
-                    content_match = p.data == hash;
-                }
-                cfg::Serverbound::Pong(p) if p.id == 0 => break,
-                cfg::Serverbound::ClientInformation(i) => info = i,
-                _ => {}
-            }
-        }
-        if !content_match {
-            let reason = horizon_world::nbt::Tag::String(horizon_world::nbt::JavaString::from(
-                crate::content_identity::MISMATCH,
-            ));
-            let _ = send(c, cfg::Clientbound::Disconnect(cfg::Disconnect { reason }));
-            lost(
-                shared,
-                &format!("{name} ({})", uuid_string(uuid)),
-                crate::content_identity::MISMATCH,
-            );
-            return Ok(None);
-        }
-    }
-    for packet in sync.registry_packets(known_pack, &shared.config.levels) {
-        send(c, cfg::Clientbound::RegistryData(packet))?;
-    }
-    send(c, cfg::Clientbound::UpdateTags(sync.tags.clone()))?;
-    // addOptionalTasks: the code of conduct task comes first.
-    if let Some(text) =
-        super::code_of_conduct::pick(&shared.config.code_of_conducts, &info.language)
-    {
-        accept_code_of_conduct(c, text, &mut info)?;
-    }
-    if let Some(pack) = &shared.config.resource_pack
-        && let Some(rejected) = offer_pack(c, pack, &mut info)?
-    {
-        let (reason, text) = pack_rejected(shared, name, rejected);
-        let _ = send(c, cfg::Clientbound::Disconnect(cfg::Disconnect { reason }));
-        lost(shared, &format!("{name} ({})", uuid_string(uuid)), &text);
-        return Ok(None);
-    }
-    send(c, cfg::Clientbound::FinishConfiguration(Empty))?;
-    loop {
-        let (id, payload) = c.recv().map_err(e)?;
-        match decode_config(id, &payload).map_err(e)? {
-            cfg::Serverbound::FinishConfiguration(_) => break,
-            cfg::Serverbound::ClientInformation(i) => info = i,
-            _ => {}
-        }
-    }
-    Ok(Some(Parts {
-        uuid,
-        name: name.to_owned(),
-        properties,
-        info,
-        brand,
-    }))
-}
+    let mut registries = Vec::new();
 
-/// ServerboundResourcePackPacket.Action.DECLINED.
-const PACK_DECLINED: i32 = 1;
-
-/// ServerCommonPacketListenerImpl.handleResourcePackResponse: a player who
-/// declined the required pack is disconnected. The reason and its text.
 fn pack_rejected(shared: &Shared, name: &str, pack: u128) -> (horizon_world::nbt::Tag, String) {
     let reason = translatable("multiplayer.requiredTexturePrompt.disconnect", &[]);
     let Some(log) = &shared.config.log else {

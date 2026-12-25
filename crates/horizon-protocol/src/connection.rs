@@ -379,6 +379,10 @@ impl Connection {
         self.reader.adapter = session.clone();
         self.writer.adapter = session;
     }
+    /// The server release this connection is adapted to, if it is older than the pinned layout.
+    pub fn older_server(&self) -> Option<crate::adapter::ServerVersion> {
+        self.reader.adapter.as_ref().map(|session| session.version)
+    }
     /// `Connection.isMemoryConnection`: through a [`Pipe`] rather than a socket.
     pub fn is_memory(&self) -> bool {
         matches!(self.reader.stream, Stream::Memory(_))
