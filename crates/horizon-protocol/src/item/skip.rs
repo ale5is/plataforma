@@ -20,7 +20,7 @@ pub(super) fn component(kind: i32, r: &mut Reader) -> Result<()> {
         // Unit.STREAM_CODEC: glider, waxed.
         34 | 121 => Ok(()),
         // Components without a network codec go as their NBT: intangible_projectile,
-        // map_decorations, debug_stick_state, recipes, lock, container_loot.
+        // dispense_behavior, map_decorations, debug_stick_state, recipes, lock, container_loot.
         22 | 45 | 50 | 60 | 69 | 82 | 83 => nbt(r),
         // A VarInt (VAR_INT, an idMapper, a registry or holderRegistry id): damage_type,
         // enchantable, additional_trade_cost, block_transformer, villager_food, dye,
@@ -163,7 +163,7 @@ pub(super) fn component(kind: i32, r: &mut Reader) -> Result<()> {
             string(r)
         }),
         // Bees: Occupant (entity type and data, ticksInHive, minTicksInHive).
-        79 => list(r, |r| {
+        80 => list(r, |r| {
             varint(r)?;
             nbt(r)?;
             varint(r)?;
@@ -173,12 +173,12 @@ pub(super) fn component(kind: i32, r: &mut Reader) -> Result<()> {
         // Compostable: layers.
         85 => resolvable(r, i32),
         // CookingFuel (burnTime, speedMultiplier), BrewingFuel (uses, speedMultiplier).
-        86 | 88 => {
+        86 | 87 => {
             resolvable(r, i32)?;
             resolvable(r, f32)
         }
         // MobVisibility: targetingEntityTypes, visibility.
-        87 => {
+        88 => {
             holder_set(r)?;
             f32(r)
         }
