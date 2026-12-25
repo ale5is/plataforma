@@ -1412,6 +1412,23 @@ mod tests {
     }
 
     #[test]
+    fn dispense_behavior_component_is_preserved_as_nbt() {
+        let value = Tag::Compound(Default::default());
+        let bytes = horizon_world::nbt::write_network(
+            &value,
+            horizon_world::nbt::Limits::default(),
+        )
+        .unwrap();
+        let mut reader = Reader::new(&bytes);
+        let component = Component::read(component::DISPENSE_BEHAVIOR, &mut reader).unwrap();
+        assert_eq!(component, Component::Raw(bytes.clone()));
+        assert_eq!(reader.remaining(), 0);
+        let mut writer = Writer::new();
+        component.write(component::DISPENSE_BEHAVIOR, &mut writer);
+        assert_eq!(writer.data, bytes);
+    }
+
+    #[test]
     fn tooltip_display_split_flag_round_trips_26_4_1() {
         let bytes = [1, 0, 1, component::CUSTOM_NAME as u8];
         let mut reader = Reader::new(&bytes);
