@@ -235,6 +235,25 @@ pub(super) fn register(out: &mut Vec<(Key, FixFn)>) {
             },
         );
     }));
+    // 26.4.1 (data version 5138): rebuild four full-chunk heightmaps on load.
+    out.push((key(5138, 0), |cx| {
+        cx.each(Ty::Chunk, clear_level_chunk_heightmaps)
+    }));
+}
+
+/// ClearLevelChunkHeightmapsFix (5138): worldgen heightmaps are retained;
+/// runtime heightmaps are recalculated from block states when the chunk loads.
+fn clear_level_chunk_heightmaps(chunk: &mut Tag) {
+    if let Some(heightmaps) = chunk.get_mut("Heightmaps") {
+        for name in [
+            "WORLD_SURFACE",
+            "OCEAN_FLOOR",
+            "MOTION_BLOCKING",
+            "MOTION_BLOCKING_NO_LEAVES",
+        ] {
+            remove(heightmaps, name);
+        }
+    }
 }
 
 // ------------------------------------------------------------------ 4424
