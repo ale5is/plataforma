@@ -5773,41 +5773,41 @@ impl Game<'_> {
         let v = Vec3::new(impulse[0], impulse[1], impulse[2]);
         if self.remote.as_ref().is_some_and(|r| r.entity_id == id) {
             if let Some(player) = self.player.as_mut() {
-                player.velocity = player.velocity + v;
+                player.velocity = player.velocity.add_vector(v);
                 return;
             }
         }
         if let Some(m) = self.mob_index.get_mut(&mut self.mobs, id as u32) {
-            m.velocity = m.velocity + v;
+            m.velocity = m.velocity.add_vector(v);
         } else if let Some(d) = self.dropped.iter_mut().find(|d| d.id == id as u32) {
-            d.velocity = d.velocity + v;
+            d.velocity = d.velocity.add_vector(v);
         } else if let Some(f) = self.falling.iter_mut().find(|f| f.id == id as u32) {
-            f.velocity = f.velocity + v;
+            f.velocity = f.velocity.add_vector(v);
         } else if let Some(t) = self.tnts.iter_mut().find(|t| t.id == id as u32) {
-            t.velocity = t.velocity + v;
+            t.velocity = t.velocity.add_vector(v);
         } else if let Some(o) = self.orbs.iter_mut().find(|o| o.id == id as u32) {
-            o.velocity = o.velocity + v;
+            o.velocity = o.velocity.add_vector(v);
         } else if let Some(c) = self.carts.iter_mut().find(|c| c.id == id as u32) {
-            c.velocity = c.velocity + v;
+            c.velocity = c.velocity.add_vector(v);
         } else if let Some(p) = self
             .creatures
             .projectiles
             .iter_mut()
             .find(|p| p.id == id as u32)
         {
-            p.velocity = p.velocity + v;
+            p.velocity = p.velocity.add_vector(v);
         } else if let Some(b) = self.dragon_fireballs.iter_mut().find(|b| b.id == id as u32) {
-            b.velocity = b.velocity + v;
+            b.velocity = b.velocity.add_vector(v);
         } else if let Some(t) = self.tridents.iter_mut().find(|t| t.id == id as u32) {
-            t.velocity = t.velocity + v;
+            t.velocity = t.velocity.add_vector(v);
         } else if let Some(r) = self.rockets.iter_mut().find(|r| r.id == id as u32) {
-            r.velocity = r.velocity + v;
+            r.velocity = r.velocity.add_vector(v);
         } else if let Some(p) = self
             .remote
             .as_mut()
             .and_then(|r| r.pending_items.get_mut(&id))
         {
-            p.1 = p.1 + v;
+            p.1 = p.1.add_vector(v);
         }
     }
     fn apply_remote_health(&mut self) {
