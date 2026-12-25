@@ -935,12 +935,6 @@ fn login_and_configure(
         c.set_compression_inbound(threshold);
         c.set_compression_outbound(threshold);
     }
-    if let Some(keys) = keys {
-        let (in_key, out_key) = keys.stream_keys(Side::A);
-        let (server_to_client_iv, client_to_server_iv) = keys.iv_pair();
-        c.enable_inbound_encryption(&in_key, &client_to_server_iv);
-        c.enable_outbound_encryption(&out_key, &server_to_client_iv);
-    }
     c.reader.set_read_timeout(Some(READ_TIMEOUT)).map_err(e)?;
     // Configuration.
     let sync_data = shared.sync();
