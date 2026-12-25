@@ -741,7 +741,7 @@ fn serve_login(
     let (uuid, properties, keys) = match (online, forwarding) {
         (Some(online), _) => {
             match authenticate(&mut c, shared, online, &hello.name, address, &user) {
-                Ok(Ok((profile, keys))) => (profile.0, profile.1, Some(keys)),
+                Ok((profile, keys)) => (profile.0, profile.1, Some(keys)),
                 Ok(Err(refused)) => {
                     lost(shared, &user, &refused);
                     return Ok(());
