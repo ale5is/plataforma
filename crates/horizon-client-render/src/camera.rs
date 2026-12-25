@@ -1337,4 +1337,17 @@ mod tests {
         assert_eq!(field_of_view_modifier(&p, true, 1.0), 0.1);
         assert_ne!(field_of_view_modifier(&p, false, 1.0), 0.1);
     }
+    #[test]
+    fn effective_fov_is_capped_at_135_degrees_in_26_4_1() {
+        let camera = Camera::default();
+        assert_eq!(
+            camera.calculate_fov(1.0, 180, 1.0, None, CameraFluid::None, false),
+            135.0
+        );
+        assert_eq!(
+            camera.calculate_fov(1.0, 120, 1.0, None, CameraFluid::None, false),
+            120.0
+        );
+    }
+
 }
