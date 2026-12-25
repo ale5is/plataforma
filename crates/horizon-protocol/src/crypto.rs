@@ -325,3 +325,7 @@ mod tests {
         );
     }
 }
+
+// Minecraft 26.4's X25519/HKDF login key schedule.
+mod session;
+pub use session::{KeyExchange, Peer, SessionInfo, SessionKeys, Side, public_key_from_der, OPTION_COMPRESSION, OPTION_ENCRYPTION};

@@ -13,6 +13,7 @@ pub mod entity_data;
 pub mod frame;
 pub mod hash_ops;
 pub mod ids;
+pub mod login_client;
 pub mod item;
 pub mod menu_extra;
 pub mod mod_list;
