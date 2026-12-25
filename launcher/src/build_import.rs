@@ -2111,9 +2111,9 @@ mod tests {
     fn an_import_is_its_own_version_on_its_bases_game_files() {
         let versions = dir("install");
         let base = versions.join("nightly-2026-11-01-c9d474d");
-        fs::create_dir_all(base.join(".local/horizon-client/26.3")).unwrap();
+        fs::create_dir_all(base.join(".local/horizon-client/26.4.1")).unwrap();
         fs::write(
-            base.join(".local/horizon-client/26.3/horizon-resources.json"),
+            base.join(".local/horizon-client/26.4.1/horizon-resources.json"),
             b"{}",
         )
         .unwrap();
@@ -2141,7 +2141,7 @@ mod tests {
         assert_eq!(fs::read(base.join(CLIENT)).unwrap(), b"signed");
         assert!(dir.join(".installed").is_file());
         assert!(dir
-            .join(".local/horizon-client/26.3/horizon-resources.json")
+            .join(".local/horizon-client/26.4.1/horizon-resources.json")
             .is_file());
         assert_eq!(fs::read(dir.join("research-lock.json")).unwrap(), b"lock");
         // The macOS app is made again from the imported program (game_app.rs).

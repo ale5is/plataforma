@@ -1802,6 +1802,7 @@ mod tests {
                             properties: vec![],
                         },
                         session: 1,
+                        options: 0,
                     })
                     .encode(),
                 )
@@ -2305,38 +2306,21 @@ mod tests {
                 let mut server = Connection::from_stream(stream).unwrap();
                 server.recv().unwrap(); // intention
                 server.recv().unwrap(); // profile
-                let key = horizon_protocol::rsa::RsaPrivateKey::generate(1024).unwrap();
-                let challenge = vec![1, 2, 3, 4];
+                let key = horizon_protocol::crypto::KeyExchange::generate().unwrap();
                 server
                     .send(
-                        &login::Clientbound::Hello(login::Hello {
+                        &login::Clientbound::Key(login::Key {
+                            salt: 1,
                             server_id: String::new(),
-                            public_key: key.public_der(),
-                            challenge: challenge.clone(),
+                            public_key: key.public_key_der(),
                             should_authenticate: true,
                         })
                         .encode(),
                     )
                     .unwrap();
-                let Ok((id, body)) = server.recv() else {
-                    return false;
-                };
-                let login::Serverbound::Key(reply) = login::Serverbound::decode(id, &body).unwrap()
-                else {
-                    panic!("client did not send encryption reply")
-                };
-                assert_eq!(key.decrypt(&reply.challenge).unwrap(), challenge);
-                let secret: [u8; 16] = key.decrypt(&reply.key).unwrap().try_into().unwrap();
-                server.enable_encryption(&secret);
-                server
-                    .send(
-                        &login::Clientbound::Disconnect(login::Disconnect {
-                            reason_json: r#"{"text":"LAN fixture accepted"}"#.into(),
-                        })
-                        .encode(),
-                    )
-                    .unwrap();
-                true
+                // With no account, the client must reject an authenticated
+                // server before sending its X25519 key or joining the session.
+                server.recv().is_ok()
             });
             let address = format!("127.0.0.1:{port}");
             let connect = if lan {
@@ -2416,7 +2400,11 @@ mod tests {
         let _ = std::fs::create_dir_all(&temp_dir);
         let mcpr_path = temp_dir.join("test_tap.mcpr");
 
-        let meta = Metadata::new("Singleplayer World".into(), true, "26.3".into());
+        let meta = Metadata::new(
+            "Singleplayer World".into(),
+            true,
+            horizon_core::VANILLA_VERSION.into(),
+        );
         session.start_recording(&mcpr_path, meta).unwrap();
         assert!(session.is_recording());
 

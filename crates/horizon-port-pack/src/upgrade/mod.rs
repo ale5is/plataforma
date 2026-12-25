@@ -26,8 +26,8 @@ use registries::{biome, carver, dimension_type, structure};
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, fs, io::Read, path::Path};
 
-/// 26.3's data pack format (`version.json`'s `pack_version.data_major`).
-pub const PACK_FORMAT: u64 = 121;
+/// The pinned data pack format (`version.json`'s `pack_version.data_major`).
+pub const PACK_FORMAT: u64 = horizon_core::DATA_PACK_FORMAT.0 as u64;
 
 /// What the upgrade did and what it could not do faithfully.
 #[derive(Default, Debug)]
@@ -142,7 +142,7 @@ fn pretty(v: &Value) -> Vec<u8> {
     bytes
 }
 
-/// `pack.mcmeta` for 26.3: the pack format range is 26.3's alone.
+/// `pack.mcmeta` for the pinned Minecraft release: the pack format range is its alone.
 fn mcmeta(mut meta: Value) -> Value {
     if let Some(pack) = meta.get_mut("pack").and_then(Value::as_object_mut) {
         pack.remove("supported_formats");
@@ -150,7 +150,7 @@ fn mcmeta(mut meta: Value) -> Value {
         pack.insert("min_format".into(), json!(PACK_FORMAT));
         pack.insert("max_format".into(), json!(PACK_FORMAT));
         if let Some(Value::String(d)) = pack.get_mut("description") {
-            d.push_str(" (upgraded to 26.3)");
+            d.push_str(&format!(" (upgraded to {})", horizon_core::VANILLA_VERSION));
         }
     }
     meta

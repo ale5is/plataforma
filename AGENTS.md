@@ -12,10 +12,10 @@ launcher/client build separation:
   `session_for_game` gives an offline start when there is no session). An account is optional, for
   online-mode servers and for downloading Minecraft from Mojang.
 - The player can pick the client jar (`Settings::minecraft_jar`, `sources::from_jar`, the
-  "Choose jar…" row on Home, `horizon-launcher settings minecraft-jar PATH`). Only the pinned 26.3
+  "Choose jar…" row on Home, `horizon-launcher settings minecraft-jar PATH`). Only the pinned 26.4.1
   release jar is accepted (its sha1 is in `research-lock.json`). A jar deep in Prism's libraries finds
   Prism's folder; a lone jar (copied to Downloads) takes the libraries and assets of a launcher folder
-  that has 26.3 (`backend::minecraft_folders`). AstralRinth (`AstralRinthApp`) is searched like the
+  that has 26.4.1 (`backend::minecraft_folders`). AstralRinth (`AstralRinthApp`) is searched like the
   Modrinth App.
 - **Launcher self-updates** come only from this fork (`backend::REPO`) through the mutable GitHub
   Release tag `launcher`; its title carries the version (`PavoHorizon Launcher vX.Y.Z`) and its
@@ -74,7 +74,7 @@ build. The rest of this page still describes the code accurately.
 
 # Horizon: a map for agents
 
-Minecraft: Java Edition 26.3 rewritten in Rust (wgpu). Vanilla is the specification wherever it has the
+Minecraft: Java Edition 26.4.1 rewritten in Rust (wgpu). Vanilla is the specification wherever it has the
 feature. Read [CONTRIBUTING.md](CONTRIBUTING.md) once; this page tells you where things are.
 Feature → files → harness for the most-changed areas: [docs/architecture.md](docs/architecture.md).
 
@@ -125,9 +125,9 @@ Game workspace (root `Cargo.toml`); `launcher/` and `crates/horizon-telemetry-se
 | `horizon-client-render` | The client's world data, rendering and screens (chunks, meshing, light, streaming, `gfx`, HUD, menus, settings): ~80 modules that horizon-client re-exports under the same paths. Nothing in it reaches gameplay |
 | `horizon-world` | Vanilla world data with no gameplay loop: NBT, regions, chunks, `datafix/`, `worldgen/`, `level/` (server-side block behaviour, ticks, redstone), entity physics, items, effects, food, damage |
 | `horizon-core` | Simulation primitives: Java `Random`s, `jmath` (HotSpot-exact `Math`), positions, noise, density, paletted storage, `version.rs` (the pinned version) |
-| `horizon-protocol` | Network protocol 777: codecs, framing, encryption, `packets/{handshake,status,login,configuration,play}.rs`, `entity_data.rs` |
+| `horizon-protocol` | Network protocol 779: codecs, framing, encryption, `packets/{handshake,status,login,configuration,play}.rs`, `entity_data.rs` |
 | `horizon-assets` | Resource decoding: block-state and item models, baking, atlases |
-| `horizon-prepare` | Builds `.local/horizon-client/26.3` from the player's own Minecraft install (runs the Java exporters) |
+| `horizon-prepare` | Builds `.local/horizon-client/26.4.1` from the player's own Minecraft install (runs the Java exporters) |
 | `horizon-server` | `horizon-server`: `server.toml`, CLI, supervisor of the headless game ([docs/hosting.md](docs/hosting.md)) |
 | `horizon-server-files` | `server.properties`, eula, ops/whitelist/bans, usercache |
 | `horizon-anticheat` | The dedicated server's anticheat, off by default: `[anticheat]` settings, violation levels, the checks' rules; the hub runs them (`lan/anticheat.rs`) ([docs/anticheat.md](docs/anticheat.md)) |
@@ -173,7 +173,7 @@ python3 tools/lan_e2e.py --check chest     # two real games over LAN (server-thr
 python3 tools/agent_control_e2e.py         # horizon-ctl / MCP end to end
 ```
 
-- Harnesses and the game need the vanilla data in `.local/` (`minecraft/`, `horizon-client/26.3`, `datagen/`,
+- Harnesses and the game need the vanilla data in `.local/` (`minecraft/`, `horizon-client/26.4.1`, `datagen/`,
   `tools/`): see [docs/parity-workflow.md](docs/parity-workflow.md). Without it, pr_ready lists the
   harnesses for CI.
 - A harness = `tools/test_<name>_parity.py` (324 of them) + a Java oracle (`mods/horizon/src/test/java/dev/horizonlab/parity/Vanilla*Oracle.java`)
@@ -193,7 +193,7 @@ python3 tools/agent_control_e2e.py         # horizon-ctl / MCP end to end
 - Rust integration tests: `crates/horizon-client/tests/` (`lan_bot.rs`, `generation_saves.rs`, `streaming_meshes.rs`).
 - Linux needs `libasound2-dev libudev-dev`; `--no-default-features` drops audio and controllers (the server build).
 - Run and drive the game (starts the `horizon-client` beside `horizon-ctl`; other arguments go to the game):
-  `target/fast/horizon-ctl --socket $PWD/ctl.sock launch --world W --creative --offscreen --wait --resources $PWD/.local/horizon-client/26.3`,
+  `target/fast/horizon-ctl --socket $PWD/ctl.sock launch --world W --creative --offscreen --wait --resources $PWD/.local/horizon-client/26.4.1`,
   then `horizon-ctl --socket … state|keys|turn|command|screenshot|quit`
   ([docs/horizon-ctl-commands.md](docs/horizon-ctl-commands.md)).
 
@@ -202,11 +202,11 @@ python3 tools/agent_control_e2e.py         # horizon-ctl / MCP end to end
 - Start parity work from the port ledger, not grep: `python3 tools/port_ledger.py issue N` (or `where
   Class.method`, `what file:line`), and `check --base origin/main` before the PR. How:
   [.claude/skills/vanilla-parity/SKILL.md](.claude/skills/vanilla-parity/SKILL.md), [docs/port-ledger.md](docs/port-ledger.md).
-- Decompiled sources: `.local/minecraft/26.3/sources/{client,server}/` (`python3 tools/lab.py decompile`).
+- Decompiled sources: `.local/minecraft/26.4.1/sources/{client,server}/` (`python3 tools/lab.py decompile`).
 - Bytecode queries (callers through lambdas, every overload):
   `python3 tools/rea_vanilla.py method net.minecraft.world.level.block.DispenserBlock dispenseFrom`
   ([docs/decompilation-status.md](docs/decompilation-status.md)).
-- A harness runs the oracle against the real 26.3 jars and the Rust probe on the same inputs, then compares
+- A harness runs the oracle against the real 26.4.1 jars and the Rust probe on the same inputs, then compares
   their JSON. Oracle runs are cached by `tools/parity_shim.py`; `--fresh` reruns them.
 - Mirror vanilla's `Math` calls with `horizon_core::jmath`, and vanilla's RNG with `horizon_core::random`:
   random draws must happen in vanilla's order.
@@ -275,7 +275,7 @@ Single player, LAN guests and dedicated servers all run the server code, so a fi
 Test the server thread when you touch player-facing gameplay:
 
 ```sh
-cargo run --profile fast -p horizon-client -- --resources .local/horizon-client/26.3 --world T               # server thread
+cargo run --profile fast -p horizon-client -- --resources .local/horizon-client/26.4.1 --world T               # server thread
 python3 tools/lan_e2e.py --check <name>                  # host on its server thread, guest is a server client
 python3 tools/parity.py dedicated_server server_entities server_player_damage
 ```

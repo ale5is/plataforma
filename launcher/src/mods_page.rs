@@ -670,7 +670,7 @@ impl Launcher {
         for p in &todo {
             m.checks.insert((p.source, p.id.clone()), Checking::Running);
         }
-        // A version other than 26.3 asked for: check the newest file for 1.21 and later.
+        // A version other than the pinned game version asked for: check the newest file for 1.21 and later.
         let everything = m.everything || m.browse.filters.other_version();
         let tx = m.tx.clone();
         let queue = std::sync::Mutex::new(todo.into_iter());

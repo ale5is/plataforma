@@ -359,7 +359,7 @@ mod burning_arrow_tests {
             ai_step(&mut m, w, &mut events);
         });
         if !ran {
-            return; // needs the prepared 26.3 data
+            return; // needs the prepared 26.4.1 data
         }
         let sounds: Vec<&str> = events
             .iter()
@@ -1214,7 +1214,7 @@ mod tnt_rule_tests {
             assert!(m.removed);
         });
         if !ran {
-            return; // needs the prepared 26.3 data
+            return; // needs the prepared 26.4.1 data
         }
         assert!(
             !events

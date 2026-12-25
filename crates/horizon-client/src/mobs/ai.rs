@@ -4718,7 +4718,7 @@ mod iron_golem_push_tests {
     /// so a creeper or an animal leaves the golem's random alone.
     #[test]
     fn an_iron_golem_targets_the_monster_that_bumps_it() {
-        // CI has no prepared 26.3 data, so a world that does not build skips
+        // CI has no prepared 26.4.1 data, so a world that does not build skips
         // the whole check rather than asserting the data exists.
         let hits = |victim: Mob| -> Option<u32> {
             let seen = victim.seen(None);

@@ -1,4 +1,4 @@
-//! Horizon: native Rust client for Minecraft Java Edition 26.3 gameplay.
+//! Horizon: native Rust client for Minecraft Java Edition, pinned in horizon-core.
 #![forbid(unsafe_code)]
 
 #[cfg(not(any(feature = "system-allocator", feature = "alloc-census")))]

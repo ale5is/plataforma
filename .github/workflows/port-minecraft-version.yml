@@ -233,7 +233,12 @@ jobs:
           candidate="$HORIZON_PORTS/26.4.1"
           test -d "$candidate"
           cd "$candidate"
-          CARGO_TARGET_DIR="$candidate/.local/port-target" cargo test -p horizon-core -p horizon-protocol -p horizon-command -p horizon-client-render -p horizon-client -p horizon-world --lib -j 2 2>&1 | tee "$RUNNER_TEMP/cargo-test.log"
+          set +e
+          CARGO_TARGET_DIR="$candidate/.local/port-target" cargo test -p horizon-client-render --lib block_entity_render::cache_behavior_tests::gpu_static_cache_uses_section_local_chests_and_keeps_visibility_separate -- --exact --nocapture --test-threads=1 2>&1 | tee "$RUNNER_TEMP/renderer-static-cache-isolated.log"
+          isolated_status=${PIPESTATUS[0]}
+          set -e
+          echo "$isolated_status" > "$RUNNER_TEMP/renderer-static-cache-isolated-status.txt"
+          CARGO_TARGET_DIR="$candidate/.local/port-target" cargo test --no-fail-fast -p horizon-core -p horizon-protocol -p horizon-command -p horizon-client-render -p horizon-client -p horizon-world -p horizon-server -p horizon-port-pack -p cargo-horizon-mod --lib -j 2 2>&1 | tee "$RUNNER_TEMP/cargo-test.log"
       - name: Prepare 26.4.1 resources and run every parity harness
         if: success()
         timeout-minutes: 240
@@ -364,6 +369,12 @@ jobs:
           fi
           if [ -f "$RUNNER_TEMP/cargo-test.log" ]; then
             cp "$RUNNER_TEMP/cargo-test.log" "$RUNNER_TEMP/version-port-output/cargo-test.log"
+          fi
+          if [ -f "$RUNNER_TEMP/renderer-static-cache-isolated.log" ]; then
+            cp "$RUNNER_TEMP/renderer-static-cache-isolated.log" "$RUNNER_TEMP/version-port-output/renderer-static-cache-isolated.log"
+          fi
+          if [ -f "$RUNNER_TEMP/renderer-static-cache-isolated-status.txt" ]; then
+            cp "$RUNNER_TEMP/renderer-static-cache-isolated-status.txt" "$RUNNER_TEMP/version-port-output/renderer-static-cache-isolated-status.txt"
           fi
           if [ -f "$RUNNER_TEMP/cargo-check-status.txt" ]; then
             cp "$RUNNER_TEMP/cargo-check-status.txt" "$RUNNER_TEMP/version-port-output/cargo-check-status.txt"

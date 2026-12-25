@@ -671,7 +671,7 @@ mod tests {
     fn hnmod(dir: &std::path::Path, id: &str) {
         let horizon = "a".repeat(40);
         let manifest = serde_json::json!({
-            "schema": 1, "id": id, "version": "0.3.0", "game": "26.3",
+            "schema": 1, "id": id, "version": "0.3.0", "game": horizon_core::VANILLA_VERSION,
             "horizon": horizon, "mixins": "b".repeat(40),
         });
         let mixin = format!(

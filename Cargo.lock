@@ -371,6 +371,7 @@ dependencies = [
 name = "cargo-horizon-mod"
 version = "0.1.0"
 dependencies = [
+ "horizon-core",
  "horizon-mods",
  "serde_json",
  "zip",
@@ -1647,6 +1648,7 @@ dependencies = [
 name = "horizon-port-pack"
 version = "0.1.0"
 dependencies = [
+ "horizon-core",
  "horizon-mods",
  "serde",
  "serde_json",

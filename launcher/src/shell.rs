@@ -91,7 +91,7 @@ pub fn row(id: impl Into<SharedString>, selected_now: bool, t: &Theme) -> Statef
 }
 
 /// A row's two lines: the name, and its state after a small square in `state`'s colour when it
-/// has one ("Ready · 26.3" in green, "Needs preparing" in amber).
+/// has one ("Ready · <pinned version>" in green, "Needs preparing" in amber).
 pub fn row_text(name: impl Into<SharedString>, sub: String, state: Option<Hsla>, t: &Theme) -> Div {
     let n = t.night;
     div()

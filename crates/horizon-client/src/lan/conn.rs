@@ -1681,11 +1681,19 @@ mod tests {
             .encode(),
         )
         .unwrap();
+        let mut compression = None;
         loop {
             let (id, payload) = c.recv().unwrap();
             match login::Clientbound::decode(id, &payload).unwrap() {
-                login::Clientbound::Compression(p) => c.set_compression(p.threshold),
-                login::Clientbound::LoginFinished(p) => return p.profile,
+                login::Clientbound::SetupCompression(p) => compression = Some(p.threshold),
+                login::Clientbound::LoginFinished(p) => {
+                    c.send(&login::Serverbound::LoginAcknowledged(Empty).encode())
+                        .unwrap();
+                    if let Some(threshold) = compression {
+                        c.set_compression(threshold);
+                    }
+                    return p.profile;
+                }
                 other => panic!("unexpected login packet {other:?}"),
             }
         }
@@ -1713,11 +1721,19 @@ mod tests {
             })
             .encode(),
         );
+        let mut compression = None;
         loop {
             let (id, payload) = c.recv().unwrap();
             match login::Clientbound::decode(id, &payload).unwrap() {
-                login::Clientbound::Compression(p) => c.set_compression(p.threshold),
-                login::Clientbound::LoginFinished(_) => return Ok(()),
+                login::Clientbound::SetupCompression(p) => compression = Some(p.threshold),
+                login::Clientbound::LoginFinished(_) => {
+                    c.send(&login::Serverbound::LoginAcknowledged(Empty).encode())
+                        .unwrap();
+                    if let Some(threshold) = compression {
+                        c.set_compression(threshold);
+                    }
+                    return Ok(());
+                }
                 login::Clientbound::Disconnect(d) => return Err(d.reason_json),
                 other => panic!("unexpected login packet {other:?}"),
             }

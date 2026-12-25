@@ -48,7 +48,7 @@ fn d(v: f64) -> String {
 
 pub fn main() -> Result<()> {
     let args: Vec<String> = crate::args().collect();
-    let root = Path::new(".local/horizon-client/26.3");
+    let root = Path::new(".local/horizon-client/26.4.1");
     let assets = Assets::load(root)?;
     let facts = BlockFacts::load(root, assets.registry)?;
     let biomes = Biomes::load(root)?;

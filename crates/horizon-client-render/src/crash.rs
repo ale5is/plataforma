@@ -799,7 +799,10 @@ mod tests {
             side: "client",
             details: vec![
                 ("Horizon Version".into(), "0.1.0".into()),
-                ("Minecraft Version".into(), "26.3".into()),
+                (
+                    "Minecraft Version".into(),
+                    horizon_core::VANILLA_VERSION.into(),
+                ),
                 ("Graphics".into(), "Test GPU (Vulkan), driver 1.0".into()),
             ],
             log: vec!["[09:05:06] [Render thread/INFO]: load assets: 1.20s".into()],
@@ -830,7 +833,7 @@ mod tests {
         );
         assert!(text.contains("-- Head --\nThread: Render thread\n"));
         assert!(text.contains(
-            "-- System Details --\nDetails:\n\tHorizon Version: 0.1.0\n\tMinecraft Version: 26.3\n\tGraphics: Test GPU (Vulkan), driver 1.0\n"
+            &format!("-- System Details --\nDetails:\n\tHorizon Version: 0.1.0\n\tMinecraft Version: {}\n\tGraphics: Test GPU (Vulkan), driver 1.0\n", horizon_core::VANILLA_VERSION)
         ));
         assert!(text.ends_with(
             "-- Last 1 log lines --\n[09:05:06] [Render thread/INFO]: load assets: 1.20s\n"

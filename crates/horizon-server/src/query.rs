@@ -389,7 +389,7 @@ mod tests {
         Info {
             motd: "A Horizon Server".into(),
             world: "world".into(),
-            version: "26.3".into(),
+            version: horizon_core::VANILLA_VERSION.into(),
             players: vec!["Kim0".into(), "Kim1".into()],
             max_players: 20,
             port: 25565,
@@ -558,8 +558,11 @@ mod tests {
         let mut expected = vec![0, 1, 2, 3, 4];
         expected.extend(b"splitnum\0\x80\0");
         expected.extend(
-            b"hostname\0A Horizon Server\0gametype\0SMP\0game_id\0MINECRAFT\0version\x0026.3\0plugins\0\0\
-              map\0world\0numplayers\x002\0maxplayers\x0020\0hostport\x0025565\0hostip\x00192.168.1.10\0",
+            format!(
+                "hostname\0A Horizon Server\0gametype\0SMP\0game_id\0MINECRAFT\0version\0{}\0plugins\0\0map\0world\0numplayers\02\0maxplayers\020\0hostport\025565\0hostip\0192.168.1.10\0",
+                horizon_core::VANILLA_VERSION
+            )
+            .as_bytes(),
         );
         expected.extend(b"\0\x01player_\0\0Kim0\0Kim1\0\0");
         assert_eq!(reply, expected);

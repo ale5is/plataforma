@@ -342,14 +342,14 @@ mod tests {
             {"name": "minecraft", "supported_project_types": ["resourcepack"]}
         ]);
         let versions = json!([
-            {"version": "26.3", "version_type": "release"},
+            {"version": "26.4.1", "version_type": "release"},
             {"version": "26.4-snapshot-1", "version_type": "snapshot"}
         ]);
         let t = modrinth_tags("mod", &categories, &loaders, &versions);
         assert_eq!(t.categories.len(), 1);
         assert_eq!(t.categories[0].name, "decoration");
         assert_eq!(t.loaders, ["fabric"]);
-        assert_eq!(t.game_versions, ["26.3"]);
+        assert_eq!(t.game_versions, ["26.4.1"]);
     }
 
     #[test]

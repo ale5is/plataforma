@@ -1,7 +1,7 @@
 <h1 align="center">PavoHorizon</h1>
 
 <p align="center">
-  <b>A launcher for <a href="https://github.com/horizon-rust/horizon">Horizon</a> (Minecraft: Java Edition 26.3 rewritten in Rust) that plays without a Microsoft account and lets you pick your own jar.</b>
+  <b>A launcher for <a href="https://github.com/horizon-rust/horizon">Horizon</a> (Minecraft: Java Edition 26.4.1 rewritten in Rust) that plays without a Microsoft account and lets you pick your own jar.</b>
 </p>
 
 <p align="center">
@@ -14,7 +14,7 @@
 
 <p align="center">
   <a href="https://github.com/ale5is/plataforma/actions/workflows/build-windows.yml"><img src="https://github.com/ale5is/plataforma/actions/workflows/build-windows.yml/badge.svg" alt="Build"></a>
-  <img src="https://img.shields.io/badge/Minecraft-Java%2026.3-5D9C3F" alt="Minecraft Java 26.3">
+  <img src="https://img.shields.io/badge/Minecraft-Java%2026.4.1-5D9C3F" alt="Minecraft Java 26.4.1">
   <img src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-2A2470" alt="Windows, Linux, macOS">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-3B2F7E" alt="MIT"></a>
 </p>
@@ -25,11 +25,11 @@
 
 ## What it is
 
-[Horizon](https://github.com/horizon-rust/horizon) is Minecraft: Java Edition 26.3 rewritten in Rust: its own renderer, world, mobs and redstone, compatible with vanilla worlds. This repository is a fork of it where:
+[Horizon](https://github.com/horizon-rust/horizon) is Minecraft: Java Edition 26.4.1 rewritten in Rust: its own renderer, world, mobs and redstone, compatible with vanilla worlds. This repository is a fork of it where:
 
-- **Offline play stays available.** You can start the game under your own name without signing in. Builds configured with their own Microsoft application can also sign in optionally, verify Java Edition ownership and download Minecraft 26.3 directly from Mojang. This is needed for the automatic download and online-mode authentication; it does not remove offline play.
+- **Offline play stays available.** You can start the game under your own name without signing in. Builds configured with their own Microsoft application can also sign in optionally, verify Java Edition ownership and download Minecraft 26.4.1 directly from Mojang. This is needed for the automatic download and online-mode authentication; it does not remove offline play.
 - **Your own skin and cape.** Pick a skin PNG (classic or slim arms) and a cape PNG in Settings → Account: you wear them in single player and on servers that send no skin of their own.
-- **You can pick your own jar.** "Choose jar…" takes a `26.3.jar` from anywhere: TLauncher, your Downloads folder, a USB stick. Without a choice, the launcher finds it by itself in the folders of the official launcher, TLauncher, Prism, MultiMC, Modrinth, AstralRinth, ATLauncher, GDLauncher, Dawn and SKLauncher.
+- **You can pick your own jar.** "Choose jar…" takes a `26.4.1.jar` from anywhere: TLauncher, your Downloads folder, a USB stick. Without a choice, the launcher finds it by itself in the folders of the official launcher, TLauncher, Prism, MultiMC, Modrinth, AstralRinth, ATLauncher, GDLauncher, Dawn and SKLauncher.
 - **PavoHorizon keeps its identity.** The launcher installs versioned PavoHorizon packages from this repository by their immutable `client@<SemVer>` tags. Each version has its own release and complete Windows x64 package (game client, resource preparer, pinned metadata and required preparer sources); there is no mutable `client` channel or stable-version fallback. GitHub's SHA-256 asset digest is checked for accidental corruption, not treated as a signature. External game builds, including Nightly, appear in Imported only after the user imports them manually.
 - **PavoHorizon client.** The Windows client is built from this fork with the PavoHorizon fixes and safety checks; Nightly distributions are available only when imported manually.
 - **Unsigned launcher self-updates.** The launcher checks the mutable `launcher` GitHub Release in this repository and installs its `PavoHorizon-windows-x64.zip` when the version in the release title is newer. It uses GitHub's asset SHA-256 digest to detect corruption, not a digital signature; no PavoHorizon launcher signing key is required.
@@ -37,7 +37,7 @@
 
 Everything else works as in Horizon: mods, resource packs, instances, servers, playing with friends by invite code.
 
-> Unofficial. Not affiliated with Mojang, Microsoft or the Horizon authors. No Minecraft files are included: the game needs your own copy of Minecraft: Java Edition 26.3.
+> Unofficial. Not affiliated with Mojang, Microsoft or the Horizon authors. No Minecraft files are included: the game needs your own copy of Minecraft: Java Edition 26.4.1.
 
 ## Install
 
@@ -58,7 +58,7 @@ Currently, automated downloadable builds are provided for Windows. Linux and mac
 ## First run
 
 1. **Open PavoHorizon.** On a clean installation, the Home page selects the newest published `client@<SemVer>` release and installs it as the complete, unsigned Windows x64 client. The version is shown in the release title. You do not need to open Versions, choose an external build, or install Horizon Nightly.
-2. **Wait for automatic preparation.** After the client package is installed, the launcher downloads the pinned Minecraft 26.3 files and Java 25 runtime from Mojang, verifies the files, and prepares the resources, textures and sounds. The client package already includes the verified original exporter classes, so a JDK or `javac` is not required. This download does not require Microsoft sign-in. If you already have a compatible Minecraft installation, you can select it later in Settings instead.
+2. **Wait for automatic preparation.** After the client package is installed, the launcher downloads the pinned Minecraft 26.4.1 files and Java 25 runtime from Mojang, verifies the files, and prepares the resources, textures and sounds. The client package already includes the verified original exporter classes, so a JDK or `javac` is not required. This download does not require Microsoft sign-in. If you already have a compatible Minecraft installation, you can select it later in Settings instead.
 3. **Press "Play".** If you close the launcher during preparation, reopening it resumes setup automatically. The game starts from the installed PavoHorizon folder. Nightly and other external distributions are not used as a base, runtime dependency, or automatic update source.
 
 See [Mojang download setup](docs/descarga-minecraft-mojang.md) for details about the files the launcher prepares.
@@ -71,7 +71,7 @@ The launcher can fetch the version JSON, client JAR, libraries and assets direct
 
 ## FAQ
 
-**Will a jar of another version (1.21, say) work?** No. Horizon reproduces 26.3 exactly: its data and network protocol are tied to that version. The launcher checks the file's checksum and says so when the jar isn't the right one.
+**Will a jar of another version (1.21, say) work?** No. Horizon reproduces 26.4.1 exactly: its data and network protocol are tied to that version. The launcher checks the file's checksum and says so when the jar isn't the right one.
 
 **Preparing cannot find Java.** On a clean setup, the launcher downloads the pinned Java 25 runtime from Mojang. The official PavoHorizon package includes the verified exporter classes, so normal preparation does not need a compiler or JDK. If the runtime download is blocked or incomplete, Home shows the preparation error and lets you retry. A matching JDK is needed only for development builds whose exporter bundle is absent or invalid.
 
@@ -81,7 +81,7 @@ The launcher can fetch the version JSON, client JAR, libraries and assets direct
 
 **Do resource packs work?** Yes, as in Horizon: Options → Resource Packs in the game, or the launcher's resource packs page.
 
-**Prepare says "Missing …\libraries\…" or "asks for an original Minecraft installation".** The jar alone isn't enough: the game also needs the libraries and sounds that come with it. Start version **26.3** once in your launcher (TLauncher, Prism, AstralRinth…) until the main menu, then press Prepare again with the jar on "Automatic". A jar you picked by hand takes those files from the launcher folder it is in, or from any launcher that has 26.3.
+**Prepare says "Missing …\libraries\…" or "asks for an original Minecraft installation".** The jar alone isn't enough: the game also needs the libraries and sounds that come with it. Start version **26.4.1** once in your launcher (TLauncher, Prism, AstralRinth…) until the main menu, then press Prepare again with the jar on "Automatic". A jar you picked by hand takes those files from the launcher folder it is in, or from any launcher that has 26.4.1.
 
 **The launcher doesn't open.** It leaves `launcher-crash.txt` in `%APPDATA%\horizon-launcher` and says what to do. "Creating DXGI factory" means Windows is older than Windows 10 version 1803: update Windows. "Creating DirectX renderer" means the graphics driver is old: the launcher retries without DirectComposition by itself, and if it still doesn't open, update the driver from Intel's, NVIDIA's or AMD's site.
 
@@ -124,7 +124,7 @@ The game and nearly all of the code are [Horizon](https://github.com/horizon-rus
 
 ## Русский
 
-**PavoHorizon** — лаунчер для [Horizon](https://github.com/horizon-rust/horizon) (Minecraft: Java Edition 26.3, переписанный на Rust) без обязательного аккаунта Microsoft и с выбором своего jar.
+**PavoHorizon** — лаунчер для [Horizon](https://github.com/horizon-rust/horizon) (Minecraft: Java Edition 26.4.1, переписанный на Rust) без обязательного аккаунта Microsoft и с выбором своего jar.
 
 <p>
   <a href="https://github.com/ale5is/plataforma/actions/workflows/build-windows.yml"><b>Скачать для Windows</b></a> ·
@@ -136,18 +136,18 @@ The game and nearly all of the code are [Horizon](https://github.com/horizon-rus
 
 ### Что это
 
-[Horizon](https://github.com/horizon-rust/horizon) — это Minecraft: Java Edition 26.3, заново написанный на Rust: свои рендер, мир, мобы и редстоун, совместимые с ванильными мирами. Этот репозиторий — его форк, в котором:
+[Horizon](https://github.com/horizon-rust/horizon) — это Minecraft: Java Edition 26.4.1, заново написанный на Rust: свои рендер, мир, мобы и редстоун, совместимые с ванильными мирами. Этот репозиторий — его форк, в котором:
 
 - **Аккаунт не нужен.** «Играть» запускает игру офлайн под вашим ником, и без аккаунта работает всё: моды, ресурс-паки, шейдеры, сборки, серверы, друзья. Входа через Microsoft в этих сборках нет вообще.
 - **Свой скин и плащ.** PNG скина (обычные или тонкие руки) и PNG плаща выбираются в «Настройки → Аккаунт»: они видны на вас в одиночной игре и на серверах, которые не дают свой скин.
-- **Можно выбрать свой jar.** Кнопка «Выбрать jar…» берёт файл `26.3.jar` откуда угодно: из TLauncher, папки «Загрузки» или с флешки. Без выбора лаунчер сам ищет его в папках официального лаунчера, TLauncher, Prism, MultiMC, Modrinth, AstralRinth, ATLauncher, GDLauncher и Dawn.
+- **Можно выбрать свой jar.** Кнопка «Выбрать jar…» берёт файл `26.4.1.jar` откуда угодно: из TLauncher, папки «Загрузки» или с флешки. Без выбора лаунчер сам ищет его в папках официального лаунчера, TLauncher, Prism, MultiMC, Modrinth, AstralRinth, ATLauncher, GDLauncher и Dawn.
 - **PavoHorizon сохраняет своё имя и изменения.** Лаунчер устанавливает клиент PavoHorizon только из единственного релиза с тегом `client`; SHA-256 файла от GitHub проверяется для обнаружения повреждений, но не считается цифровой подписью. Полный пакет Windows x64 содержит клиент, подготовщик ресурсов, метаданные и исходники подготовщика; файлы Minecraft в него не входят. Внешние сборки, включая Nightly, остаются отдельно в «Импортированных».
 - **Клиент PavoHorizon.** Windows-клиент собирается из этого форка с исправлениями и проверками безопасности PavoHorizon; Nightly можно добавить только вручную в «Импортированные».
 - **Установщик для Windows** с ярлыком в меню «Пуск» и необязательным ярлыком на рабочем столе.
 
 Всё остальное — как в Horizon: моды, ресурс-паки, сборки, серверы, игра с друзьями по коду.
 
-> Неофициальный проект, не связан с Mojang, Microsoft и авторами Horizon. Файлов Minecraft здесь нет: игре нужен ваш собственный Minecraft: Java Edition 26.3.
+> Неофициальный проект, не связан с Mojang, Microsoft и авторами Horizon. Файлов Minecraft здесь нет: игре нужен ваш собственный Minecraft: Java Edition 26.4.1.
 
 ### Установка
 
@@ -168,7 +168,7 @@ The game and nearly all of the code are [Horizon](https://github.com/horizon-rus
 ### Первый запуск
 
 1. **Откройте PavoHorizon.** При первом запуске лаунчер проверит релиз PavoHorizon только с тегом `client`, возьмёт версию из названия релиза и установит полный неподписанный клиент в отдельную папку. Выбирать Nightly или другую внешнюю сборку не нужно.
-2. **Дождитесь автоматической подготовки.** Лаунчер скачает необходимые файлы Minecraft 26.3 и среду выполнения Java 25 с серверов Mojang, проверит файлы и подготовит ресурсы, текстуры и звуки. Проверенные классы экспортёров уже входят в пакет PavoHorizon, поэтому JDK и компилятор не нужны. Вход в Microsoft для этой загрузки не требуется.
+2. **Дождитесь автоматической подготовки.** Лаунчер скачает необходимые файлы Minecraft 26.4.1 и среду выполнения Java 25 с серверов Mojang, проверит файлы и подготовит ресурсы, текстуры и звуки. Проверенные классы экспортёров уже входят в пакет PavoHorizon, поэтому JDK и компилятор не нужны. Вход в Microsoft для этой загрузки не требуется.
 3. **Нажмите «Играть».** Если подготовка была прервана закрытием лаунчера, при следующем запуске она продолжится автоматически. Если загрузка завершилась ошибкой, Home покажет её и позволит повторить попытку.
 
 Пакет PavoHorizon не содержит Minecraft JAR или проприетарные ресурсы. Они загружаются с Mojang во время подготовки; Nightly не используется ни как база, ни как runtime-зависимость.
@@ -177,7 +177,7 @@ The game and nearly all of the code are [Horizon](https://github.com/horizon-rus
 
 ### Вопросы
 
-**Подойдёт jar другой версии, например 1.21?** Нет. Horizon воспроизводит именно 26.3, его данные и сетевой протокол привязаны к этой версии. Лаунчер проверяет контрольную сумму файла и, если jar не тот, прямо говорит об этом.
+**Подойдёт jar другой версии, например 1.21?** Нет. Horizon воспроизводит именно 26.4.1, его данные и сетевой протокол привязаны к этой версии. Лаунчер проверяет контрольную сумму файла и, если jar не тот, прямо говорит об этом.
 
 **«Подготовка» не может найти Java.** Обычно лаунчер сам загружает с Mojang среду выполнения Java 25. Официальный пакет PavoHorizon уже содержит проверенные классы экспортёров, поэтому для обычной подготовки компилятор и JDK не нужны. Если загрузка Mojang недоступна или повреждена, Home покажет ошибку; проверьте соединение и повторите подготовку. JDK нужен только для сборок разработки без корректного пакета экспортёров.
 
@@ -187,7 +187,7 @@ The game and nearly all of the code are [Horizon](https://github.com/horizon-rus
 
 **Ресурс-паки работают?** Да, как в Horizon: «Настройки → Пакеты ресурсов» в игре или страница ресурс-паков в лаунчере.
 
-**Prepare пишет «Missing …\libraries\…» или «нужна оригинальная установка Minecraft».** Одного jar мало: игре нужны ещё библиотеки и звуки, которые лаунчер скачивает вместе с ним. Один раз запустите версию **26.3** в своём лаунчере (TLauncher, Prism, AstralRinth…) до главного меню, потом снова нажмите Prepare с jar на «Автоматически». Выбранный вручную jar берёт эти файлы из папки лаунчера, где он лежит, или из любого лаунчера, где есть 26.3.
+**Prepare пишет «Missing …\libraries\…» или «нужна оригинальная установка Minecraft».** Одного jar мало: игре нужны ещё библиотеки и звуки, которые лаунчер скачивает вместе с ним. Один раз запустите версию **26.4.1** в своём лаунчере (TLauncher, Prism, AstralRinth…) до главного меню, потом снова нажмите Prepare с jar на «Автоматически». Выбранный вручную jar берёт эти файлы из папки лаунчера, где он лежит, или из любого лаунчера, где есть 26.4.1.
 
 **Лаунчер не открывается.** Он оставляет `launcher-crash.txt` в `%APPDATA%\horizon-launcher` и пишет, что делать. «Creating DXGI factory» — Windows старше Windows 10 версии 1803: обновите Windows. «Creating DirectX renderer» — старый драйвер видеокарты: лаунчер сам пробует ещё раз без DirectComposition, а если всё равно не открылся, обновите драйвер с сайта Intel, NVIDIA или AMD.
 

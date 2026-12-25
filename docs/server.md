@@ -1,6 +1,6 @@
 # Hosting a Horizon server: design
 
-Horizon's dedicated server should be the easiest and lightest Minecraft 26.3 server to host. It should be one
+Horizon's dedicated server should be the easiest and lightest Minecraft 26.4.1 server to host. It should be one
 small native program with no Java and no Python, one command to install it, one config file, and a CLI, a web
 panel and a control API to manage it. At the same view and simulation distance and with the same players, it
 should beat vanilla, Paper and Fabric + Lithium on TPS/MSPT, RAM, CPU, chunk generation and start time.
@@ -43,9 +43,9 @@ The dedicated server is the game itself, run headless:
 ### Measured (2026-10-16, Mac mini M4 Pro, main at bd8dff20, release build)
 
 The server ran in a scratch folder with `online-mode=false`, `level-seed=12345` and view and simulation
-distance 10. The vanilla server was the pinned 26.3 `server.jar` on Java 25 with `-Xmx4G`.
+distance 10. The vanilla server was the pinned 26.4.1 `server.jar` on Java 25 with `-Xmx4G`.
 
-| | Horizon (`horizon-client --dedicated`) | Vanilla 26.3 |
+| | Horizon (`horizon-client --dedicated`) | Vanilla 26.4.1 |
 |---|---|---|
 | Start, new world (wall clock, to `Done`) | 11.4 s (`Done (9.762s)`) | 12.5 s (`Done (2.066s)`, includes the bundler's first unpack) |
 | Start, existing world (wall clock) | **5.8 s** (resources load in 1.6 s) | 10.7 s (`Done (0.446s)`: the JVM and DataFixerUpper take the rest) |
@@ -71,12 +71,12 @@ not tick cost, so it is in scope here (see section 9).
   in, received its 49 chunks at render distance 2, chatted, saw `/list`, and left. The server's log matched
   vanilla's lines (`logged in with entity id`, `joined the game`, `[Not Secure] <Tester> …`, `lost connection:
   Disconnected`, `left the game`).
-- **Vanilla 26.3 client:** checked by `tools/test_dedicated_server_parity.py`. VanillaProtocolClient, a
+- **Vanilla 26.4.1 client:** checked by `tools/test_dedicated_server_parity.py`. VanillaProtocolClient, a
   headless client built from vanilla's own codecs, pings and joins Horizon's server and vanilla's from the
   same world copy. It compares every login, configuration and play packet up to the first chunk batch, the
   chunk bytes, chat, `/list`, failing commands, the console lines and the files left behind. Result on main:
   see "Harnesses on main" below.
-- **The real vanilla 26.3 client** (`tools/vanilla_client.py`, from the owner's own files, dev-only) joins
+- **The real vanilla 26.4.1 client** (`tools/vanilla_client.py`, from the owner's own files, dev-only) joins
   too. On 2026-10-18 it joined the server build of the game (`horizon-engine`, section 3) on the Mac mini:
   `python3 tools/vanilla_client.py --name Vanilla --join localhost:PORT`. It logged in, drew the terrain
   around spawn and stayed connected for four minutes, with no warning or error on the server. The tool
@@ -92,7 +92,7 @@ not tick cost, so it is in scope here (see section 9).
 | Nether and End | **Works**: the server holds a level per dimension, and each player is in its own (portals, `execute in … tp`, respawn). `test_server_dimension_players_parity.py` checks it against vanilla. How it works, its cost and what's left: [server-levels.md](server-levels.md). |
 | Refused logins | Logged as vanilla does: `Disconnecting <name> (/address): <reason>`, then `<name> (/address) lost connection: <reason>`, and the session errors (`Username '<name>' tried to join with an invalid session`, `Couldn't verify username because servers are unavailable`). |
 | Gameplay for remote players | Checked against vanilla's server with a vanilla-codec client (#484, `tools/test_dedicated_server_parity.py`): a right click with an item on a block uses it once, a dead player's commands run, players on a team without friendly fire don't hurt each other, and a player's projectiles are theirs (their ender pearl takes them). A player's arrow, snowball or egg hits other players like vanilla's, refused by the `pvp` game rule and by teams without friendly fire (`tools/lan_e2e.py` `arrows`; also checked on a dedicated server with two protocol clients, #5785). The recipe book, status effects and block sync while digging (#500) work. Left: a mob a guest kills counts in the host's statistics and advancements, not the guest's (`mob_died` runs as the host). |
-| Defaults that surprise owners | `white-list=true` is vanilla 26.3's default, so a fresh server refuses everyone until they are added. That matches vanilla, so the first-run flow (section 3) asks about the whitelist up front. |
+| Defaults that surprise owners | `white-list=true` is vanilla 26.4.1's default, so a fresh server refuses everyone until they are added. That matches vanilla, so the first-run flow (section 3) asks about the whitelist up front. |
 | Management | Only stdin. There is no service, no backups, no status beyond `list`, no restart after a crash, and a server can't be managed while it runs in the background. |
 | Packaging | The server is the full game client. Resources come from `horizon-prepare`, which needs a JDK and the official launcher's client install, both awkward on a headless VPS. |
 | Tick times | The dedicated loop never recorded its tick times in the game clock (only the windowed loop did), so `/tick query` on a dedicated server reported 0 ms. Fixed in PR 2b, which the benchmark needs (section 9). |
@@ -208,7 +208,7 @@ it and is sent its inventory), then answers:
   "game_mode": 0,
   "player": "<base64>",
   "advancements": { },
-  "stats": {"stats": { }, "DataVersion": 5023}
+  "stats": {"stats": { }, "DataVersion": 5141}
 }}
 ```
 
@@ -217,7 +217,7 @@ writes to `players/data/<uuid>.dat` before it gzips it, taken from the connected
 values mods attached to the player. `advancements` and `stats` are the JSON the server writes to
 `players/advancements/<uuid>.json` and `players/stats/<uuid>.json`, or null on a server that keeps none.
 `version` is the version of this record (1); `data_version` is the world data version of the server that made it
-(5023 for 26.3). The other fields are a few of the compound's values, for a proxy that does not read NBT. While the
+(5141 for 26.4.1). The other fields are a few of the compound's values, for a proxy that does not read NBT. While the
 player is frozen, the reply also gives `"freeze_ticks_left"` beside the record: the ticks before the hand-over ends
 by itself, so that a proxy does not commit on the target too late for its release to come in time.
 
@@ -281,7 +281,7 @@ downloaded on the owner's behalf. `horizon-server` looks for prepared resources 
 
 1. `[engine] resources` in `server.toml`;
 2. `resources/` in the server folder;
-3. `.local/horizon-client/26.3` beside the engine or up to four folders above it: a release folder, the
+3. `.local/horizon-client/26.4.1` beside the engine or up to four folders above it: a release folder, the
    installer's `game-files` (below), or a checkout.
 
 If none is found, `init` says where it looked. Today the owner runs `horizon-prepare --prepare --server-jar
@@ -292,11 +292,11 @@ prepared on their own computer to the server (`scp -r`). Planned wrappers:
   server jar plus their launcher install.
 - **Prepared elsewhere:** `horizon-server import-resources DIR` copies a folder prepared on the owner's own
   computer, for example by the launcher, to a headless machine. It first checks the folder: `horizon-resources.json`
-  is there and names Minecraft 26.3, the derived files match their checksums, and the font and texture folders
+  is there and names Minecraft 26.4.1, the derived files match their checksums, and the font and texture folders
   aren't empty; otherwise it lists what is wrong and changes nothing. It copies next to the destination and
   renames the copy in, so a failure partway keeps the old copy. The destination is the first place the server
   reads: `[engine] resources` when set, else `resources/` in the server folder when it exists or the server
-  wasn't installed by `install.sh`, else the installer's `game-files/horizon-client/26.3` (where the release's
+  wasn't installed by `install.sh`, else the installer's `game-files/horizon-client/26.4.1` (where the release's
   `.local/horizon-client` points). It ends by saying to start or restart the server.
 
 A server-only `prepare` (from `server.jar` alone, without the client jar or a JDK) is the follow-up that
@@ -330,7 +330,7 @@ comes out of the headless-engine work.
 **Docker** (`packaging/server/Dockerfile`, built the same way as the relay's image): a multi-stage build that
 ends on `debian:bookworm-slim` as user `horizon`, with the server build as `horizon-engine`, so the image needs
 no ALSA or udev. It uses volume `/data` for the server folder, takes the owner's prepared game files as a read-only
-mount on `/opt/horizon/.local/horizon-client/26.3`, exposes port `25565/tcp`, and keeps the control API and
+mount on `/opt/horizon/.local/horizon-client/26.4.1`, exposes port `25565/tcp`, and keeps the control API and
 the panel on 127.0.0.1 inside the container: `docker exec <name> horizon-server status|cmd|backup`.
 On the first start, `HORIZON_EULA=true` and `HORIZON_WORLD`, `HORIZON_SEED`, `HORIZON_PORT`,
 `HORIZON_WHITELIST`, `HORIZON_PLAYERS` and `HORIZON_OP` answer `init`'s questions; without the EULA answer
@@ -409,7 +409,7 @@ keep = 1                     # other releases kept by updates, besides the one i
 ```
 
 This is the file `init` writes today, and it also writes `[panel]` (`bind = "127.0.0.1:8130"` and
-`allow_public = false`, section 6), `[api]`, `[transfer]` (off; a proxy's hand-overs, section 2) and `[discord]`. The defaults are vanilla 26.3's (a test checks
+`allow_public = false`, section 6), `[api]`, `[transfer]` (off; a proxy's hand-overs, section 2) and `[discord]`. The defaults are vanilla 26.4.1's (a test checks
 each one). Unknown keys are errors, as are a typed key set again under `[properties]` and values vanilla would
 refuse. There is no `backups.before_update` setting: an update always backs up the world first (section 7).
 
@@ -619,7 +619,7 @@ runtime or new dependency. Server-sent events can replace the polling later if a
   game's `server-status`, read at most once a second, and a full stat is kept 5 seconds, as in vanilla. Differences,
   each one named in `query.rs`: nothing answers while the game isn't running, and a session id outside ASCII is
   echoed as lossy UTF-8.
-- **Vanilla's own management protocol.** Vanilla 26.3 has a server management protocol: JSON-RPC over a
+- **Vanilla's own management protocol.** Vanilla 26.4.1 has a server management protocol: JSON-RPC over a
   WebSocket, set up by the `management-server-*` keys in server.properties, so tools written for vanilla can
   manage a Horizon server too. The supervisor serves it (`management.rs`, the WebSocket in `websocket.rs`, std
   only like `http.rs`; TLS, on by default as in vanilla, through rustls in `management_tls.rs`, from a PKCS12
@@ -664,7 +664,7 @@ reproducible by anyone, and show the same gameplay on both sides.
 
 - **Servers:**
   - Horizon (`horizon-server`);
-  - vanilla 26.3 (the owner's `server.jar`);
+  - vanilla 26.4.1 (the owner's `server.jar`);
   - Paper (a jar the owner downloads; Paper's defaults are kept, and noted as non-vanilla);
   - optionally Fabric + Lithium (via the pinned `tools/benchmark-deps/mods.lock.json`).
 
@@ -734,7 +734,7 @@ reproducible by anyone, and show the same gameplay on both sides.
   ticks, both of which grow with players (the README has the profile).
 - **Mixed bots, as installed (2026-10-18,** `benchmarks/server-mixed-2026-10-18/`, the first published
   run for the working version). It used the v2026.10.18.15 release as `install.sh` installs it, against
-  vanilla 26.3, with 1, 10, 25 and 50 `mixed` bots and vanilla's default game rules on both (Horizon has
+  vanilla 26.4.1, with 1, 10, 25 and 50 `mixed` bots and vanilla's default game rules on both (Horizon has
   the locator bar now). The servers ran on the ThinkPad and the bots on the Mac mini. Results:
   - Both kept 20 TPS in every run.
   - Horizon's RSS was 3.7 to 5.2 times smaller (1.0 GB against 4.0 GB at 50).
@@ -775,7 +775,7 @@ reproducible by anyone, and show the same gameplay on both sides.
 
 ## 10. Working version for 2026-10-23
 
-Goal: `horizon-server` installs with one command, starts from a clean config, serves Horizon and vanilla 26.3
+Goal: `horizon-server` installs with one command, starts from a clean config, serves Horizon and vanilla 26.4.1
 clients, backs up and restores, has a CLI and a basic web panel, and has a first published benchmark against
 vanilla.
 

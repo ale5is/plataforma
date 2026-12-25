@@ -228,7 +228,7 @@ mod tests {
 
     #[test]
     fn the_buttons_are_where_they_are_drawn() {
-        let screen = NoResources::new(std::path::Path::new(".local/horizon-client/26.3"));
+        let screen = NoResources::new(std::path::Path::new(".local/horizon-client/26.4.1"));
         for size in [[1280, 720], [800, 600], [2560, 1440]] {
             let (download, quit, density) = with_ui(size, (0.0, 0.0), |ui| {
                 let layout = screen.layout(ui);

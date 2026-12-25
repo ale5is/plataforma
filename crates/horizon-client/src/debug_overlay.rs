@@ -619,7 +619,7 @@ mod tests {
         // simple_performance_impactors, system_specs, tps.
         let mut d = Displayer::default();
         d.priority("112 fps T: 120 (fifo) @165Hz");
-        d.priority("Minecraft 26.3 (26.3/vanilla)");
+        d.priority("Minecraft 26.4.1 (26.4.1/vanilla)");
         d.group("memory", lines(&["Mem: 25% 1046/4096MiB"]));
         d.group("position", lines(&["XYZ: 1 / 2 / 3", "Block: 1 2 3"]));
         d.group("position", lines(&["Section-relative: 01 02 03"]));
@@ -656,7 +656,7 @@ mod tests {
         assert_eq!(
             right,
             lines(&[
-                "Minecraft 26.3 (26.3/vanilla)",
+                "Minecraft 26.4.1 (26.4.1/vanilla)",
                 "",
                 "Terrain Rendering: multidrawindirect",
                 "Integrated server @ 6.6/50.0 ms, 28 tx, 492 rx",

@@ -105,8 +105,11 @@ pub fn render(t: &Theme) -> Div {
         .child(text(night::DISPLAY, ink).child("Survival with friends"))
         .child(text(night::TITLE, ink).child("Java · Fabric 0.16.9 · 142 mods"))
         .child(
-            text(night::UI, ink_soft)
-                .child("Downloads 26.3 and Java 21, about 600 MB. Cancel any time: it picks up where it stopped."),
+            text(night::UI, ink_soft).child(format!(
+                "Downloads Minecraft {} and Java {}, about 600 MB. Cancel any time: it picks up where it stopped.",
+                horizon_core::VANILLA_VERSION,
+                horizon_core::JAVA_VERSION
+            )),
         )
         .child(text(night::CAPTION, muted).child("Last played 2 hours ago · 41 h in total · world “Spring Valley”"))
         .child(mono(muted).child("~/Library/Application Support/horizon/instances/survival-with-friends"))
@@ -209,7 +212,10 @@ pub fn render(t: &Theme) -> Div {
                 .flex()
                 .gap(px(16.))
                 .mt(px(14.))
-                .child(chip("Ready · 26.3", n.success))
+                .child(chip(
+                    format!("Ready · {}", horizon_core::VANILLA_VERSION),
+                    n.success,
+                ))
                 .child(chip("Update to 0.3.1", n.warn))
                 .child(chip("Crashed: see log", n.danger)),
         );

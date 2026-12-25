@@ -1,8 +1,9 @@
-# Upgrading a 26.2 data pack to 26.3
+# Upgrading a 26.2 data pack to 26.4.1
 
-26.3 reworked the world generation registries, and vanilla 26.3 refuses a
-worldgen data pack written for 26.2 (registry errors on load). Horizon
-targets 26.3, so such a pack has to be rewritten first:
+26.3 reworked the world generation registries, and vanilla 26.4.1 still uses
+that registry shape while requiring data-pack format 129. Vanilla refuses a
+worldgen data pack written for 26.2 (registry errors on load). Horizon targets
+26.4.1, so such a pack has to be rewritten first:
 
 ```sh
 cargo run --release -p horizon-port-pack -- upgrade-datapack PACK.zip --world <world folder>
@@ -10,13 +11,13 @@ cargo run --release -p horizon-port-pack -- upgrade-datapack PACK.zip --world <w
 cargo run --release -p horizon-port-pack -- upgrade-datapack PACK.zip OUT/
 ```
 
-`--world` writes the upgraded pack to `<world>/datapacks/<pack name>-26.3/`.
+`--world` writes the upgraded pack to `<world>/datapacks/<pack name>-26.4.1/`.
 The input is a zip or a folder; nothing is downloaded, and the pack stays on
 your machine (packs are often All Rights Reserved: do not commit or share an
 upgraded copy).
 
 Horizon does not apply a data pack's world generation yet (see
-[the mod browser](mod-browser.md)); the upgraded pack loads in vanilla 26.3,
+[the mod browser](mod-browser.md)); the upgraded pack loads in vanilla 26.4.1,
 and the checks below run it there.
 
 The command prints what it rewrote, what it could not rewrite faithfully
@@ -25,9 +26,10 @@ The command prints what it rewrote, what it could not rewrite faithfully
 ## What changes
 
 Each rewrite is the one vanilla's own data went through between 26.2 and
-26.3 (checked by `tools/datapack_upgrade_rosetta.py`, below), and the parts
-26.2 hard-coded are spelled out as data so the 26.3 pack generates what the
-26.2 pack did.
+26.3 (checked by `tools/datapack_upgrade_rosetta.py`, below). Minecraft 26.4.1
+keeps that worldgen registry shape but requires data-pack format 129; the
+parts 26.2 hard-coded are spelled out as data so the current pack generates
+what the 26.2 pack did.
 
 | 26.2 | 26.3 | How it is checked |
 |---|---|---|
@@ -56,7 +58,7 @@ Each rewrite is the one vanilla's own data went through between 26.2 and
 | biome `creature_spawn_probability` | attribute `minecraft:gameplay/creature_world_gen_spawn_probability` (left out at the default 0.1) | Rosetta |
 | structure `spawn_overrides` `minCount`/`maxCount` | `count` | Rosetta |
 | dimension type `bed_rule.explodes` | `bed_rule.destroy_on_use` | Rosetta |
-| `pack.mcmeta` | pack format 121 | vanilla loads it |
+| `pack.mcmeta` | pack format 129 (26.4.1) | vanilla loads it |
 
 Not rewritten: the feature types 26.3 replaced by compositions of other
 features (`seagrass`, `kelp`, `basalt_columns`, `nether_forest_vegetation`
@@ -79,8 +81,8 @@ whose content did not must come out the same. It needs the 26.2 server jar
 (`.local/vanilla-26.2/server-game.jar`, from the launcher's 26.2 version
 manifest).
 
-The fidelity check starts vanilla's 26.2 and 26.3 dedicated servers on the
+The fidelity check starts vanilla's 26.2 and 26.4.1 dedicated servers on the
 same seed, the first with the original pack and the second with the upgrade,
 force loads the same chunks and compares the saved blocks. Without packs it
-measures what 26.3 itself changed, which the upgrade cannot be blamed for.
+measures what 26.4.1 itself changed, which the upgrade cannot be blamed for.
 The server logs must hold no data pack or registry errors.

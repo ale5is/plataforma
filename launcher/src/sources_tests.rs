@@ -3,12 +3,12 @@ use super::*;
 use std::cell::RefCell;
 use std::sync::Mutex;
 
-const CLIENT: &[u8] = b"fake 26.3 client jar";
-const MANIFEST: &[u8] = br#"{"id": "26.3", "fake": true}"#;
+const CLIENT: &[u8] = b"fake 26.4.1 client jar";
+const MANIFEST: &[u8] = br#"{"id": "26.4.1", "fake": true}"#;
 
 fn pins() -> Pins {
     Pins::read(&serde_json::json!({ "minecraft": {
-        "version": "26.3",
+        "version": "26.4.1",
         "client_sha1": sha1_hex(CLIENT),
         "manifest_sha1": sha1_hex(MANIFEST),
         "accepted_manifest_sha1": [sha1_hex(b"an earlier one")],
@@ -90,7 +90,7 @@ fn resolve_with(
         &|_| {},
     )? {
         Resolved::Folder(dir) => Ok(dir),
-        Resolved::NotFound(checked) => Err(not_found("26.3", &checked, chosen)),
+        Resolved::NotFound(checked) => Err(not_found("26.4.1", &checked, chosen)),
     }
 }
 
@@ -109,10 +109,10 @@ fn same_file(a: &Path, b: &Path) -> bool {
 
 /// The linked folder is the official layout, pointing at the launcher's files.
 fn assert_linked(linked: &Path, base: &Path, jar: &str) {
-    let v = linked.join("versions/26.3");
-    assert_eq!(fs::read(v.join("26.3.jar")).unwrap(), CLIENT);
-    assert_eq!(fs::read(v.join("26.3.json")).unwrap(), MANIFEST);
-    assert!(same_file(&v.join("26.3.jar"), &base.join(jar)));
+    let v = linked.join("versions/26.4.1");
+    assert_eq!(fs::read(v.join("26.4.1.jar")).unwrap(), CLIENT);
+    assert_eq!(fs::read(v.join("26.4.1.json")).unwrap(), MANIFEST);
+    assert!(same_file(&v.join("26.4.1.jar"), &base.join(jar)));
     assert_eq!(
         fs::read(linked.join("libraries/org/lib/1/lib-1.jar")).unwrap(),
         b"lib"
@@ -125,7 +125,7 @@ fn assert_linked(linked: &Path, base: &Path, jar: &str) {
 #[test]
 fn a_chosen_jar_is_checked_and_linked() {
     let s = Scratch::new("jar");
-    let base = s.launcher("tl", "", "versions/26.3/26.3.jar");
+    let base = s.launcher("tl", "", "versions/26.4.1/26.4.1.jar");
     let fetch = |_: &str| Ok(MANIFEST.to_vec());
     let linked = s.0.join("linked");
     let log = |_: String| {};
@@ -133,16 +133,16 @@ fn a_chosen_jar_is_checked_and_linked() {
     let copy = s.write("Downloads/my-minecraft.jar", CLIENT);
     let resolved = from_jar(&copy, &pins(), &linked, &[], &fetch, &log).unwrap();
     assert_eq!(resolved, Resolved::Folder(linked.clone()));
-    assert!(same_file(&linked.join("versions/26.3/26.3.jar"), &copy));
+    assert!(same_file(&linked.join("versions/26.4.1/26.4.1.jar"), &copy));
     // The jar inside a launcher folder brings that folder's assets.
-    let jar = base.join("versions/26.3/26.3.jar");
+    let jar = base.join("versions/26.4.1/26.4.1.jar");
     from_jar(&jar, &pins(), &linked, &[], &fetch, &log).unwrap();
     assert!(linked.join("assets").exists());
     // Another jar is refused, and says which version is needed.
     let other = s.write("Downloads/1.21.jar", b"another version");
     let refused = from_jar(&other, &pins(), &linked, &[], &fetch, &log).unwrap_err();
     assert!(
-        refused.contains("not the Minecraft 26.3 release client jar"),
+        refused.contains("not the Minecraft 26.4.1 release client jar"),
         "{refused}"
     );
     assert!(from_jar(
@@ -161,7 +161,7 @@ fn a_chosen_jar_is_checked_and_linked() {
 #[test]
 fn a_chosen_jar_deep_in_prism_finds_its_launcher_folder() {
     let s = Scratch::new("jar-prism");
-    let jar = "libraries/com/mojang/minecraft/26.3/minecraft-26.3-client.jar";
+    let jar = "libraries/com/mojang/minecraft/26.4.1/minecraft-26.4.1-client.jar";
     let prism = s.launcher("ElyPrismLauncher", "", jar);
     let fetch = |_: &str| Ok(MANIFEST.to_vec());
     let linked = s.0.join("linked");
@@ -174,12 +174,12 @@ fn a_chosen_jar_deep_in_prism_finds_its_launcher_folder() {
 #[test]
 fn a_lone_jar_borrows_a_launcher_folders_libraries() {
     let s = Scratch::new("jar-lone");
-    let official = s.launcher("minecraft", "", "versions/26.3/26.3.jar");
+    let official = s.launcher("minecraft", "", "versions/26.4.1/26.4.1.jar");
     let empty = s.0.join("nothing-here");
     fs::create_dir_all(&empty).unwrap();
     let fetch = |_: &str| Ok(MANIFEST.to_vec());
     let linked = s.0.join("linked");
-    let copy = s.write("Downloads/26.3.jar", CLIENT);
+    let copy = s.write("Downloads/26.4.1.jar", CLIENT);
     let others = [empty, linked.clone(), official];
     from_jar(&copy, &pins(), &linked, &others, &fetch, &|_| {}).unwrap();
     assert_eq!(
@@ -192,7 +192,7 @@ fn a_lone_jar_borrows_a_launcher_folders_libraries() {
 #[test]
 fn folders_with_ampersands_are_linked() {
     let s = Scratch::new("a&b(c)");
-    let jar = "libraries/com/mojang/minecraft/26.3/minecraft-26.3-client.jar";
+    let jar = "libraries/com/mojang/minecraft/26.4.1/minecraft-26.4.1-client.jar";
     let dir = s.launcher("Prism&Co", "", jar);
     let linked = s.0.join("linked&here");
     let got = resolve_with(&dir, &[], &linked, &Mojang::new(MANIFEST)).unwrap();
@@ -203,8 +203,8 @@ fn folders_with_ampersands_are_linked() {
 #[test]
 fn maven_names_become_repository_paths() {
     assert_eq!(
-        maven_path("com.mojang:minecraft:26.3:client").as_deref(),
-        Some("com/mojang/minecraft/26.3/minecraft-26.3-client.jar")
+        maven_path("com.mojang:minecraft:26.4.1:client").as_deref(),
+        Some("com/mojang/minecraft/26.4.1/minecraft-26.4.1-client.jar")
     );
     assert_eq!(
         maven_path("org.lwjgl:lwjgl:3.3.3").as_deref(),
@@ -222,8 +222,8 @@ fn maven_names_become_repository_paths() {
 #[test]
 fn the_official_layout_is_used_as_it_is() {
     let s = Scratch::new("official");
-    let dir = s.launcher(".minecraft", "", "versions/26.3/26.3.jar");
-    s.write(".minecraft/versions/26.3/26.3.json", MANIFEST);
+    let dir = s.launcher(".minecraft", "", "versions/26.4.1/26.4.1.jar");
+    s.write(".minecraft/versions/26.4.1/26.4.1.json", MANIFEST);
     let mojang = Mojang::new(b"");
     let got = resolve_with(&dir, &[], &s.0.join("linked"), &mojang).unwrap();
     assert_eq!(got, dir);
@@ -234,24 +234,27 @@ fn the_official_layout_is_used_as_it_is() {
 #[test]
 fn an_official_folder_with_an_unknown_version_file_gets_the_pinned_one() {
     let s = Scratch::new("republished");
-    let dir = s.launcher(".minecraft", "", "versions/26.3/26.3.jar");
-    s.write(".minecraft/versions/26.3/26.3.json", b"{\"id\": \"26.3\"}");
+    let dir = s.launcher(".minecraft", "", "versions/26.4.1/26.4.1.jar");
+    s.write(
+        ".minecraft/versions/26.4.1/26.4.1.json",
+        b"{\"id\": \"26.4.1\"}",
+    );
     let linked = s.0.join("linked");
     let mojang = Mojang::new(MANIFEST);
     assert_eq!(resolve_with(&dir, &[], &linked, &mojang).unwrap(), linked);
-    assert_linked(&linked, &dir, "versions/26.3/26.3.jar");
+    assert_linked(&linked, &dir, "versions/26.4.1/26.4.1.jar");
 }
 
 #[test]
 fn prism_launcher_and_multimc_are_read_through_their_metadata() {
     let s = Scratch::new("prism");
-    let jar = "libraries/com/mojang/minecraft/26.3/minecraft-26.3-client.jar";
+    let jar = "libraries/com/mojang/minecraft/26.4.1/minecraft-26.4.1-client.jar";
     let dir = s.launcher("PrismLauncher", "", jar);
     // Prism's own version format: no `downloads.server`, the client a Maven name.
     s.write(
-        "PrismLauncher/meta/net.minecraft/26.3.json",
-        br#"{"formatVersion": 1, "uid": "net.minecraft", "version": "26.3",
-            "mainJar": {"name": "com.mojang:minecraft:26.3:client",
+        "PrismLauncher/meta/net.minecraft/26.4.1.json",
+        br#"{"formatVersion": 1, "uid": "net.minecraft", "version": "26.4.1",
+            "mainJar": {"name": "com.mojang:minecraft:26.4.1:client",
                         "downloads": {"artifact": {"sha1": "x", "size": 20}}}}"#,
     );
     let linked = s.0.join("linked");
@@ -261,7 +264,7 @@ fn prism_launcher_and_multimc_are_read_through_their_metadata() {
     assert_eq!(
         *mojang.urls.lock().unwrap(),
         [format!(
-            "https://piston-meta.mojang.com/v1/packages/{}/26.3.json",
+            "https://piston-meta.mojang.com/v1/packages/{}/26.4.1.json",
             sha1_hex(MANIFEST)
         )]
     );
@@ -270,16 +273,16 @@ fn prism_launcher_and_multimc_are_read_through_their_metadata() {
     assert_eq!(mojang.urls.lock().unwrap().len(), 1);
 }
 
-/// famescare's Prism Launcher 26.3 install on Windows (#849): Prism keeps a native jar under
+/// famescare's Prism Launcher 26.4.1 install on Windows (#849): Prism keeps a native jar under
 /// the name its metadata gives it, not at the version JSON's path, and preparing found it.
 #[test]
 fn prism_native_jars_are_found_through_the_linked_folder() {
     let s = Scratch::new("prism-natives");
-    let jar = "libraries/com/mojang/minecraft/26.3/minecraft-26.3-client.jar";
+    let jar = "libraries/com/mojang/minecraft/26.4.1/minecraft-26.4.1-client.jar";
     let dir = s.launcher("PrismLauncher", "", jar);
     s.write(
-        "PrismLauncher/meta/net.minecraft/26.3.json",
-        br#"{"mainJar": {"name": "com.mojang:minecraft:26.3:client"}}"#,
+        "PrismLauncher/meta/net.minecraft/26.4.1.json",
+        br#"{"mainJar": {"name": "com.mojang:minecraft:26.4.1:client"}}"#,
     );
     let prism =
         "libraries/com/mojang/jtracy-natives-windows/1.14.38/jtracy-natives-windows-1.14.38.jar";
@@ -305,48 +308,48 @@ fn a_main_jar_elsewhere_is_found_from_the_metadata() {
     let dir = s.launcher(
         "multimc",
         "",
-        "libraries/com/mojang/minecraft/26.3/minecraft-26.3-x.jar",
+        "libraries/com/mojang/minecraft/26.4.1/minecraft-26.4.1-x.jar",
     );
     s.write(
-        "multimc/meta/net.minecraft/26.3.json",
-        br#"{"mainJar": {"name": "com.mojang:minecraft:26.3:x"}}"#,
+        "multimc/meta/net.minecraft/26.4.1.json",
+        br#"{"mainJar": {"name": "com.mojang:minecraft:26.4.1:x"}}"#,
     );
     let found = find(&dir, &pins()).unwrap();
     assert_eq!(
         found.client,
-        dir.join("libraries/com/mojang/minecraft/26.3/minecraft-26.3-x.jar")
+        dir.join("libraries/com/mojang/minecraft/26.4.1/minecraft-26.4.1-x.jar")
     );
 }
 
 #[test]
 fn the_modrinth_app_atlauncher_and_gdlauncher_are_found() {
     for (root, base, jar) in [
-        ("ModrinthApp", "meta", "versions/26.3/26.3.jar"),
-        ("AstralRinthApp", "meta", "versions/26.3/26.3.jar"),
+        ("ModrinthApp", "meta", "versions/26.4.1/26.4.1.jar"),
+        ("AstralRinthApp", "meta", "versions/26.4.1/26.4.1.jar"),
         // SKLauncher keeps the official launcher's layout in its own folder (#23).
-        (".sklauncher", "", "versions/26.3/26.3.jar"),
+        (".sklauncher", "", "versions/26.4.1/26.4.1.jar"),
         (
             "atlauncher",
             "",
-            "libraries/net/minecraft/client/26.3/client-26.3.jar",
+            "libraries/net/minecraft/client/26.4.1/client-26.4.1.jar",
         ),
         (
             "gdlauncher_carbon",
             "data",
-            "libraries/net/minecraft/client/26.3/client-26.3.jar",
+            "libraries/net/minecraft/client/26.4.1/client-26.4.1.jar",
         ),
         (
             "gdlauncher_next",
             "datastore",
-            "libraries/net/minecraft/client/26.3/client-26.3.jar",
+            "libraries/net/minecraft/client/26.4.1/client-26.4.1.jar",
         ),
     ] {
         let s = Scratch::new(root);
         let dir = s.launcher(root, base, jar);
         // The Modrinth App rewrites the version file: not the pinned one, so Mojang's is used.
         s.write(
-            &format!("{root}/meta/versions/26.3/26.3.json"),
-            b"{\"id\":\"26.3\"}",
+            &format!("{root}/meta/versions/26.4.1/26.4.1.json"),
+            b"{\"id\":\"26.4.1\"}",
         );
         let linked = s.0.join("linked");
         let mojang = Mojang::new(MANIFEST);
@@ -362,8 +365,11 @@ fn the_modrinth_app_atlauncher_and_gdlauncher_are_found() {
 #[test]
 fn dawn_client_is_found_in_cache() {
     let s = Scratch::new("dawn");
-    let dir = s.launcher(".dawn", "cache/minecraft", "versions/26.3/26.3.jar");
-    s.write(".dawn/cache/minecraft/versions/26.3/26.3.json", MANIFEST);
+    let dir = s.launcher(".dawn", "cache/minecraft", "versions/26.4.1/26.4.1.jar");
+    s.write(
+        ".dawn/cache/minecraft/versions/26.4.1/26.4.1.json",
+        MANIFEST,
+    );
     let linked = s.0.join("linked");
     let mojang = Mojang::new(b"");
     let got = resolve_with(&dir, &[], &linked, &mojang).unwrap();
@@ -374,8 +380,11 @@ fn dawn_client_is_found_in_cache() {
 #[test]
 fn a_dawn_sync_folder_finds_the_launcher_root() {
     let s = Scratch::new("dawn-tree");
-    let dir = s.launcher(".dawn", "cache/minecraft", "versions/26.3/26.3.jar");
-    s.write(".dawn/cache/minecraft/versions/26.3/26.3.json", MANIFEST);
+    let dir = s.launcher(".dawn", "cache/minecraft", "versions/26.4.1/26.4.1.jar");
+    s.write(
+        ".dawn/cache/minecraft/versions/26.4.1/26.4.1.json",
+        MANIFEST,
+    );
     let chosen = dir.join("auto-sync/groups/default");
     fs::create_dir_all(&chosen).unwrap();
     let linked = s.0.join("linked");
@@ -383,22 +392,22 @@ fn a_dawn_sync_folder_finds_the_launcher_root() {
     assert_eq!(got, dir.join("cache/minecraft"));
 }
 
-/// A Modrinth App that only ever played a Fabric profile of 26.3 keeps the vanilla client jar
+/// A Modrinth App that only ever played a Fabric profile of 26.4.1 keeps the vanilla client jar
 /// under the loader's name (#1783); a profile of another version beside it is not taken.
 #[test]
 fn a_modrinth_loader_profile_has_the_client_jar() {
     let s = Scratch::new("modrinth-fabric");
     s.write(
-        "ModrinthApp/meta/versions/26.3.1-0.18.1/26.3.1-0.18.1.jar",
+        "ModrinthApp/meta/versions/26.4.1.1-0.18.1/26.4.1.1-0.18.1.jar",
         b"other",
     );
-    let jar = "versions/26.3-0.18.1/26.3-0.18.1.jar";
+    let jar = "versions/26.4.1-0.18.1/26.4.1-0.18.1.jar";
     let dir = s.launcher("ModrinthApp", "meta", jar);
     s.write(
-        "ModrinthApp/meta/versions/26.3-0.18.1/26.3-0.18.1.json",
-        br#"{"id":"26.3-0.18.1","inheritsFrom":"26.3"}"#,
+        "ModrinthApp/meta/versions/26.4.1-0.18.1/26.4.1-0.18.1.json",
+        br#"{"id":"26.4.1-0.18.1","inheritsFrom":"26.4.1"}"#,
     );
-    let profile = dir.join("profiles/Fabric 26.3");
+    let profile = dir.join("profiles/Fabric 26.4.1");
     fs::create_dir_all(&profile).unwrap();
     let linked = s.0.join("linked");
     let got = resolve_with(&profile, &[], &linked, &Mojang::new(MANIFEST)).unwrap();
@@ -409,9 +418,9 @@ fn a_modrinth_loader_profile_has_the_client_jar() {
 #[test]
 fn an_instance_folder_may_be_chosen() {
     let s = Scratch::new("instance");
-    let jar = "libraries/com/mojang/minecraft/26.3/minecraft-26.3-client.jar";
+    let jar = "libraries/com/mojang/minecraft/26.4.1/minecraft-26.4.1-client.jar";
     let dir = s.launcher("PrismLauncher", "", jar);
-    let instance = dir.join("instances/26.3/minecraft");
+    let instance = dir.join("instances/26.4.1/minecraft");
     fs::create_dir_all(&instance).unwrap();
     let linked = s.0.join("linked");
     let got = resolve_with(&instance, &[], &linked, &Mojang::new(MANIFEST)).unwrap();
@@ -426,17 +435,17 @@ fn an_instance_folder_may_be_chosen() {
 fn a_prism_instances_folder_finds_the_launcher_root() {
     for (name, chosen) in [
         ("list", "instances"),
-        ("instance", "instances/26.3"),
-        ("game", "instances/26.3/minecraft"),
+        ("instance", "instances/26.4.1"),
+        ("game", "instances/26.4.1/minecraft"),
         // Deeper than the four folders above it: only the `instances` root helps here.
-        ("deeper", "instances/26.3/minecraft/saves"),
+        ("deeper", "instances/26.4.1/minecraft/saves"),
     ] {
         let s = Scratch::new(&format!("prism-tree-{name}"));
-        let jar = "libraries/com/mojang/minecraft/26.3/minecraft-26.3-client.jar";
+        let jar = "libraries/com/mojang/minecraft/26.4.1/minecraft-26.4.1-client.jar";
         let dir = s.launcher("PrismLauncher", "", jar);
         s.write(
-            "PrismLauncher/meta/net.minecraft/26.3.json",
-            br#"{"mainJar": {"name": "com.mojang:minecraft:26.3:client"}}"#,
+            "PrismLauncher/meta/net.minecraft/26.4.1.json",
+            br#"{"mainJar": {"name": "com.mojang:minecraft:26.4.1:client"}}"#,
         );
         fs::create_dir_all(dir.join(chosen)).unwrap();
         let linked = s.0.join("linked");
@@ -449,13 +458,13 @@ fn a_prism_instances_folder_finds_the_launcher_root() {
 #[test]
 fn a_multimc_instances_folder_finds_the_launcher_root() {
     let s = Scratch::new("multimc-tree");
-    let jar = "libraries/com/mojang/minecraft/26.3/minecraft-26.3-client.jar";
+    let jar = "libraries/com/mojang/minecraft/26.4.1/minecraft-26.4.1-client.jar";
     let dir = s.launcher("multimc", "", jar);
     s.write(
-        "multimc/meta/net.minecraft/26.3.json",
-        br#"{"mainJar": {"name": "com.mojang:minecraft:26.3:client"}}"#,
+        "multimc/meta/net.minecraft/26.4.1.json",
+        br#"{"mainJar": {"name": "com.mojang:minecraft:26.4.1:client"}}"#,
     );
-    let chosen = dir.join("instances/26.3/.minecraft");
+    let chosen = dir.join("instances/26.4.1/.minecraft");
     fs::create_dir_all(&chosen).unwrap();
     let linked = s.0.join("linked");
     let got = resolve_with(&chosen, &[], &linked, &Mojang::new(MANIFEST)).unwrap();
@@ -469,12 +478,12 @@ fn a_multimc_instances_folder_finds_the_launcher_root() {
 fn the_not_found_message_names_the_launcher_that_was_chosen() {
     let s = Scratch::new("prism-hint");
     let dir = s.0.join("PrismLauncher");
-    let chosen = dir.join("instances/26.3/minecraft");
+    let chosen = dir.join("instances/26.4.1/minecraft");
     fs::create_dir_all(&chosen).unwrap();
     let error =
         resolve_with(&chosen, &[], &s.0.join("linked"), &Mojang::new(MANIFEST)).unwrap_err();
     assert!(
-        error.contains("Launch the 26.3 instance once in Prism Launcher"),
+        error.contains("Launch the 26.4.1 instance once in Prism Launcher"),
         "{error}"
     );
     assert!(!error.contains("or in Prism Launcher, MultiMC"), "{error}");
@@ -495,7 +504,7 @@ fn the_known_folders_are_searched_after_the_chosen_one() {
     let s = Scratch::new("known");
     let empty = s.0.join(".minecraft");
     fs::create_dir_all(empty.join("versions")).unwrap();
-    let jar = "libraries/com/mojang/minecraft/26.3/minecraft-26.3-client.jar";
+    let jar = "libraries/com/mojang/minecraft/26.4.1/minecraft-26.4.1-client.jar";
     let prism = s.launcher("PrismLauncher", "", jar);
     let known = [
         (OFFICIAL, empty.clone()),
@@ -518,7 +527,7 @@ fn the_known_folders_are_searched_after_the_chosen_one() {
     assert_eq!(
         logged.borrow()[0],
         format!(
-            "Using Minecraft 26.3 from Prism Launcher ({})",
+            "Using Minecraft 26.4.1 from Prism Launcher ({})",
             prism.display()
         )
     );
@@ -527,18 +536,18 @@ fn the_known_folders_are_searched_after_the_chosen_one() {
 #[test]
 fn relinking_follows_the_launcher_the_files_now_come_from() {
     let s = Scratch::new("relink");
-    let prism_jar = "libraries/com/mojang/minecraft/26.3/minecraft-26.3-client.jar";
+    let prism_jar = "libraries/com/mojang/minecraft/26.4.1/minecraft-26.4.1-client.jar";
     let prism = s.launcher("PrismLauncher", "", prism_jar);
     let linked = s.0.join("linked");
     let mojang = Mojang::new(MANIFEST);
     resolve_with(&prism, &[], &linked, &mojang).unwrap();
     let modrinth = s.0.join("ModrinthApp");
-    s.write("ModrinthApp/meta/versions/26.3/26.3.jar", CLIENT);
+    s.write("ModrinthApp/meta/versions/26.4.1/26.4.1.jar", CLIENT);
     resolve_with(&modrinth, &[], &linked, &mojang).unwrap();
-    let jar = linked.join("versions/26.3/26.3.jar");
+    let jar = linked.join("versions/26.4.1/26.4.1.jar");
     assert!(same_file(
         &jar,
-        &modrinth.join("meta/versions/26.3/26.3.jar")
+        &modrinth.join("meta/versions/26.4.1/26.4.1.jar")
     ));
     assert!(!same_file(&jar, &prism.join(prism_jar)));
     // The Modrinth App folder has no libraries or assets: the old links are gone, and the
@@ -553,7 +562,7 @@ fn nothing_found_lists_every_folder_and_what_it_lacks() {
     let chosen = s.0.join("chosen");
     let wrong = s.0.join("PrismLauncher");
     s.write(
-        "PrismLauncher/libraries/com/mojang/minecraft/26.3/minecraft-26.3-client.jar",
+        "PrismLauncher/libraries/com/mojang/minecraft/26.4.1/minecraft-26.4.1-client.jar",
         b"another release",
     );
     let empty = s.0.join("ModrinthApp");
@@ -566,11 +575,11 @@ fn nothing_found_lists_every_folder_and_what_it_lacks() {
     let mojang = Mojang::new(MANIFEST);
     let error = resolve_with(&chosen, &known, &s.0.join("linked"), &mojang).unwrap_err();
     let expected = format!(
-        "Minecraft 26.3 was not found. Horizon looked in:\n  \
+        "Minecraft 26.4.1 was not found. Horizon looked in:\n  \
          {} (the folder doesn't exist)\n  \
-         {} (Prism Launcher: libraries/com/mojang/minecraft/26.3/minecraft-26.3-client.jar is \
-         not the 26.3 release Horizon was made for)\n  \
-         {} (Modrinth App: no Minecraft 26.3 client jar)\nTo fix it:\n",
+         {} (Prism Launcher: libraries/com/mojang/minecraft/26.4.1/minecraft-26.4.1-client.jar is \
+         not the 26.4.1 release Horizon was made for)\n  \
+         {} (Modrinth App: no Minecraft 26.4.1 client jar)\nTo fix it:\n",
         chosen.display(),
         wrong.display(),
         empty.display()
@@ -587,12 +596,12 @@ fn nothing_found_lists_every_folder_and_what_it_lacks() {
 #[test]
 fn a_version_file_that_is_not_the_pinned_one_is_refused() {
     let s = Scratch::new("bad-download");
-    let jar = "libraries/com/mojang/minecraft/26.3/minecraft-26.3-client.jar";
+    let jar = "libraries/com/mojang/minecraft/26.4.1/minecraft-26.4.1-client.jar";
     let dir = s.launcher("PrismLauncher", "", jar);
     let linked = s.0.join("linked");
     let error = resolve_with(&dir, &[], &linked, &Mojang::new(b"{}")).unwrap_err();
     assert!(error.contains("not the one Horizon pins"), "{error}");
-    assert!(!linked.join("versions/26.3/26.3.json").exists());
+    assert!(!linked.join("versions/26.4.1/26.4.1.json").exists());
 }
 
 #[test]

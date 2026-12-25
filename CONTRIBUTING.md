@@ -1,6 +1,6 @@
 # Contributing to Horizon
 
-Thanks for helping. Horizon is Minecraft: Java Edition 26.3 rewritten in Rust, and the one rule that shapes
+Thanks for helping. Horizon is Minecraft: Java Edition 26.4.1 rewritten in Rust, and the one rule that shapes
 everything is that **it plays exactly like vanilla**. This page is the short version of how we work; questions are
 welcome on [Discord](https://discord.gg/playhorizon).
 
@@ -17,7 +17,7 @@ queue (the hub, or `/suggest` on Discord) rather than to issues, which are for b
 
 - **Prerequisites:** Rust (stable), Python 3.10+, JDK 25, and on Linux the ALSA and udev headers
   (`libasound2-dev libudev-dev`).
-- **Resources:** Horizon never downloads the game; it prepares its resources from your own copy of Minecraft 26.3, as
+- **Resources:** Horizon never downloads the game; it prepares its resources from your own copy of Minecraft 26.4.1, as
   described in [Build from source](README.md#build-from-source).
 - **Commands:**
 
@@ -31,7 +31,7 @@ queue (the hub, or `/suggest` on Discord) rather than to issues, which are for b
 ## Vanilla first
 
 Wherever vanilla has a feature, vanilla is the specification, down to the order of random calls. "Parity" here means
-Horizon gives the same results as the pinned 26.3 client and server for the same inputs, checked by a **harness**: a
+Horizon gives the same results as the pinned 26.4.1 client and server for the same inputs, checked by a **harness**: a
 `tools/test_*_parity.py` script that runs a small Java oracle against the real game and a Rust probe against Horizon,
 and compares their outputs. There are about 290 of them.
 
@@ -51,7 +51,7 @@ and compares their outputs. There are about 290 of them.
 
 ## Only original code, or code whose license allows it
 
-Horizon is MIT. Its code is written from Minecraft 26.3 itself and from public documentation. Since 30 October 2026
+Horizon is MIT. Its code is written from Minecraft 26.4.1 itself and from public documentation. Since 30 October 2026
 another project's source may also be read and used, **only when that project's license allows it**:
 
 - **Allowed:** MIT, MIT-0, BSD-2-Clause, BSD-3-Clause, 0BSD, ISC, zlib, Apache-2.0, Unlicense, and the CC0-1.0

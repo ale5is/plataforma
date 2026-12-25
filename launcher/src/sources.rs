@@ -165,8 +165,8 @@ pub fn known_folders(os: Os, f: &Folders) -> Vec<(&'static str, PathBuf)> {
     list
 }
 
-/// The client jar's path in a Maven repository: `com.mojang:minecraft:26.3:client` is
-/// `com/mojang/minecraft/26.3/minecraft-26.3-client.jar`.
+/// The client jar's path in a Maven repository: `com.mojang:minecraft:<pinned>:client` is
+/// `com/mojang/minecraft/<pinned>/minecraft-<pinned>-client.jar`.
 pub fn maven_path(name: &str) -> Option<String> {
     let (name, extension) = name.split_once('@').unwrap_or((name, "jar"));
     let parts: Vec<&str> = name.split(':').collect();
