@@ -1339,7 +1339,9 @@ mod tests {
     }
     #[test]
     fn effective_fov_is_capped_at_135_degrees_in_26_4_1() {
-        let camera = Camera::default();
+        let mut camera = Camera::default();
+        camera.fov_modifier = 1.0;
+        camera.old_fov_modifier = 1.0;
         assert_eq!(
             camera.calculate_fov(1.0, 180, 1.0, None, CameraFluid::None, false),
             135.0
