@@ -1823,7 +1823,6 @@ mod tests {
                 {{"formats":{format},"directory":"ok_1.21-x"}}]}}}}"#
         ));
         assert_eq!(overlays_of(&meta), ["ok_1.21-x"]);
-        let format = horizon_core::RESOURCE_PACK_FORMAT.0;
         let base = std::env::temp_dir().join(format!("horizon-packs-ov-{}", std::process::id()));
         let _ = fs::remove_dir_all(&base);
         let vanilla = base.join("vanilla");
@@ -1842,7 +1841,7 @@ mod tests {
         fs::create_dir_all(dir.join("new/assets/minecraft/textures/block")).unwrap();
         fs::create_dir_all(dir.join("old/assets/minecraft/textures/block")).unwrap();
         let pack_meta = format!(
-            r#"{{"pack":{{"description":"p","pack_format":{format}}},"overlays":{{"entries":[{{"formats":{format},"directory":"new"}},{{"formats":1,"directory":"old"}}]}},"filter":{{"block":[{{"path":"textures/block/dirt\\\\.png"}}]}}}}"#
+            r#"{{"pack":{{"description":"p","pack_format":{format}}},"overlays":{{"entries":[{{"formats":{format},"directory":"new"}},{{"formats":1,"directory":"old"}}]}},"filter":{{"block":[{{"path":"textures/block/dirt\\.png"}}]}}}}"#
         );
         fs::write(dir.join("pack.mcmeta"), pack_meta).unwrap();
         fs::write(
