@@ -718,8 +718,7 @@ fn run(
         // Before 26.4, clientbound packet 1 was the RSA Encryption Request and
         // Login Finished had no options byte. The adapter has already renumbered
         // packet IDs; decode these two legacy layouts explicitly, never as X25519.
-        if c
-            .older_server()
+        if c.older_server()
             .is_some_and(|version| version.protocol() < 778)
         {
             if id == horizon_protocol::ids::login::clientbound::KEY {
@@ -798,9 +797,7 @@ fn run(
                     p.options,
                     pending_compression,
                     pending_keys
-                        .take_if(|_| {
-                            p.options & horizon_protocol::crypto::OPTION_ENCRYPTION != 0
-                        })
+                        .take_if(|_| p.options & horizon_protocol::crypto::OPTION_ENCRYPTION != 0)
                         .as_ref(),
                     &login::Serverbound::LoginAcknowledged(Empty).encode(),
                 )
@@ -809,9 +806,8 @@ fn run(
             }
             login::Clientbound::Key(hello) => {
                 status(send, &tr(lang, "connect.authorizing"));
-                let server_key =
-                    horizon_protocol::crypto::public_key_from_der(&hello.public_key)
-                        .map_err(|err| Reason::plain(format!("Protocol error: {err}")))?;
+                let server_key = horizon_protocol::crypto::public_key_from_der(&hello.public_key)
+                    .map_err(|err| Reason::plain(format!("Protocol error: {err}")))?;
                 let exchange = horizon_protocol::crypto::KeyExchange::generate().map_err(e)?;
                 let shared = exchange.agree(&server_key).map_err(e)?;
                 let client_der = exchange.public_key_der();
@@ -836,26 +832,20 @@ fn run(
                     let authenticated = auth
                         .ok_or_else(|| Reason::keyed("horizon.multiplayer.not_signed_in", lang))
                         .and_then(|account| {
-                            crate::auth::join_server(
-                                account,
-                                &keys.authentication_digest(),
-                            )
-                            .map_err(|err| {
-                                let (reason, key) = match err.reason() {
-                                    Ok(key) => (tr(lang, key), Some(key.to_owned())),
-                                    Err(message) => (message.to_owned(), None),
-                                };
-                                Reason {
-                                    text: plain(
-                                        &translatable(
-                                            "disconnect.loginFailedInfo",
-                                            &[&reason],
+                            crate::auth::join_server(account, &keys.authentication_digest())
+                                .map_err(|err| {
+                                    let (reason, key) = match err.reason() {
+                                        Ok(key) => (tr(lang, key), Some(key.to_owned())),
+                                        Err(message) => (message.to_owned(), None),
+                                    };
+                                    Reason {
+                                        text: plain(
+                                            &translatable("disconnect.loginFailedInfo", &[&reason]),
+                                            lang,
                                         ),
-                                        lang,
-                                    ),
-                                    key,
-                                }
-                            })
+                                        key,
+                                    }
+                                })
                         });
                     if let Err(reason) = authenticated {
                         if !continues_after_failed_join(lan, signed_in) {

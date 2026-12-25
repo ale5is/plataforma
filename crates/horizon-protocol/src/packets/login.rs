@@ -200,7 +200,8 @@ mod tests {
         assert!(
             RestN::<MAX_QUERY_PAYLOAD>::read(&mut crate::buf::Reader::new(&vec![
                 0;
-                MAX_QUERY_PAYLOAD + 1
+                MAX_QUERY_PAYLOAD
+                    + 1
             ]))
             .is_err()
         );
