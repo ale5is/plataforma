@@ -213,7 +213,7 @@ pub fn render(t: &Theme) -> Div {
                 .gap(px(16.))
                 .mt(px(14.))
                 .child(chip(
-                    format!("Ready · {}", horizon_core::VANILLA_VERSION),
+                    "Ready · 26.4.1",
                     n.success,
                 ))
                 .child(chip("Update to 0.3.1", n.warn))
