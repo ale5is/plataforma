@@ -379,6 +379,14 @@ impl Connection {
         self.reader.adapter = session.clone();
         self.writer.adapter = session;
     }
+    /// The server release this connection is adapted to, if it is older than the pinned layout.
+    pub fn older_server(&self) -> Option<crate::adapter::ServerVersion> {
+        self.reader.adapter.as_ref().map(|session| session.version)
+    }
+    /// Protocol number negotiated for this connection's login key derivation.
+    pub fn session_protocol(&self) -> i32 {
+        self.older_server().unwrap_or_default().protocol()
+    }
     /// `Connection.isMemoryConnection`: through a [`Pipe`] rather than a socket.
     pub fn is_memory(&self) -> bool {
         matches!(self.reader.stream, Stream::Memory(_))
@@ -388,6 +396,35 @@ impl Connection {
         let t = usize::try_from(threshold).ok();
         self.reader.threshold = t;
         self.writer.threshold = t;
+    }
+    /// Connection.setupInboundCompression: what arrives is read with threshold.
+    pub fn set_compression_inbound(&mut self, threshold: i32) {
+        self.reader.threshold = usize::try_from(threshold).ok();
+    }
+    /// Connection.setupOutboundCompression: what is sent is written with threshold.
+    pub fn set_compression_outbound(&mut self, threshold: i32) {
+        self.writer.threshold = usize::try_from(threshold).ok();
+    }
+    /// Connection.setInboundEncryptionKey: decrypt future inbound bytes with this key and IV.
+    pub fn enable_inbound_encryption(&mut self, key: &[u8; 16], iv: &[u8; 16]) {
+        let mut decrypt = Cfb8::new(key, iv);
+        // Bytes already read past the last packet were sent encrypted.
+        let reader = &mut self.reader;
+        decrypt.decrypt(&mut reader.buffer[reader.start..reader.end]);
+        self.reader.decrypt = Some(decrypt);
+    }
+    /// Connection.setOutboundEncryptionKey: encrypt future outbound bytes with this key and IV.
+    pub fn enable_outbound_encryption(&mut self, key: &[u8; 16], iv: &[u8; 16]) {
+        self.writer.encrypt = Some(Cfb8::new(key, iv));
+    }
+    /// Connection.setEncryptionKey with independently derived directional keys and IVs.
+    pub fn enable_encryption_keys(
+        &mut self,
+        inbound: (&[u8; 16], &[u8; 16]),
+        outbound: (&[u8; 16], &[u8; 16]),
+    ) {
+        self.enable_inbound_encryption(inbound.0, inbound.1);
+        self.enable_outbound_encryption(outbound.0, outbound.1);
     }
     /// Connection.setEncryptionKey: both directions keyed with the shared secret.
     pub fn enable_encryption(&mut self, secret: &[u8; 16]) {

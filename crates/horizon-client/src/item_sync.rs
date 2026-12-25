@@ -360,11 +360,16 @@ fn components_tag(s: &Stack, builtin: &Builtin, synced: &Dynamic) -> Option<Tag>
                     Tag::List(colors.iter().map(|c| Tag::Int(*c)).collect()),
                 ),
             ]),
-            Component::TooltipDisplay { hide, hidden } => {
+            Component::TooltipDisplay {
+                split,
+                hide,
+                hidden,
+            } => {
                 let hidden = hidden
                     .iter()
                     .filter_map(|id| Some(Tag::String(name(*id)?.into())));
                 Tag::compound([
+                    ("split_lines", Tag::Byte(i8::from(*split))),
                     ("hide_tooltip", Tag::Byte(i8::from(*hide))),
                     ("hidden_components", Tag::List(hidden.collect())),
                 ])

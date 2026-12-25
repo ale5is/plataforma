@@ -4089,6 +4089,8 @@ impl Game<'_> {
                     self.remove_entity(p.item);
                 }
             }
+            // 26.4 AddEntityMotion is an impulse, not an absolute velocity update.
+            C::AddEntityMotion(p) => self.remote_add_motion(p.id, p.impulse),
             // ClientPacketListener.handleSetEntityMotion: knockback on this player.
             C::SetEntityMotion(p) if self.remote.as_ref().is_some_and(|r| r.entity_id == p.id) => {
                 if let Some(pl) = self.player.as_mut() {
@@ -5766,6 +5768,41 @@ impl Game<'_> {
             self.end.remote_eye_motion(id as u32, velocity);
         }
     }
+    /// Apply the 26.4 ClientboundAddEntityMotionPacket impulse to a tracked entity.
+    /// Apply the 26.4 ClientboundAddEntityMotionPacket impulse to a tracked entity.
+    /// Vanilla's packet is an impulse, so add it to the last known motion before
+    /// routing through the ordinary entity-motion handler.
+    fn remote_add_motion(&mut self, id: i32, impulse: [f64; 3]) {
+        let n = id as u32;
+        let current = if let Some(m) = self.mob_index.get(&self.mobs, n) {
+            m.velocity
+        } else if let Some(d) = self.dropped.iter().find(|d| d.id == n) {
+            d.velocity
+        } else if let Some(f) = self.falling.iter().rev().find(|f| f.id == n) {
+            f.velocity
+        } else if let Some(t) = self.tnts.iter().rev().find(|t| t.id == n) {
+            t.velocity
+        } else if let Some(o) = self.orbs.iter().find(|o| o.id == n) {
+            o.velocity
+        } else if let Some(c) = self.carts.iter().find(|c| c.id == n) {
+            c.velocity
+        } else if let Some(p) = self.creatures.projectiles.iter().find(|p| p.id == n) {
+            p.velocity
+        } else if let Some(t) = self.tridents.iter().find(|t| t.id == n) {
+            t.velocity
+        } else if let Some(r) = self.rockets.iter().find(|r| r.id == n) {
+            r.velocity
+        } else {
+            return;
+        };
+        let velocity = Vec3::new(
+            current.x + impulse[0],
+            current.y + impulse[1],
+            current.z + impulse[2],
+        );
+        self.remote_motion(id, [velocity.x, velocity.y, velocity.z]);
+    }
+
     fn apply_remote_health(&mut self) {
         let Some((health, food, saturation)) = self.remote.as_ref().map(|r| r.health) else {
             return;

@@ -4612,7 +4612,7 @@ mod tests {
             std::env::temp_dir().join(format!("horizon-mojang-public-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         let pins = sources::Pins::read(&serde_json::json!({ "minecraft": {
-            "version": "26.3",
+            "version": "26.4.1",
             "client_sha1": "00",
             "manifest_sha1": "00",
         }}))
@@ -4637,7 +4637,7 @@ mod tests {
             std::env::temp_dir().join(format!("horizon-reused-assets-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         let client = b"fake client jar";
-        let manifest = br#"{"id": "26.3"}"#;
+        let manifest = br#"{"id": "26.4.1"}"#;
         let write = |path: &str, data: &[u8]| {
             let path = dir.join(path);
             fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -4645,14 +4645,14 @@ mod tests {
         };
         let prism = "PrismLauncher";
         write(
-            &format!("{prism}/libraries/com/mojang/minecraft/26.3/minecraft-26.3-client.jar"),
+            &format!("{prism}/libraries/com/mojang/minecraft/26.4.1/minecraft-26.4.1-client.jar"),
             client,
         );
         write(&format!("{prism}/assets/indexes/34.json"), b"{}");
-        let instance = dir.join(prism).join("instances/26.3/minecraft");
+        let instance = dir.join(prism).join("instances/26.4.1/minecraft");
         fs::create_dir_all(&instance).unwrap();
         let pins = sources::Pins::read(&serde_json::json!({ "minecraft": {
-            "version": "26.3",
+            "version": "26.4.1",
             "client_sha1": sources::sha1_hex(client),
             "manifest_sha1": sources::sha1_hex(manifest),
         }}))
@@ -4662,7 +4662,7 @@ mod tests {
         let lines = std::cell::RefCell::new(Vec::new());
         let log = |line: String| lines.borrow_mut().push(line);
         let resolved = sources::resolve(&instance, &pins, &[], &linked, &fetch, &log);
-        let folder = assets_folder(resolved, &instance, "26.3", &log);
+        let folder = assets_folder(resolved, &instance, "26.4.1", &log);
         assert_eq!(folder, linked);
         assert!(folder.join("assets/indexes/34.json").is_file());
 
@@ -4670,7 +4670,7 @@ mod tests {
         let empty = dir.join("empty");
         fs::create_dir_all(&empty).unwrap();
         let resolved = sources::resolve(&empty, &pins, &[], &linked, &fetch, &log);
-        assert_eq!(assets_folder(resolved, &empty, "26.3", &log), empty);
+        assert_eq!(assets_folder(resolved, &empty, "26.4.1", &log), empty);
         assert!(lines.borrow().last().unwrap().contains("will be silent"));
         fs::remove_dir_all(&dir).unwrap();
     }
@@ -4687,15 +4687,15 @@ mod tests {
         fs::remove_dir_all(&dir).unwrap();
 
         assert_eq!(
-            resources_summary(true, true, "26.3"),
-            "Prepared for Minecraft 26.3"
+            resources_summary(true, true, "26.4.1"),
+            "Prepared for Minecraft 26.4.1"
         );
-        let silent = resources_summary(true, false, "26.3");
+        let silent = resources_summary(true, false, "26.4.1");
         assert!(silent.contains("without its sounds") && silent.contains("Prepare again"));
         // Not prepared says only that, sounds or not.
         assert_eq!(
-            resources_summary(false, false, "26.3"),
-            resources_summary(false, true, "26.3")
+            resources_summary(false, false, "26.4.1"),
+            resources_summary(false, true, "26.4.1")
         );
     }
 
@@ -6069,7 +6069,7 @@ mod tests {
         // A preparer with its sources (as releases ship them) and the exporters it runs.
         let release = |tag: &str, code: &str| {
             write(tag, COMPLETE, "");
-            let lock = serde_json::json!({"minecraft": {"version": "26.3", "client_sha1": "c", "server_sha1": "s"}});
+            let lock = serde_json::json!({"minecraft": {"version": "26.4.1", "client_sha1": "c", "server_sha1": "s"}});
             write(tag, "research-lock.json", &lock.to_string());
             write(tag, "crates/horizon-prepare/Cargo.toml", "[package]");
             write(tag, "crates/horizon-prepare/build.rs", "fn main() {}");
@@ -6085,10 +6085,10 @@ mod tests {
         let prepared = |tag: &str| {
             write(
                 tag,
-                &format!(".local/horizon-client/26.3/{RESOURCES_MANIFEST}"),
+                &format!(".local/horizon-client/26.4.1/{RESOURCES_MANIFEST}"),
                 r#"{"schema": 7}"#,
             );
-            write(tag, ".local/horizon-client/26.3/facts.json", tag);
+            write(tag, ".local/horizon-client/26.4.1/facts.json", tag);
         };
         let facts = |tag: &str| {
             fs::read_to_string(resources_at(&versions.join(tag)).join("facts.json")).ok()
@@ -6118,7 +6118,7 @@ mod tests {
             "v0.3.3",
             "pub const OUTPUT_VERSION: u32 = 1;\nfn prepare() {}",
         );
-        let lock = serde_json::json!({"minecraft": {"version": "26.3", "client_sha1": "other", "server_sha1": "s"}});
+        let lock = serde_json::json!({"minecraft": {"version": "26.4.1", "client_sha1": "other", "server_sha1": "s"}});
         write("v0.3.3", "research-lock.json", &lock.to_string());
         assert_eq!(reuse_prepared(&versions, "v0.3.3"), None);
 
@@ -6163,11 +6163,11 @@ mod tests {
         };
         let release = |tag: &str, server: &str| {
             write(tag, COMPLETE, "");
-            let lock = serde_json::json!({"minecraft": {"version": "26.3", "client_sha1": "c", "server_sha1": server}});
+            let lock = serde_json::json!({"minecraft": {"version": "26.4.1", "client_sha1": "c", "server_sha1": server}});
             write(tag, "research-lock.json", &lock.to_string());
             write(
                 tag,
-                &format!(".local/horizon-client/26.3/{RESOURCES_MANIFEST}"),
+                &format!(".local/horizon-client/26.4.1/{RESOURCES_MANIFEST}"),
                 "{}",
             );
         };

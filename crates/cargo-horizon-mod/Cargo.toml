@@ -16,6 +16,7 @@ pkg-fmt = "tgz"
 
 [dependencies]
 horizon-mods = { path = "../horizon-mods", default-features = false, features = ["index"] }
+horizon-core = { path = "../horizon-core" }
 serde_json = "1.0.151"
 
 [dev-dependencies]

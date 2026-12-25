@@ -838,7 +838,11 @@ impl Camera {
         if panoramic {
             return 90.0;
         }
-        let fov = fov_option as f32 * lerp(partial, self.old_fov_modifier, self.fov_modifier);
+        // 26.4.1 caps the field of view at 135 degrees before death/fluid zoom.
+        let fov = java_min(
+            135.0,
+            fov_option as f32 * lerp(partial, self.old_fov_modifier, self.fov_modifier),
+        );
         modify_fov_based_on_death_or_fluid(partial, fov, effect_scale, dead, fluid)
     }
     /// `Camera.calculateHudFov`.
@@ -1332,5 +1336,19 @@ mod tests {
         p.using = Some((UseItem::Spyglass, 3));
         assert_eq!(field_of_view_modifier(&p, true, 1.0), 0.1);
         assert_ne!(field_of_view_modifier(&p, false, 1.0), 0.1);
+    }
+    #[test]
+    fn effective_fov_is_capped_at_135_degrees_in_26_4_1() {
+        let mut camera = Camera::default();
+        camera.fov_modifier = 1.0;
+        camera.old_fov_modifier = 1.0;
+        assert_eq!(
+            camera.calculate_fov(1.0, 180, 1.0, None, CameraFluid::None, false),
+            135.0
+        );
+        assert_eq!(
+            camera.calculate_fov(1.0, 120, 1.0, None, CameraFluid::None, false),
+            120.0
+        );
     }
 }

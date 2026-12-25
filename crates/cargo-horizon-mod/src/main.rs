@@ -354,7 +354,7 @@ mod tests {
         // Packed as the launcher packs a mod folder: the manifest, then the bundle under
         // `mixins/<id>/` (docs/api/mod-files.md).
         let manifest = serde_json::json!({
-            "schema": 1, "id": "machine_mod", "version": "0.1.0", "game": "26.3",
+            "schema": 1, "id": "machine_mod", "version": "0.1.0", "game": horizon_core::VANILLA_VERSION,
             "horizon": commit, "mixins": "b".repeat(40),
         });
         let hnmod = dir.join("machine_mod.hnmod");

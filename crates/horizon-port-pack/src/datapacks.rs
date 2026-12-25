@@ -1,7 +1,7 @@
 //! Jars that are only a data pack: no classes, a `pack.mcmeta` and a `data/` folder. They register
 //! nothing a content mod could carry, and a content mod may not hold what they often exist for
 //! (`data/minecraft`: a void world's noise settings and biomes). So they stay data packs: upgraded
-//! to 26.3 into the profile's folder of packs for new worlds, which the game copies into each
+//! to the pinned format into the profile's folder of packs for new worlds, which the game copies into each
 //! world it creates (`horizon_client::datapack::NEW_WORLD_PACKS`). A world made earlier is left
 //! as it is: its terrain was generated without them.
 use crate::{inventory::Record, pipeline, pipeline::Log, upgrade};
@@ -38,13 +38,17 @@ pub fn load(work: &Path) -> BTreeMap<String, Installed> {
     pipeline::read_json(&work.join(REPORT)).unwrap_or_default()
 }
 
-/// How a pack of this Minecraft version becomes a 26.3 data pack, if one can.
+/// How a pack of this Minecraft version becomes a pinned-version data pack, if one can.
 fn upgrades(minecraft: &str) -> Option<bool> {
     let series = |s: &str| minecraft == s || minecraft.starts_with(&format!("{s}."));
-    if series("26.2") {
-        Some(true)
-    } else if series("26.3") {
+    if minecraft == horizon_core::VANILLA_VERSION {
         Some(false)
+    } else if series("26.2") {
+        Some(true)
+    } else if series("26.3") || series("26.4") {
+        // These already use the post-26.2 registry shape; rewrite the pack
+        // metadata to the current format without changing worldgen meaning.
+        Some(true)
     } else {
         None
     }
@@ -291,6 +295,7 @@ mod tests {
 
     const META: &str = r#"{"pack": {"description": "Void", "pack_format": 107}}"#;
     const NOISE: &str = r#"{"firstOctave": -7, "amplitudes": [1.0]}"#;
+    const NOISE_26_3: &str = r#"{"base_amplitude": 0.955388882960065, "base_octave": -7}"#;
 
     fn root(name: &str) -> PathBuf {
         let root =
@@ -370,6 +375,11 @@ mod tests {
         assert!(is_data_only(&r(info(0, true, 3)), "26.2"));
         assert!(is_data_only(&r(info(0, true, 3)), "26.2.1"));
         assert!(is_data_only(&r(info(0, true, 3)), "26.3"));
+        assert!(is_data_only(&r(info(0, true, 3)), "26.4"));
+        assert!(is_data_only(
+            &r(info(0, true, 3)),
+            horizon_core::VANILLA_VERSION
+        ));
         assert!(!is_data_only(&r(info(0, true, 3)), "1.21.1"));
         assert!(!is_data_only(&r(info(0, true, 3)), "26.21"));
         assert!(!is_data_only(&r(info(1, true, 3)), "26.2"));
@@ -414,23 +424,46 @@ mod tests {
     }
 
     #[test]
-    fn a_26_3_jar_is_already_in_the_game_s_form() {
+    fn a_26_3_jar_gets_the_pinned_pack_format_without_changing_worldgen_meaning() {
         let root = root("as-is");
         let work = root.join("work");
         let files = [
             ("pack.mcmeta", META),
-            ("data/m/worldgen/noise/ice.json", NOISE),
+            ("data/m/worldgen/noise/ice.json", NOISE_26_3),
         ];
         let records = [record("void", jar(&root, "void", &files))];
         assert_eq!(install(&work, &records, "26.3", &|_| {}), Ok(1));
         let pack = folder(&work).join("void");
+        let noise: serde_json::Value =
+            pipeline::read_json(&pack.join("data/m/worldgen/noise/ice.json")).unwrap();
         assert_eq!(
-            fs::read_to_string(pack.join("data/m/worldgen/noise/ice.json")).unwrap(),
-            NOISE
+            noise,
+            serde_json::from_str::<serde_json::Value>(NOISE_26_3).unwrap()
         );
+        let meta: serde_json::Value = pipeline::read_json(&pack.join("pack.mcmeta")).unwrap();
+        assert_eq!(meta["pack"]["pack_format"], upgrade::PACK_FORMAT);
         let row = crate::report::build(&records, &work).pop().unwrap();
         assert_eq!(row.status, crate::report::Status::Ported);
         assert!(row.plain.contains("newly created worlds"));
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn a_pinned_version_jar_is_copied_without_rewriting_its_data() {
+        let root = root("current");
+        let work = root.join("work");
+        let files = [
+            ("pack.mcmeta", r#"{"pack":{"pack_format":129}}"#),
+            ("data/m/worldgen/noise/ice.json", NOISE),
+        ];
+        let records = [record("void", jar(&root, "void", &files))];
+        assert_eq!(
+            install(&work, &records, horizon_core::VANILLA_VERSION, &|_| {}),
+            Ok(1)
+        );
+        let pack = folder(&work).join("void");
+        let meta: serde_json::Value = pipeline::read_json(&pack.join("pack.mcmeta")).unwrap();
+        assert_eq!(meta["pack"]["pack_format"], 129);
         fs::remove_dir_all(&root).unwrap();
     }
 

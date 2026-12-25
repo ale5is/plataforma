@@ -1264,7 +1264,7 @@ mod tests {
         assert!(negative.health == 10.0 && nan.health <= 0.0);
     }
 
-    /// Needs the prepared data in `.local/horizon-client/26.3`; skipped
+    /// Needs the prepared data in `.local/horizon-client/26.4.1`; skipped
     /// without it.
     #[test]
     fn the_native_damage_hook_changes_or_cancels_a_players_hit() {

@@ -294,7 +294,8 @@ jobs:
             if ($metadata.version -ne $env:CLIENT_VERSION) { throw "Package version mismatch" }
             if ($metadata.platform -ne "windows") { throw "Wrong package platform" }
             if ($metadata.architecture -ne "x86_64") { throw "Wrong package architecture" }
-            if ($metadata.minecraft_version -ne "26.3") { throw "Wrong Minecraft version" }
+            $pinnedMinecraftVersion = (Get-Content -LiteralPath "research-lock.json" -Raw | ConvertFrom-Json).minecraft.version
+            if ($metadata.minecraft_version -ne $pinnedMinecraftVersion) { throw "Package Minecraft version mismatch" }
             if ($metadata.commit -ne $env:CLIENT_COMMIT) { throw "Package commit mismatch" }
             if ($metadata.reference.repository -ne "horizon-rust/horizon" -or $metadata.reference.tag -ne "nightly" -or $metadata.reference.version -ne "nightly-2026-12-13-7ec3f5b" -or $metadata.reference.commit -ne "7ec3f5b46c2cd06bff377e8080bffef3e7edff19" -or $metadata.reference.signature -ne "SHA256SUMS.v2.sig") { throw "Package reference provenance mismatch" }
             if ($metadata.reference.archive_sha256 -notmatch '^[0-9a-f]{64}$' -or $metadata.reference.sdk_sha256 -notmatch '^[0-9a-f]{64}$') { throw "Package reference digests are invalid" }
@@ -361,7 +362,9 @@ jobs:
           assert data.get("version") == sys.argv[2], "package version mismatch"
           assert data.get("platform") == "windows", "wrong package platform"
           assert data.get("architecture") == "x86_64", "wrong package architecture"
-          assert data.get("minecraft_version") == "26.3", "wrong Minecraft version"
+          with open("research-lock.json", encoding="utf-8") as lock_file:
+              expected_minecraft_version = json.load(lock_file)["minecraft"]["version"]
+          assert data.get("minecraft_version") == expected_minecraft_version, "wrong Minecraft version"
           assert data.get("commit") == sys.argv[3], "wrong package commit"
           reference = data.get("reference") or {}
           assert reference.get("repository") == "horizon-rust/horizon", "wrong reference repository"

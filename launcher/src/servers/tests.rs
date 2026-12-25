@@ -54,18 +54,18 @@ fn create_asks_init_and_config_set() {
 fn programs_are_laid_out_as_install_sh_does() {
     let root = scratch("runtime");
     let version = root.join("versions/v1");
-    fs::create_dir_all(version.join(".local/horizon-client/26.3")).unwrap();
+    fs::create_dir_all(version.join(".local/horizon-client/26.4.1")).unwrap();
     fs::write(version.join(PROGRAM), "server").unwrap();
     fs::write(version.join("horizon-client"), "game").unwrap();
     fs::write(version.join(".installed"), "").unwrap();
     crate::game_app::ensure(&version).unwrap();
     fs::write(
-        version.join(".local/horizon-client/26.3/horizon-resources.json"),
+        version.join(".local/horizon-client/26.4.1/horizon-resources.json"),
         "{}",
     )
     .unwrap();
     let rt = root.join("runtime");
-    set_up_in(&rt, &version, "v1", "26.3").unwrap();
+    set_up_in(&rt, &version, "v1", "26.4.1").unwrap();
     assert_eq!(
         fs::read_to_string(rt.join("current").join(PROGRAM)).unwrap(),
         "server"
@@ -75,20 +75,20 @@ fn programs_are_laid_out_as_install_sh_does() {
     assert!(!rt.join("releases/v1/Horizon.app").exists());
     // The release finds the game files where horizon-server looks: .local beside it.
     assert!(rt
-        .join("current/.local/horizon-client/26.3/horizon-resources.json")
+        .join("current/.local/horizon-client/26.4.1/horizon-resources.json")
         .is_file());
     // Again with newer game files: only they change, swapped in whole.
     fs::write(
-        version.join(".local/horizon-client/26.3/horizon-resources.json"),
+        version.join(".local/horizon-client/26.4.1/horizon-resources.json"),
         "{\"new\":1}",
     )
     .unwrap();
-    set_up_in(&rt, &version, "v1", "26.3").unwrap();
+    set_up_in(&rt, &version, "v1", "26.4.1").unwrap();
     assert_eq!(
-        fs::read_to_string(game_files(&rt, "26.3").join("horizon-resources.json")).unwrap(),
+        fs::read_to_string(game_files(&rt, "26.4.1").join("horizon-resources.json")).unwrap(),
         "{\"new\":1}"
     );
-    assert!(!game_files(&rt, "26.3").with_extension("old").exists());
+    assert!(!game_files(&rt, "26.4.1").with_extension("old").exists());
     fs::remove_dir_all(&root).unwrap();
 }
 

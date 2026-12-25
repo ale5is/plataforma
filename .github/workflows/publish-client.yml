@@ -182,7 +182,9 @@ jobs:
           assert data.get("version") == sys.argv[2], "package version mismatch"
           assert data.get("platform") == "windows", "wrong package platform"
           assert data.get("architecture") == "x86_64", "wrong package architecture"
-          assert data.get("minecraft_version") == "26.3", "wrong Minecraft version"
+          with open("research-lock.json", encoding="utf-8") as lock_file:
+              expected_minecraft_version = json.load(lock_file)["minecraft"]["version"]
+          assert data.get("minecraft_version") == expected_minecraft_version, "wrong Minecraft version"
           assert data.get("commit") == sys.argv[3], "package commit mismatch"
           PY
           if unzip -Z1 "$archive" | grep -E '\.jar$'; then

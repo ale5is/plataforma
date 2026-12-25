@@ -235,6 +235,220 @@ pub(super) fn register(out: &mut Vec<(Key, FixFn)>) {
             },
         );
     }));
+    out.push((key(5116, 0), |cx| cx.each(Ty::Chunk, move_noise_biomes)));
+    out.push((key(5122, 0), |cx| {
+        cx.each_out(Ty::Chunk, blending_data_5122)
+    }));
+    out.push((key(5123, 0), |cx| {
+        cx.each_out(Ty::Chunk, rename_fluid_ticks)
+    }));
+    out.push((key(5125, 0), |cx| {
+        cx.each_out(Ty::DataComponents, default_component_sounds)
+    }));
+    // 26.4.1 (data version 5138): rebuild four full-chunk heightmaps on load.
+    out.push((key(5138, 0), |cx| {
+        cx.each(Ty::Chunk, clear_level_chunk_heightmaps)
+    }));
+}
+
+/// ClearLevelChunkHeightmapsFix (5138): worldgen heightmaps are retained;
+/// runtime heightmaps are recalculated from block states when the chunk loads.
+/// 26.4's biome palette and chunk status migration from 26.3.
+fn move_noise_biomes(c: &mut Tag) {
+    if let Some(Tag::List(sections)) = c.get_mut("sections") {
+        for section in sections {
+            if let Some(biomes) = remove(section, "biomes") {
+                set(section, "noise_biomes", biomes);
+            }
+        }
+    }
+
+    rename_and_fix(c, "Status", "status", |v| {
+        Some(match as_str(Some(&v)) {
+            Some(id) if namespaced(&id) == "minecraft:biomes" => string("minecraft:noise_biomes"),
+            _ => v,
+        })
+    });
+    rename(c, "below_zero_retrogen", "retrogen");
+
+    let status = namespaced(&as_string(c.get("status"), "minecraft:empty"));
+    const WITHOUT_BIOMES: [&str; 4] = [
+        "minecraft:empty",
+        "minecraft:structure_starts",
+        "minecraft:structure_references",
+        "minecraft:noise_biomes",
+    ];
+    const STATUSES: [&str; 11] = [
+        "minecraft:empty",
+        "minecraft:structure_starts",
+        "minecraft:structure_references",
+        "minecraft:noise_biomes",
+        "minecraft:biomes",
+        "minecraft:terrain",
+        "minecraft:features",
+        "minecraft:initialize_light",
+        "minecraft:light",
+        "minecraft:spawn",
+        "minecraft:full",
+    ];
+    let needs_biomes = !WITHOUT_BIOMES.contains(&status.as_str());
+
+    let collect = |status: &str, target: &str, always_include_biomes: bool| {
+        let mut result = Vec::new();
+        let mut collecting = false;
+        for rerun in STATUSES {
+            if collecting || (always_include_biomes && rerun == "minecraft:biomes") {
+                result.push(string(rerun));
+            }
+            if rerun == target {
+                break;
+            }
+            if rerun == status {
+                collecting = true;
+            }
+        }
+        Tag::List(result)
+    };
+
+    if let Some(retrogen) = c.get_mut("retrogen") {
+        let target = namespaced(&as_string(retrogen.get("target_status"), "minecraft:empty"));
+        let rerun = collect(&status, &target, needs_biomes);
+        set(retrogen, "statuses_to_rerun", rerun);
+        set(retrogen, "has_below_zero_retrogen", boolean(true));
+        if needs_biomes {
+            set(c, "status", string("minecraft:noise_biomes"));
+        }
+    } else if needs_biomes {
+        set(c, "status", string("minecraft:noise_biomes"));
+        set(
+            c,
+            "retrogen",
+            Tag::compound([
+                (
+                    "statuses_to_rerun",
+                    Tag::List(vec![string("minecraft:biomes")]),
+                ),
+                ("target_status", string(&status)),
+            ]),
+        );
+    }
+}
+
+/// 26.4's blending data is rebuilt from the target chunk status.
+fn blending_data_5122(c: &mut Tag) {
+    remove(c, "blending_data");
+    let overworld = c
+        .get("__context")
+        .and_then(|ctx| as_str(ctx.get("dimension")))
+        .is_some_and(|d| d == "minecraft:overworld");
+    let Some(status) = c.get("status") else {
+        return;
+    };
+    if !overworld {
+        return;
+    }
+    const SKIP: [&str; 5] = [
+        "minecraft:empty",
+        "minecraft:structure_starts",
+        "minecraft:structure_references",
+        "minecraft:noise_biomes",
+        "minecraft:biomes",
+    ];
+    let status = namespaced(&as_string(Some(status), "empty"));
+    let blending = |height: i32, min_y: i32| {
+        Tag::compound([
+            ("min_section", Tag::Int(min_y >> 4)),
+            ("max_section", Tag::Int((min_y + height) >> 4)),
+        ])
+    };
+    if !SKIP.contains(&status.as_str()) {
+        set(c, "blending_data", blending(384, -64));
+    } else if let Some(retrogen) = c.get("retrogen") {
+        let target = namespaced(&as_string(retrogen.get("target_status"), "empty"));
+        if !SKIP.contains(&target.as_str()) {
+            let height = if as_bool(retrogen.get("has_below_zero_retrogen"), false) {
+                256
+            } else {
+                384
+            };
+            let min_y = if height == 256 { 0 } else { -64 };
+            set(c, "blending_data", blending(height, min_y));
+        }
+    }
+}
+
+/// 26.4's fluid tick lists no longer use flowing fluid identifiers.
+fn rename_fluid_ticks(c: &mut Tag) {
+    let rename_fluid = |v: &mut Tag| {
+        if let Some(id) = as_str(Some(v)) {
+            let id = match id.find(':') {
+                _ if id == "DUMMY" => id,
+                Some(0) => format!("minecraft{id}"),
+                Some(_) => id,
+                None => format!("minecraft:{id}"),
+            };
+            *v = string(match id.as_str() {
+                "minecraft:flowing_water" => "minecraft:water",
+                "minecraft:flowing_lava" => "minecraft:lava",
+                _ => &id,
+            });
+        }
+    };
+    let rename_list = |list: &mut Tag| {
+        if let Tag::List(items) = list {
+            for item in items {
+                if let Some(fluid) = item.get_mut("i") {
+                    rename_fluid(fluid);
+                }
+            }
+        }
+    };
+    if let Some(fluid_ticks) = c.get_mut("fluid_ticks") {
+        rename_list(fluid_ticks);
+    }
+    if let Some(upgrade) = c.get_mut("UpgradeData")
+        && let Some(fluid_ticks) = upgrade.get_mut("neighbor_fluid_ticks")
+    {
+        rename_list(fluid_ticks);
+    }
+}
+
+/// 26.4 adds vanilla's default sounds to older consumable/equippable components.
+fn default_component_sounds(c: &mut Tag) {
+    if let Some(equippable) = c.get_mut("minecraft:equippable") {
+        if equippable.get("equip_sound").is_none() {
+            set(
+                equippable,
+                "equip_sound",
+                string("minecraft:item.armor.equip_generic"),
+            );
+        }
+        if equippable.get("shearing_sound").is_none() {
+            set(
+                equippable,
+                "shearing_sound",
+                string("minecraft:item.shears.snip"),
+            );
+        }
+    }
+    if let Some(consumable) = c.get_mut("minecraft:consumable")
+        && consumable.get("sound").is_none()
+    {
+        set(consumable, "sound", string("minecraft:entity.generic.eat"));
+    }
+}
+
+fn clear_level_chunk_heightmaps(chunk: &mut Tag) {
+    if let Some(heightmaps) = chunk.get_mut("Heightmaps") {
+        for name in [
+            "WORLD_SURFACE",
+            "OCEAN_FLOOR",
+            "MOTION_BLOCKING",
+            "MOTION_BLOCKING_NO_LEAVES",
+        ] {
+            remove(heightmaps, name);
+        }
+    }
 }
 
 // ------------------------------------------------------------------ 4424

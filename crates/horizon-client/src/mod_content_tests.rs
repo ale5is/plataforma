@@ -389,8 +389,8 @@ fn allocated_ids_follow_mod_and_entry_order_after_vanilla() {
 fn prepared() -> Option<PathBuf> {
     let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
     [
-        manifest.join("../../.local/horizon-client/26.3"),
-        manifest.join("../../../../.local/horizon-client/26.3"),
+        manifest.join("../../.local/horizon-client/26.4.1"),
+        manifest.join("../../../../.local/horizon-client/26.4.1"),
     ]
     .into_iter()
     .find(|root| root.join("gameplay-facts.json").exists())
@@ -483,7 +483,7 @@ fn content_root_loads_with_every_table() {
     let m = ruby_mod(&scratch.join("ruby"));
     // The base as a relative path (cargo runs tests in the crate's folder):
     // the overlay's links still resolve.
-    let relative = Path::new("../../.local/horizon-client/26.3");
+    let relative = Path::new("../../.local/horizon-client/26.4.1");
     let root = resource_root(relative, std::slice::from_ref(&m), &scratch.join("cache")).unwrap();
     assert_ne!(root, base);
 
@@ -2317,7 +2317,7 @@ fn connecting_blocks_join_themselves_and_their_tag() {
         id: "cable".into(),
         content: Content::read(&dir, &package.manifest).unwrap(),
     };
-    let relative = Path::new("../../.local/horizon-client/26.3");
+    let relative = Path::new("../../.local/horizon-client/26.4.1");
     let root = resource_root(relative, std::slice::from_ref(&m), &scratch.join("cache")).unwrap();
     let assets = Assets::load(&root).unwrap();
     let registry = assets.registry;
@@ -2637,7 +2637,7 @@ fn mod_recipe_results_are_an_item_stack_or_a_bare_item_id() {
         id: "ruby".into(),
         content: Content::read(&dir, &package.manifest).unwrap(),
     };
-    let relative = Path::new("../../.local/horizon-client/26.3");
+    let relative = Path::new("../../.local/horizon-client/26.4.1");
     let root = resource_root(relative, std::slice::from_ref(&m), &scratch.join("cache")).unwrap();
     let assets = Assets::load(&root).unwrap();
     let new = assets.registry;
@@ -2702,7 +2702,7 @@ fn creative_tabs_come_on_their_own_page() {
         id: "gems".into(),
         content: Content::read(&dir, &package.manifest).unwrap(),
     };
-    let relative = Path::new("../../.local/horizon-client/26.3");
+    let relative = Path::new("../../.local/horizon-client/26.4.1");
     let root = resource_root(relative, std::slice::from_ref(&m), &scratch.join("cache")).unwrap();
     let mut creative = crate::creative::Creative::load(&root).unwrap();
     assert_eq!(creative.pages(), 2);

@@ -559,10 +559,13 @@ mod tests {
 
     #[test]
     fn versions_are_asked_for_this_game_version() {
-        let url = versions_url("abc", "26.3");
+        let url = versions_url("abc", horizon_core::VANILLA_VERSION);
         assert_eq!(
             url,
-            "https://api.modrinth.com/v2/project/abc/version?game_versions=%5B%2226.3%22%5D"
+            format!(
+                "https://api.modrinth.com/v2/project/abc/version?game_versions=%5B%22{}%22%5D",
+                horizon_core::VANILLA_VERSION
+            )
         );
     }
 

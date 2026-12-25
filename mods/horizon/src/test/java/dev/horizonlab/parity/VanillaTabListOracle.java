@@ -18,7 +18,7 @@ import net.minecraft.client.renderer.texture.SkinTextureDownloader;
 import net.minecraft.client.resources.SkinManager;
 import net.minecraft.core.ClientAsset;
 import net.minecraft.server.Services;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.serialization.JsonOps;
 import java.lang.reflect.*;
 import java.nio.charset.StandardCharsets;

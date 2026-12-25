@@ -15,6 +15,12 @@ pub enum Remap {
         up: &'static [(u16, u16, u16)],
         down: &'static [(u16, u16, u16)],
     },
+    /// Two adjacent version remaps, from the older version through an intermediate release to the
+    /// pinned version. `down` applies them in reverse order.
+    Chain {
+        first: &'static Remap,
+        second: &'static Remap,
+    },
 }
 
 fn lookup(runs: &[(u16, u16, u16)], id: i32) -> Option<i32> {
@@ -32,6 +38,7 @@ impl Remap {
         match self {
             Self::Same => Some(id),
             Self::Runs { up, .. } => lookup(up, id),
+            Self::Chain { first, second } => first.up(id).and_then(|middle| second.up(middle)),
         }
     }
     /// The older version's id of the pinned `id`; `None` when the older version has no such entry.
@@ -39,6 +46,7 @@ impl Remap {
         match self {
             Self::Same => Some(id),
             Self::Runs { down, .. } => lookup(down, id),
+            Self::Chain { first, second } => second.down(id).and_then(|middle| first.down(middle)),
         }
     }
 }
@@ -80,6 +88,127 @@ pub struct Ids {
     pub dropped_components: &'static [(u16, &'static str)],
     /// EntityDataSerializers' registration order (not a registry).
     pub entity_data_serializer: Remap,
+}
+
+impl Ids {
+    /// Compose an older version's registry maps (to an intermediate release) with that release's maps
+    /// to the pinned version. The intermediate map currently has no dropped components; preserve the
+    /// older map's dropped-component list and the original source registry sizes.
+    pub const fn through_26_3(old: &'static Self, bridge: &'static Self, quirks: Quirks) -> Self {
+        Self {
+            quirks,
+            states: (old.states.0, bridge.states.1),
+            block_state: Remap::Chain {
+                first: &old.block_state,
+                second: &bridge.block_state,
+            },
+            item: Remap::Chain {
+                first: &old.item,
+                second: &bridge.item,
+            },
+            entity_type: Remap::Chain {
+                first: &old.entity_type,
+                second: &bridge.entity_type,
+            },
+            particle_type: Remap::Chain {
+                first: &old.particle_type,
+                second: &bridge.particle_type,
+            },
+            sound_event: Remap::Chain {
+                first: &old.sound_event,
+                second: &bridge.sound_event,
+            },
+            data_component_type: Remap::Chain {
+                first: &old.data_component_type,
+                second: &bridge.data_component_type,
+            },
+            command_argument_type: Remap::Chain {
+                first: &old.command_argument_type,
+                second: &bridge.command_argument_type,
+            },
+            custom_stat: Remap::Chain {
+                first: &old.custom_stat,
+                second: &bridge.custom_stat,
+            },
+            map_decoration_type: Remap::Chain {
+                first: &old.map_decoration_type,
+                second: &bridge.map_decoration_type,
+            },
+            block: Remap::Chain {
+                first: &old.block,
+                second: &bridge.block,
+            },
+            block_entity_type: Remap::Chain {
+                first: &old.block_entity_type,
+                second: &bridge.block_entity_type,
+            },
+            menu: Remap::Chain {
+                first: &old.menu,
+                second: &bridge.menu,
+            },
+            mob_effect: Remap::Chain {
+                first: &old.mob_effect,
+                second: &bridge.mob_effect,
+            },
+            attribute: Remap::Chain {
+                first: &old.attribute,
+                second: &bridge.attribute,
+            },
+            stat_type: Remap::Chain {
+                first: &old.stat_type,
+                second: &bridge.stat_type,
+            },
+            fluid: Remap::Chain {
+                first: &old.fluid,
+                second: &bridge.fluid,
+            },
+            game_event: Remap::Chain {
+                first: &old.game_event,
+                second: &bridge.game_event,
+            },
+            recipe_serializer: Remap::Chain {
+                first: &old.recipe_serializer,
+                second: &bridge.recipe_serializer,
+            },
+            slot_display: Remap::Chain {
+                first: &old.slot_display,
+                second: &bridge.slot_display,
+            },
+            recipe_display: Remap::Chain {
+                first: &old.recipe_display,
+                second: &bridge.recipe_display,
+            },
+            recipe_book_category: Remap::Chain {
+                first: &old.recipe_book_category,
+                second: &bridge.recipe_book_category,
+            },
+            villager_type: Remap::Chain {
+                first: &old.villager_type,
+                second: &bridge.villager_type,
+            },
+            villager_profession: Remap::Chain {
+                first: &old.villager_profession,
+                second: &bridge.villager_profession,
+            },
+            position_source_type: Remap::Chain {
+                first: &old.position_source_type,
+                second: &bridge.position_source_type,
+            },
+            consume_effect_type: Remap::Chain {
+                first: &old.consume_effect_type,
+                second: &bridge.consume_effect_type,
+            },
+            enchantment_effect_component_type: Remap::Chain {
+                first: &old.enchantment_effect_component_type,
+                second: &bridge.enchantment_effect_component_type,
+            },
+            dropped_components: old.dropped_components,
+            entity_data_serializer: Remap::Chain {
+                first: &old.entity_data_serializer,
+                second: &bridge.entity_data_serializer,
+            },
+        }
+    }
 }
 
 /// Layout differences inside structures the pinned readers decode while ids are renumbered up.
@@ -240,6 +369,27 @@ mod tests {
     }
 
     #[test]
+    fn chained_remaps_apply_forward_and_reverse_in_release_order() {
+        static FIRST: Remap = Remap::Runs {
+            up: &[(0, 10, 2)],
+            down: &[(10, 0, 2)],
+        };
+        static SECOND: Remap = Remap::Runs {
+            up: &[(10, 20, 2)],
+            down: &[(20, 10, 2)],
+        };
+        let chained = Remap::Chain {
+            first: &FIRST,
+            second: &SECOND,
+        };
+        assert_eq!(chained.up(0), Some(20));
+        assert_eq!(chained.up(1), Some(21));
+        assert_eq!(chained.down(20), Some(0));
+        assert_eq!(chained.down(21), Some(1));
+        assert_eq!(chained.up(2), None);
+    }
+
+    #[test]
     fn the_context_lasts_while_its_guard_does() {
         static IDS: Ids = super::super::v26_2_ids::IDS;
         assert_eq!(item(926), 926);
@@ -258,12 +408,19 @@ mod tests {
 
     #[test]
     fn the_26_2_tables_match_the_reports() {
-        // Read off both versions' registries and blocks reports by hand.
+        // The older table maps 26.2 to 26.3; the active table must then reach 26.4.1.
         let ids = crate::adapter::ServerVersion::V26_2.ids().unwrap();
-        assert_eq!(ids.item.up(926), Some(1012)); // diamond
+        let bridge = &super::super::v26_3_ids::IDS;
+        assert_eq!(ids.item.up(926), Some(bridge.item.up(1012).unwrap())); // diamond
         assert_eq!(ids.item.up(1), Some(1)); // stone
-        assert_eq!(ids.block_state.up(13330), Some(15177)); // oak_slab type=top waterlogged=true
-        assert_eq!(ids.block_state.up(3987), Some(5543)); // chest, first state
+        assert_eq!(
+            ids.block_state.up(13330),
+            Some(bridge.block_state.up(15177).unwrap())
+        ); // oak_slab type=top waterlogged=true
+        assert_eq!(
+            ids.block_state.up(3987),
+            Some(bridge.block_state.up(5543).unwrap())
+        ); // chest, first state
         assert_eq!(ids.block_state.up(8), Some(8)); // grass_block
         assert_eq!(ids.state_bits(), (15, 16));
     }
@@ -273,10 +430,11 @@ mod tests {
         use crate::buf::{Codec, Reader, Writer};
         use crate::item::{Component, Slot};
         let ids = crate::adapter::ServerVersion::V1_21_11.ids().unwrap();
+        let bridge = &super::super::v26_3_ids::IDS;
         // A filled map (1104 in 1.21.11, 1238 in 26.3) as a 1.21.11 server sends it. Its patch adds
         // map_color (43, gone in 26.3), swing_animation (40, gone too), damage 5 (3 in both) and a
         // tooltip_display (18 in both) hiding dyed_color (42, 47 in 26.3) and swing_animation; it removes
-        // map_color and potion_contents (49, 53 in 26.3). Ids read off both versions' registries reports.
+        // map_color and potion_contents (49, 53 in 26.3). The 26.3 ids are then composed to pinned 26.4.1.
         let sent = [
             1, 0xd0, 0x08, // count, item
             4, 2, // added, removed
@@ -290,7 +448,10 @@ mod tests {
             let _up = renumbering(ids, Way::Up);
             Slot::read(&mut Reader::new(&sent)).unwrap().unwrap()
         };
-        assert_eq!((stack.item, stack.count), (1238, 1));
+        assert_eq!(
+            (stack.item, stack.count),
+            (bridge.item.up(1238).unwrap(), 1)
+        );
         assert_eq!(
             stack.added,
             [
@@ -298,13 +459,14 @@ mod tests {
                 (
                     18,
                     Component::TooltipDisplay {
+                        split: true,
                         hide: false,
-                        hidden: vec![47],
+                        hidden: vec![bridge.data_component_type.up(47).unwrap()],
                     },
                 ),
             ]
         );
-        assert_eq!(stack.removed, [53]);
+        assert_eq!(stack.removed, [bridge.data_component_type.up(53).unwrap()]);
         // Written back to that server, the kept components take its numbers again.
         let mut w = Writer::new();
         {
@@ -323,6 +485,7 @@ mod tests {
             let _up = renumbering(ids, Way::Up);
             Slot::read(&mut Reader::new(sent)).unwrap().unwrap()
         };
+        let bridge = &super::super::v26_3_ids::IDS;
         // A decorated pot (319 in 1.21.11, 392 in 26.3) as a 1.21.11 server sends it: pot_decorations (72)
         // lists a brick (1025) and an angler sherd (1445, 1598 in 26.3); damage_resistant (27) a tag id;
         // jukebox_playable (62) a song by holder: the flag set, then the song's id plus one.
@@ -332,16 +495,22 @@ mod tests {
         sent.extend(b"minecraft:is_fire");
         sent.extend([62, 1, 3]);
         let stack = read(&sent);
-        assert_eq!(stack.item, 392);
+        assert_eq!(stack.item, bridge.item.up(392).unwrap());
         let mut resistant = vec![0, 17];
         resistant.extend(b"minecraft:is_fire");
         assert_eq!(
             stack.added,
             [
                 // Only the left side holds an item: one sherd by its pinned id, no components.
-                (76, Component::Raw(vec![0, 1, 0xbe, 0x0c, 1, 0, 0, 0, 0])),
+                (
+                    bridge.data_component_type.up(76).unwrap(),
+                    Component::Raw(vec![0, 1, 0xda, 0x0c, 1, 0, 0, 0, 0]),
+                ),
                 (27, Component::Raw(resistant)),
-                (66, Component::Raw(vec![3])),
+                (
+                    bridge.data_component_type.up(66).unwrap(),
+                    Component::Raw(vec![3]),
+                ),
             ]
         );
         // A song named by its key has no pinned holder: the component goes.
@@ -355,6 +524,7 @@ mod tests {
         use crate::buf::{Codec, Reader};
         use crate::item::{Component, Slot};
         let ids = crate::adapter::ServerVersion::V1_21_11.ids().unwrap();
+        let bridge = &super::super::v26_3_ids::IDS;
         // A shulker box (581 in 1.21.11, 656 in 26.3) as a 1.21.11 server sends it. Its container (73, 77
         // in 26.3) lists ItemStacks, a count first: two diamonds (898, 1012 in 26.3) with a map_color (43,
         // gone in 26.3), then an empty slot. Its use_remainder (25 in both) is a bowl (892, 1006).
@@ -367,13 +537,16 @@ mod tests {
             let _up = renumbering(ids, Way::Up);
             Slot::read(&mut Reader::new(&sent)).unwrap().unwrap()
         };
-        assert_eq!(stack.item, 656);
+        assert_eq!(stack.item, bridge.item.up(656).unwrap());
         // Templates, the item first: the diamonds without the color, then no item.
         assert_eq!(
             stack.added,
             [
-                (77, Component::Raw(vec![2, 1, 0xf4, 0x07, 2, 0, 0, 0])),
-                (25, Component::Raw(vec![0xee, 0x07, 1, 0, 0])),
+                (
+                    bridge.data_component_type.up(77).unwrap(),
+                    Component::Raw(vec![2, 1, 0x8b, 0x08, 2, 0, 0, 0]),
+                ),
+                (25, Component::Raw(vec![0x85, 0x08, 1, 0, 0])),
             ]
         );
     }
@@ -383,17 +556,19 @@ mod tests {
         use crate::buf::{Codec, Reader, Writer};
         use crate::item::{Slot, Stack};
         let ids = crate::adapter::ServerVersion::V26_2.ids().unwrap();
-        // Three diamonds as a 26.2 server sends them: item 926, no components.
+        let bridge = &super::super::v26_3_ids::IDS;
+        let diamond = bridge.item.up(1012).unwrap();
+        // Three diamonds as a 26.2 server sends them: item 926 -> 1012 in 26.3 -> pinned.
         let sent = [3, 0x9e, 0x07, 0, 0];
         let stack = {
             let _up = renumbering(ids, Way::Up);
             Slot::read(&mut Reader::new(&sent)).unwrap().unwrap()
         };
-        assert_eq!((stack.item, stack.count), (1012, 3));
+        assert_eq!((stack.item, stack.count), (diamond, 3));
         let mut w = Writer::new();
         {
             let _down = renumbering(ids, Way::Down);
-            Slot::write(&Some(Stack::new(1012, 3)), &mut w);
+            Slot::write(&Some(Stack::new(diamond, 3)), &mut w);
         }
         assert_eq!(w.data, sent);
     }

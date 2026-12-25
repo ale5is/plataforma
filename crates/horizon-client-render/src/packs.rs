@@ -14,7 +14,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-/// SharedConstants resource pack format of 26.3 (major, minor).
+/// SharedConstants resource pack format of the pinned Minecraft version (major, minor).
 pub const RESOURCE_FORMAT: (i64, i64) = horizon_core::version::RESOURCE_PACK_FORMAT;
 
 #[derive(Clone, Debug)]
@@ -1393,15 +1393,17 @@ mod tests {
     #[test]
     fn compatibility_ranges() {
         let v = |s: &str| serde_json::from_str::<serde_json::Value>(s).unwrap();
-        assert!(compatible(&v(
-            r#"{"pack":{"min_format":97,"max_format":98}}"#
-        )));
-        assert!(compatible(&v(
-            r#"{"pack":{"min_format":[97,0],"max_format":[97,1]}}"#
-        )));
-        assert!(!compatible(&v(
-            r#"{"pack":{"min_format":[97,2],"max_format":99}}"#
-        )));
+        let format = horizon_core::RESOURCE_PACK_FORMAT.0;
+        assert!(compatible(&v(&format!(
+            r#"{{"pack":{{"min_format":{format},"max_format":{format}}}}}"#
+        ))));
+        assert!(compatible(&v(&format!(
+            r#"{{"pack":{{"min_format":[{format},0],"max_format":[{format},1]}}}}"#
+        ))));
+        assert!(!compatible(&v(&format!(
+            r#"{{"pack":{{"min_format":[{format},2],"max_format":{}}}}}"#,
+            format + 1
+        ))));
         assert!(!compatible(&v(r#"{"pack":{"pack_format":34}}"#)));
         assert_eq!(
             component(&v(r#"["a",{"text":"b","color":"red"}]"#)).plain(),
@@ -1800,20 +1802,26 @@ mod tests {
     #[test]
     fn overlays_and_filters() {
         let v = |s: &str| serde_json::from_str::<serde_json::Value>(s).unwrap();
-        let meta = v(r#"{"overlays":{"entries":[
-            {"formats":[90,96],"directory":"old"},
-            {"formats":{"min_inclusive":97,"max_inclusive":97},"directory":"new"},
-            {"min_format":97,"max_format":[97,5],"directory":"also"},
-            {"formats":50,"directory":"no"}]}}"#);
+        let format = horizon_core::RESOURCE_PACK_FORMAT.0;
+        let old_max = format - 1;
+        let meta = v(&format!(
+            r#"{{"overlays":{{"entries":[
+                {{"formats":[90,{old_max}],"directory":"old"}},
+                {{"formats":{{"min_inclusive":{format},"max_inclusive":{format}}},"directory":"new"}},
+                {{"min_format":{format},"max_format":[{format},5],"directory":"also"}},
+                {{"formats":50,"directory":"no"}}]}}}}"#
+        ));
         assert_eq!(overlays_of(&meta), ["new", "also"]);
         // Only one plain folder of the pack, as vanilla's DIR_VALIDATOR has it.
-        let meta = v(r#"{"overlays":{"entries":[
-            {"formats":97,"directory":".."},
-            {"formats":97,"directory":"../outside"},
-            {"formats":97,"directory":"/etc"},
-            {"formats":97,"directory":"a/b"},
-            {"formats":97,"directory":"C:"},
-            {"formats":97,"directory":"ok_1.21-x"}]}}"#);
+        let meta = v(&format!(
+            r#"{{"overlays":{{"entries":[
+                {{"formats":{format},"directory":".."}},
+                {{"formats":{format},"directory":"../outside"}},
+                {{"formats":{format},"directory":"/etc"}},
+                {{"formats":{format},"directory":"a/b"}},
+                {{"formats":{format},"directory":"C:"}},
+                {{"formats":{format},"directory":"ok_1.21-x"}}]}}}}"#
+        ));
         assert_eq!(overlays_of(&meta), ["ok_1.21-x"]);
         let base = std::env::temp_dir().join(format!("horizon-packs-ov-{}", std::process::id()));
         let _ = fs::remove_dir_all(&base);
@@ -1832,13 +1840,10 @@ mod tests {
         let dir = base.join("packs/P");
         fs::create_dir_all(dir.join("new/assets/minecraft/textures/block")).unwrap();
         fs::create_dir_all(dir.join("old/assets/minecraft/textures/block")).unwrap();
-        fs::write(
-            dir.join("pack.mcmeta"),
-            br#"{"pack":{"description":"p","pack_format":97},
-            "overlays":{"entries":[{"formats":97,"directory":"new"},{"formats":1,"directory":"old"}]},
-            "filter":{"block":[{"path":"textures/block/dirt\\.png"}]}}"#,
-        )
-        .unwrap();
+        let pack_meta = format!(
+            r#"{{"pack":{{"description":"p","pack_format":{format}}},"overlays":{{"entries":[{{"formats":{format},"directory":"new"}},{{"formats":1,"directory":"old"}}]}},"filter":{{"block":[{{"path":"textures/block/dirt\\.png"}}]}}}}"#
+        );
+        fs::write(dir.join("pack.mcmeta"), pack_meta).unwrap();
         fs::write(
             dir.join("new/assets/minecraft/textures/block/stone.png"),
             b"overlay",

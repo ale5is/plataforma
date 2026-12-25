@@ -1239,17 +1239,13 @@ mod tests {
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(path, t).unwrap();
         };
-        write(
-            "fns",
-            "pack.mcmeta",
-            r#"{"pack":{"min_format":121,"max_format":121}}"#,
+        let data_pack_format = horizon_core::DATA_PACK_FORMAT.0;
+        let current_meta = format!(
+            r#"{{"pack":{{"min_format":{data_pack_format},"max_format":{data_pack_format}}}}}"#
         );
+        write("fns", "pack.mcmeta", &current_meta);
         write("fns", "data/x/function/f.mcfunction", "say hi");
-        write(
-            "off",
-            "pack.mcmeta",
-            r#"{"pack":{"min_format":121,"max_format":121}}"#,
-        );
+        write("off", "pack.mcmeta", &current_meta);
         std::fs::create_dir_all(&dir).unwrap();
         let mut zip = zip::ZipWriter::new(std::fs::File::create(dir.join("old.zip")).unwrap());
         zip.start_file("pack.mcmeta", zip::write::SimpleFileOptions::default())

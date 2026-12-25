@@ -1246,7 +1246,8 @@ impl Launcher {
 
     /// A player's face, from the default skin their UUID picks (the server knows no other).
     pub(super) fn head(&mut self, uuid: &str, size: f32) -> Div {
-        let resources = servers::game_files(&servers::runtime_root(), "26.3");
+        let resources =
+            servers::game_files(&servers::runtime_root(), horizon_core::VANILLA_VERSION);
         let face = self
             .servers
             .faces

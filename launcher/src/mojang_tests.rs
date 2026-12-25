@@ -28,7 +28,7 @@ fn mojang() -> (Pins, HashMap<String, Vec<u8>>) {
     }})
     .to_string();
     let manifest = serde_json::json!({
-        "id": "26.3",
+        "id": "26.4.1",
         "assetIndex": {"id": "34", "sha1": sha1_hex(index.as_bytes()),
                        "url": "https://piston-meta.mojang.com/v1/packages/i/34.json"},
         "downloads": {"client": {"sha1": sha1_hex(CLIENT), "size": CLIENT.len(), "url": "https://piston-data.mojang.com/client.jar"}},
@@ -44,7 +44,7 @@ fn mojang() -> (Pins, HashMap<String, Vec<u8>>) {
     })
     .to_string();
     let pins = Pins::read(&serde_json::json!({"minecraft": {
-        "version": "26.3",
+        "version": "26.4.1",
         "client_sha1": sha1_hex(CLIENT),
         "manifest_sha1": sha1_hex(manifest.as_bytes()),
     }}))
@@ -58,7 +58,7 @@ fn mojang() -> (Pins, HashMap<String, Vec<u8>>) {
     let files = HashMap::from([
         (
             format!(
-                "https://piston-meta.mojang.com/v1/packages/{}/26.3.json",
+                "https://piston-meta.mojang.com/v1/packages/{}/26.4.1.json",
                 sha1_hex(manifest.as_bytes())
             ),
             manifest.into_bytes(),
@@ -126,7 +126,7 @@ fn an_owner_gets_the_official_layout_with_this_systems_libraries() {
     )
     .unwrap();
     assert_eq!(
-        fs::read(dir.join("versions/26.3/26.3.jar")).unwrap(),
+        fs::read(dir.join("versions/26.4.1/26.4.1.jar")).unwrap(),
         CLIENT
     );
     let libraries = dir.join("libraries/org/fake");
@@ -152,7 +152,7 @@ fn an_owner_gets_the_official_layout_with_this_systems_libraries() {
     assert!(!asked.iter().any(|u| u.contains("windows")));
     assert_eq!(
         logged.lock().unwrap()[1],
-        "Downloading Minecraft 26.3 from Mojang: the game and 3 libraries"
+        "Downloading Minecraft 26.4.1 from Mojang: the game and 3 libraries"
     );
 
     // Found like any launcher's folder, as it is; a second download fetches nothing.
@@ -230,7 +230,7 @@ fn a_file_that_is_not_the_pinned_one_stops_the_download() {
         error.starts_with("https://piston-data.mojang.com/client.jar is not the one Horizon pins"),
         "{error}"
     );
-    assert!(!dir.join("versions/26.3/26.3.jar").exists());
+    assert!(!dir.join("versions/26.4.1/26.4.1.jar").exists());
     fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -255,7 +255,7 @@ fn missing_sounds_are_a_line_in_the_log_not_an_error() {
         &|line| logged.lock().unwrap().push(line),
     )
     .unwrap();
-    assert!(dir.join("versions/26.3/26.3.jar").is_file());
+    assert!(dir.join("versions/26.4.1/26.4.1.jar").is_file());
     let last = logged.lock().unwrap().last().cloned().unwrap();
     assert!(
         last.starts_with("The sounds could not all be downloaded:")
@@ -406,7 +406,7 @@ fn a_file_of_another_size_than_mojang_lists_is_refused() {
         )),
         "{error}"
     );
-    assert!(!dir.join("versions/26.3/26.3.jar").exists());
+    assert!(!dir.join("versions/26.4.1/26.4.1.jar").exists());
     fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -430,7 +430,7 @@ fn a_cancelled_download_goes_on_where_it_stopped() {
     let error = download(&pins, &dir, "linux", 1, &fetch, &cancel, &|_| {}).unwrap_err();
     assert_eq!(error, CANCELLED);
     assert_eq!(
-        fs::read(dir.join("versions/26.3/26.3.jar")).unwrap(),
+        fs::read(dir.join("versions/26.4.1/26.4.1.jar")).unwrap(),
         CLIENT
     );
     assert!(!dir.join("libraries").exists());
@@ -451,7 +451,7 @@ fn a_cancelled_download_goes_on_where_it_stopped() {
     assert!(
         !asked
             .iter()
-            .any(|u| u.ends_with("client.jar") || u.ends_with("26.3.json")),
+            .any(|u| u.ends_with("client.jar") || u.ends_with("26.4.1.json")),
         "{asked:#?}"
     );
     assert_eq!(asked.len(), 6, "{asked:#?}");

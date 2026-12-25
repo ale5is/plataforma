@@ -7,7 +7,7 @@ fn biomes() -> Biomes {
         .map(std::path::PathBuf::from)
         .unwrap_or_else(|| {
             std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../../.local/horizon-client/26.3")
+                .join("../../.local/horizon-client/26.4.1")
         });
     Biomes::load(&root).unwrap()
 }
@@ -26,7 +26,7 @@ fn filled(cx: i32, cz: i32, biome: u16) -> Chunk {
 }
 
 #[test]
-#[ignore = "requires prepared 26.3 resources (HORIZON_MESH_TEST_RESOURCES or .local/horizon-client/26.3)"]
+#[ignore = "requires prepared 26.4.1 resources (HORIZON_MESH_TEST_RESOURCES or .local/horizon-client/26.4.1)"]
 fn one_biome_shortcut_blends_like_the_full_square() {
     let biomes = biomes();
     let desert = biomes.id("minecraft:desert");

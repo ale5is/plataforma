@@ -1,11 +1,11 @@
 //! Speaking to servers of an older release: the first layer of the native protocol adapter (roadmap
-//! `older-servers`). Horizon's packets are 26.3's; a server on another protocol numbers them differently.
+//! `older-servers`). Horizon's packets are 26.4.1's; a server on another protocol numbers them differently.
 //! This maps packet ids per connection state, both ways; a [`Session`] follows one connection's states
 //! and renumbers what goes through it. [`ids`] renumbers the registry ids inside packets as the shared
-//! readers decode them, and `translate` rewrites the packets whose layout changed. An older version is
-//! translated a release at a time (26.1 to 26.2, then 26.2 to 26.3), with its ids mapped straight to the
-//! pinned ones.
+//! readers decode them, and `translate` rewrites the packets whose layout changed. Releases older than
+//! 26.3 compose their registry and packet maps through 26.3 before reaching pinned 26.4.1 numbering.
 pub mod ids;
+pub mod pinned_ids;
 pub mod session;
 mod translate;
 pub mod v1_21_10;
@@ -16,6 +16,10 @@ pub mod v26_1_2;
 mod v26_1_2_ids;
 pub mod v26_2;
 mod v26_2_ids;
+pub mod v26_3;
+mod v26_3_ids;
+pub mod v26_4;
+mod v26_4_ids;
 
 pub use session::Session;
 
@@ -30,6 +34,8 @@ pub enum ServerVersion {
     /// The pinned version ([`crate::PROTOCOL_VERSION`]): nothing to translate.
     #[default]
     Current,
+    V26_4,
+    V26_3,
     V26_2,
     /// 26.1, 26.1.1 and 26.1.2: one protocol.
     V26_1,
@@ -40,8 +46,10 @@ pub enum ServerVersion {
 
 impl ServerVersion {
     /// Newest first.
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 7] = [
         Self::Current,
+        Self::V26_4,
+        Self::V26_3,
         Self::V26_2,
         Self::V26_1,
         Self::V1_21_11,
@@ -58,6 +66,8 @@ impl ServerVersion {
     pub fn protocol(self) -> i32 {
         match self {
             Self::Current => crate::PROTOCOL_VERSION,
+            Self::V26_4 => v26_4::PROTOCOL,
+            Self::V26_3 => v26_3::PROTOCOL,
             Self::V26_2 => v26_2::PROTOCOL,
             Self::V26_1 => v26_1_2::PROTOCOL,
             Self::V1_21_11 => v1_21_11::PROTOCOL,
@@ -69,6 +79,8 @@ impl ServerVersion {
     pub fn name(self) -> &'static str {
         match self {
             Self::Current => crate::GAME_VERSION,
+            Self::V26_4 => v26_4::NAME,
+            Self::V26_3 => v26_3::NAME,
             Self::V26_2 => v26_2::NAME,
             Self::V26_1 => "26.1",
             Self::V1_21_11 => v1_21_11::NAME,
@@ -110,15 +122,13 @@ impl ServerVersion {
             stacks_in_components: true,
             ..BEFORE_26_3
         };
-        static V26_2: ids::Ids = ids::Ids {
-            quirks: BEFORE_26_3,
-            ..v26_2_ids::IDS
-        };
-        static V26_1: ids::Ids = ids::Ids {
-            quirks: BEFORE_26_3,
-            ..v26_1_2_ids::IDS
-        };
-        static V1_21_11: ids::Ids = ids::Ids {
+        static V26_4: ids::Ids = v26_4_ids::IDS;
+        static V26_3: ids::Ids = v26_3_ids::IDS;
+        static V26_2: ids::Ids =
+            ids::Ids::through_26_3(&v26_2_ids::IDS, &v26_3_ids::IDS, BEFORE_26_3);
+        static V26_1: ids::Ids =
+            ids::Ids::through_26_3(&v26_1_2_ids::IDS, &v26_3_ids::IDS, BEFORE_26_3);
+        static V1_21_11_OLD: ids::Ids = ids::Ids {
             quirks: BEFORE_26_1,
             // 26.1 registered the cat, cow, pig and chicken sound variants among the others.
             entity_data_serializer: ids::Remap::Runs {
@@ -139,7 +149,9 @@ impl ServerVersion {
             },
             ..v1_21_11_ids::IDS
         };
-        static V1_21_10: ids::Ids = ids::Ids {
+        static V1_21_11: ids::Ids =
+            ids::Ids::through_26_3(&V1_21_11_OLD, &v26_3_ids::IDS, BEFORE_26_1);
+        static V1_21_10_OLD: ids::Ids = ids::Ids {
             quirks: BEFORE_26_1,
             // As 1.21.11's, without the zombie nautilus variant 1.21.11 added after the chicken's.
             entity_data_serializer: ids::Remap::Runs {
@@ -160,8 +172,12 @@ impl ServerVersion {
             },
             ..v1_21_10_ids::IDS
         };
+        static V1_21_10: ids::Ids =
+            ids::Ids::through_26_3(&V1_21_10_OLD, &v26_3_ids::IDS, BEFORE_26_1);
         match self {
             Self::Current => None,
+            Self::V26_4 => Some(&V26_4),
+            Self::V26_3 => Some(&V26_3),
             Self::V26_2 => Some(&V26_2),
             Self::V26_1 => Some(&V26_1),
             Self::V1_21_11 => Some(&V1_21_11),
@@ -170,19 +186,44 @@ impl ServerVersion {
     }
 
     fn map(self, state: State, direction: Direction, id: i32) -> Option<i32> {
-        let table = match (self, direction) {
-            (Self::Current, _) => return Some(id),
-            (Self::V26_2, Direction::Clientbound) => v26_2::clientbound(state),
-            (Self::V26_2, Direction::Serverbound) => v26_2::serverbound(state),
-            (Self::V26_1, Direction::Clientbound) => v26_1_2::clientbound(state),
-            (Self::V26_1, Direction::Serverbound) => v26_1_2::serverbound(state),
-            (Self::V1_21_11, Direction::Clientbound) => v1_21_11::clientbound(state),
-            (Self::V1_21_11, Direction::Serverbound) => v1_21_11::serverbound(state),
-            (Self::V1_21_10, Direction::Clientbound) => v1_21_10::clientbound(state),
-            (Self::V1_21_10, Direction::Serverbound) => v1_21_10::serverbound(state),
+        let table = |version: Self| match (version, direction) {
+            (Self::Current, _) => None,
+            (Self::V26_4, Direction::Clientbound) => Some(v26_4::clientbound(state)),
+            (Self::V26_4, Direction::Serverbound) => Some(v26_4::serverbound(state)),
+            (Self::V26_3, Direction::Clientbound) => Some(v26_3::clientbound(state)),
+            (Self::V26_3, Direction::Serverbound) => Some(v26_3::serverbound(state)),
+            (Self::V26_2, Direction::Clientbound) => Some(v26_2::clientbound(state)),
+            (Self::V26_2, Direction::Serverbound) => Some(v26_2::serverbound(state)),
+            (Self::V26_1, Direction::Clientbound) => Some(v26_1_2::clientbound(state)),
+            (Self::V26_1, Direction::Serverbound) => Some(v26_1_2::serverbound(state)),
+            (Self::V1_21_11, Direction::Clientbound) => Some(v1_21_11::clientbound(state)),
+            (Self::V1_21_11, Direction::Serverbound) => Some(v1_21_11::serverbound(state)),
+            (Self::V1_21_10, Direction::Clientbound) => Some(v1_21_10::clientbound(state)),
+            (Self::V1_21_10, Direction::Serverbound) => Some(v1_21_10::serverbound(state)),
         };
-        let mapped = *table.get(usize::try_from(id).ok()?)?;
-        mapped.map(i32::from)
+        let read = |table: &[Option<u8>], id: i32| {
+            table
+                .get(usize::try_from(id).ok()?)
+                .copied()
+                .flatten()
+                .map(i32::from)
+        };
+        let pinned_bridge = match direction {
+            Direction::Clientbound => v26_3::clientbound(state),
+            Direction::Serverbound => v26_3::serverbound(state),
+        };
+        match self {
+            Self::Current => Some(id),
+            Self::V26_4 | Self::V26_3 => read(table(self)?, id),
+            Self::V26_2 | Self::V26_1 | Self::V1_21_11 | Self::V1_21_10 => match direction {
+                Direction::Clientbound => {
+                    read(table(self)?, id).and_then(|mid| read(pinned_bridge, mid))
+                }
+                Direction::Serverbound => {
+                    read(pinned_bridge, id).and_then(|mid| read(table(self)?, mid))
+                }
+            },
+        }
     }
 
     /// A packet body (VarInt id + payload) Horizon sends, renumbered for this version's server. `None`
@@ -240,9 +281,54 @@ mod tests {
     }
 
     #[test]
-    fn renumbered_clientbound_play_packets_reach_their_26_3_ids() {
+    fn protocol_26_3_and_26_4_use_their_correct_login_wire_layouts() {
+        assert_eq!(
+            ServerVersion::from_protocol(777),
+            Some(ServerVersion::V26_3)
+        );
+        assert_eq!(
+            ServerVersion::from_protocol(778),
+            Some(ServerVersion::V26_4)
+        );
+        assert!(ServerVersion::V26_3.at_most(ServerVersion::V26_4));
+        assert!(!ServerVersion::V26_4.at_most(ServerVersion::V26_3));
+
+        // 26.3's RSA Encryption Request and compression share the 26.4.1
+        // Key and SetupCompression slots; the client handles their old payloads.
+        let v3 = ServerVersion::V26_3;
+        assert_eq!(
+            v3.clientbound_id(State::Login, 1),
+            Some(ids::login::clientbound::KEY)
+        );
+        assert_eq!(
+            v3.clientbound_id(State::Login, 3),
+            Some(ids::login::clientbound::SETUP_COMPRESSION)
+        );
+        assert_eq!(
+            v3.serverbound_id(State::Login, ids::login::serverbound::KEY),
+            Some(1)
+        );
+
+        // 26.4 already speaks the modern X25519 login packet layout.
+        let v4 = ServerVersion::V26_4;
+        assert_eq!(
+            v4.clientbound_id(State::Login, ids::login::clientbound::KEY),
+            Some(ids::login::clientbound::KEY)
+        );
+        assert_eq!(
+            v4.clientbound_id(State::Login, ids::login::clientbound::APPLY_OPTIONS),
+            Some(ids::login::clientbound::APPLY_OPTIONS)
+        );
+        assert_eq!(
+            v4.clientbound_id(State::Configuration, 21),
+            Some(ids::configuration::clientbound::COMMANDS)
+        );
+    }
+
+    #[test]
+    fn renumbered_clientbound_play_packets_reach_the_pinned_26_4_1_ids() {
         let v = ServerVersion::V26_2;
-        // keep_alive 44 -> 45, login 49 -> 50, respawn 82 -> 84, clear_dialog 139 -> 142.
+        // These cross both adapter hops: 26.2 -> 26.3 -> pinned 26.4.1.
         assert_eq!(
             v.clientbound_id(State::Play, 44),
             Some(ids::play::clientbound::KEEP_ALIVE)

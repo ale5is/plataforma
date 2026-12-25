@@ -23,7 +23,7 @@ why Java jars cannot run in Horizon, so we port instead). The ATM10 inventory be
    ▼
  dependency order (libraries first, then the mods that need them)
    │
-   ├─ carry-over (mechanical, no agent): assets/ + data/ upgraded to 26.3 formats,
+   ├─ carry-over (mechanical, no agent): assets/ + data/ upgraded to Minecraft 26.4.1-compatible formats,
    │    block and item registrations from the oracle's facts export  →  <mod>.hmod
    ├─ port (one agent per mod, tiers logic and up): a Rust native mod (a horizon-mixins
    │    bundle), iterating until its harness passes                  →  <mod>.hnmod
@@ -155,7 +155,7 @@ with advice if needed.
 
 ## What packs need, and what runs today
 
-Content mods (`.hmod`, API 0.2) carry data: blocks, items, and everything in the 26.3 data-pack and resource-pack
+Content mods (`.hmod`, API 0.2) carry data: blocks, items, and everything in the 26.4.1 data-pack and resource-pack
 formats ([mods.md](mods.md#content-mods-api-02)). Behaviour that needs code is not a content-mod feature: it is
 written as a native mod ([native-mods.md](native-mods.md)), one per ported mod. The "Planned in" column keeps the
 order of the original plan; for the rows planned for 0.3 and later, a native mod hooks the game's code instead of
@@ -166,7 +166,7 @@ using the "Shape" column. What a content pack needs:
 | Block registry: ids, states, properties, shapes, sounds, light | — | data and up (all 331) | **0.2** | declared in `data/<mod>/horizon/block/*.json`, each from a vanilla *template* block (below) |
 | Item registry, block items | — | data and up | **0.2** | `data/<mod>/horizon/item/*.json`, from a vanilla template item |
 | Mob effect registry: category, colour, icon, name | — | data and up | **0.2** | `data/<mod>/horizon/mob_effect/*.json` ([mods.md](mods.md#content-mods-api-02)); no tick behaviour yet: that needs native hook points |
-| Recipes, loot tables, tags, advancements, lang, blockstates, models, textures, sounds in the mod's namespace | vanilla namespace only | data and up | **0.2** | the 26.3 data-pack and resource-pack formats, as they are |
+| Recipes, loot tables, tags, advancements, lang, blockstates, models, textures, sounds in the mod's namespace | vanilla namespace only | data and up | **0.2** | the 26.4.1 data-pack and resource-pack formats, as they are |
 | Worldgen JSON: features, structures, template pools, processors, structure NBT, biome additions | vanilla bundle only | about 30 data-tier structure and biome mods | 0.2.x | carried into the `worldgen/` bundle |
 | Block and item behaviour callbacks: use, place, break, attack, random tick, scheduled tick, neighbour change, entity inside | — | logic and up (253) | **0.3** | `server` interface; hooks per registered id, budgeted |
 | Server events, typed commands, game rules | — | logic and up, server-only (11) | **0.3** | `server` interface |
@@ -196,10 +196,10 @@ ruby.hmod
 ├── horizon-mod.toml          id = "ruby", api = "0.2", side = "both", capabilities = ["registries"]
 ├── data/ruby/horizon/block/ruby_block.json
 ├── data/ruby/horizon/item/ruby.json
-├── data/ruby/recipe/ruby_block.json            (26.3 data-pack formats)
+├── data/ruby/recipe/ruby_block.json            (26.4.1 data-pack format 129)
 ├── data/ruby/loot_table/blocks/ruby_block.json
 ├── data/minecraft/tags/block/mineable/pickaxe.json   (adds to a vanilla tag)
-├── assets/ruby/blockstates/ruby_block.json     (26.3 resource-pack formats)
+├── assets/ruby/blockstates/ruby_block.json     (26.4.1 resource-pack format 104.0)
 ├── assets/ruby/models/block/ruby_block.json
 ├── assets/ruby/items/ruby.json
 ├── assets/ruby/textures/block/ruby_block.png
@@ -309,7 +309,7 @@ inspected:
 ├── inventory.json            per mod: metadata, licence, census, class, tier, deps, layer
 ├── jars/                     the user's own jars (copied or linked from their instance), never uploaded
 ├── mods/<id>/
-│   ├── carry/                assets/ + data/ upgraded to 26.3
+│   ├── carry/                assets/ + data/ upgraded to 26.4.1-compatible formats
 │   ├── oracle/               facts, registries and traces exported from the Java oracle
 │   ├── port/                 the agent's Rust crate (tiers logic and up)
 │   ├── harness/              per-mod harness results and logs
@@ -352,7 +352,7 @@ play. Enable packs in the game's Resource Packs screen; importing never changes 
 
 Paths must stay within staging, links are refused, and one import is limited to 65,536 resource files and
 512 MiB of resource bytes (including both override layers). Indexed downloads are limited to 512 MiB each.
-These checks use synthetic packs and temporary profiles; in-game rendering still needs Minecraft 26.3 prepared
+These checks use synthetic packs and temporary profiles; in-game rendering still needs Minecraft 26.4.1 prepared
 resources and has not been verified for this local batch.
 
 `check <jar> <out>` takes one mod jar on its own, as the launcher's mod browser installs it
@@ -398,7 +398,7 @@ and JSON that does not parse. Vanilla skips them one by one. A vanilla or conven
 with `"replace": true` is carried as it is: the game honours it as a data pack's, with a warning
 (docs/mods.md); Towns and Towers' seven `minecraft:has_structure/*` biome tags are such.
 A byte-order mark is dropped. For ATM10's 42 mods that is 6 files in 4 mods, and the 42 load as
-carried. No class file is copied. It upgrades from 1.21.1 to 26.3: vanilla-type recipes (ingredients), loot tables
+carried. No class file is copied. It upgrades from 1.21.1 to 26.4.1: vanilla-type recipes (ingredients), loot tables
 (`conditions` lists become one `condition`, `functions` become `modifier`, kinds move to `type`,
 tool matches on silk touch or shears become `minecraft:tool/can_silk_touch` and
 `minecraft:tool/can_shear`, and number providers written as a bare `{"min", "max"}` get
@@ -407,8 +407,8 @@ a bare range as uniform and 26.3 refuses it: 304 of ATM10's carried tables have 
 counts, enchantment levels), and before the carry typed them their chests came out empty or short.
 
 A jar classified as content/data with no classes, a `pack.mcmeta` and data files is installed as a
-data pack when the pack targets Minecraft 26.2 or 26.3. A 26.2 pack is upgraded to 26.3 format;
-26.3 packs are copied as they are. They live in `<work>/home/new-world-datapacks/` and the game
+data pack when the pack targets Minecraft 26.2, 26.3 or 26.4.1. Older packs are upgraded to the
+26.4.1 data-pack format (129); 26.4.1 packs are copied as they are. They live in `<work>/home/new-world-datapacks/` and the game
 adds them to worlds created in that profile. Existing worlds keep their original data-pack list.
 These jars are excluded from the carried-mod folders, so they load once as data packs. Failed
 installs appear in the coverage report and do not count as available to new worlds.
@@ -485,7 +485,7 @@ API feature exists. Cycles (rare: optional mutual integrations) are broken at op
 Mechanical, the same for every mod, and no agent:
 
 1. Extract `assets/` and `data/` from the jar into `mods/<id>/carry/`.
-2. **Upgrade to 26.3.** ATM10 is 1.21.1 and Horizon is 26.3. Item models moved to `items/`
+2. **Upgrade to 26.4.1.** ATM10 is 1.21.1 and Horizon is 26.4.1. Item models moved to `items/`
    (1.21.4), recipe ingredients and results changed shape (1.21.2), some definitions moved to
    files of their own, and some registries and tags were renamed. The upgrader is a table of these changes generated from
    vanilla's own datafixers and pack-format notes, applied per file. A file it cannot upgrade
@@ -820,7 +820,7 @@ through the step-4 upgrader and compares only the mod's own ids and effects.
 
 ```
 python3 tools/neoforge_oracle.py export --jars <mods> --deps <their libraries> --out <work>/oracle/facts.json
-cargo run -p horizon-port-pack -- carry <work> --resources .local/horizon-client/26.3
+cargo run -p horizon-port-pack -- carry <work> --resources .local/horizon-client/26.4.1
 python3 tools/mod_port_harness.py --work <work>      # or --jars/--deps to export first
 ```
 
@@ -946,7 +946,7 @@ Two comparisons, both published:
 
 "10x" is claimed per metric only where the same-content ratio reaches it over the repeats'
 confidence interval. Other ratios are reported as they come out. Caveat (in every report):
-the pack runs Minecraft 1.21.1 and Horizon runs 26.3, so the vanilla parts differ by a few
+the pack runs Minecraft 1.21.1 and Horizon runs 26.4.1, so the vanilla parts differ by a few
 versions.
 
 ### Measured: six ported mods against the same mods on NeoForge
@@ -978,7 +978,7 @@ runners kept the machine's load average between 30 and 56 on 14 threads, so the 
 intervals are as wide as the means (`perf_bench.py --table`); Horizon's frames are paced near
 the display's 144 Hz at 8 chunks; Horizon's title time includes building the content overlay
 (about 5 s for six mods; it was rebuilt on every start then, and is kept for later starts now);
-and the pack runs 1.21.1 against Horizon's 26.3.
+and the pack runs 1.21.1 against Horizon's 26.4.1.
 A quiet rerun with more games is the next measurement.
 
 **Where the RAM goes (2026-10-17).** RSS overstates it on macOS. `ps` counts pages the allocator
@@ -1140,7 +1140,7 @@ What is missing, ranked by how much a player notices:
 2026-10-22, Mac mini M4 Pro (offscreen, a debug launcher, release-profile `horizon-port-pack` and game), while
 other sessions kept the CPU at 85 to 93 %, so times are upper bounds. The two Modrinth packs were imported with
 `horizon-launcher mods install <slug>` (the browser's Import), ATM10 from its CurseForge zip with `modpack import`
-(CurseForge support is coming soon), then each ported with `--resources` for 26.3 and opened as a survival
+(CurseForge support is coming soon), then each ported with `--resources` for 26.4.1 and opened as a survival
 world with every ported mod on (horizon-ctl `launch --dev-mod ...`, from a scratch script).
 
 | Pack | Files | Import | Port | Ported mods | Coverage | Declared | World load (resources) | Crashes |

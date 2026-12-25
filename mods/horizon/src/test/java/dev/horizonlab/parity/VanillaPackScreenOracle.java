@@ -1,7 +1,7 @@
 package dev.horizonlab.parity;
 
 import com.google.gson.*;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.serialization.JsonOps;
 import java.lang.reflect.*;
 import java.nio.charset.StandardCharsets;

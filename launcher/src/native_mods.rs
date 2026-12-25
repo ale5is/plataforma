@@ -3333,7 +3333,7 @@ mod tests {
 
     /// An unpacked `.hnmod`, as the registry ships one (horizon_mods::index::native).
     fn write_native(at: &Path, id: &str, horizon: &str, mixins: &str) {
-        let manifest = serde_json::json!({"schema": 1, "id": id, "version": "0.3.0", "game": "26.3",
+        let manifest = serde_json::json!({"schema": 1, "id": id, "version": "0.3.0", "game": horizon_core::VANILLA_VERSION,
             "horizon": horizon, "mixins": mixins});
         fs::create_dir_all(at.join("mixins").join(id)).unwrap();
         fs::write(at.join(NATIVE_MANIFEST), manifest.to_string()).unwrap();
@@ -4380,9 +4380,9 @@ mod tests {
         let base = "native-test-server-base";
         let version = "native-test-server-cache";
         let source = backend::version_dir(base);
-        fs::create_dir_all(source.join(".local/horizon-client/26.3")).unwrap();
+        fs::create_dir_all(source.join(".local/horizon-client/26.4.1")).unwrap();
         fs::write(
-            source.join(".local/horizon-client/26.3/facts.json"),
+            source.join(".local/horizon-client/26.4.1/facts.json"),
             b"facts",
         )
         .unwrap();
@@ -4431,7 +4431,7 @@ mod tests {
         );
         assert_eq!(fs::read(output.join("native-data/test")).unwrap(), b"baked");
         assert_eq!(
-            fs::read(output.join(".local/horizon-client/26.3/facts.json")).unwrap(),
+            fs::read(output.join(".local/horizon-client/26.4.1/facts.json")).unwrap(),
             b"facts"
         );
         assert!(output.join("native-mods.json").is_file());

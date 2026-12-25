@@ -272,7 +272,7 @@ mod tests {
                 .join(native_mods::INSTALLED)
                 .join(format!("{file}.hnmod"));
             let mut zip = zip::ZipWriter::new(fs::File::create(path).unwrap());
-            let manifest = serde_json::json!({"schema":1,"id":id,"version":"1.2","game":"26.3","horizon":pin,"mixins":pin});
+            let manifest = serde_json::json!({"schema":1,"id":id,"version":"1.2","game":horizon_core::VANILLA_VERSION,"horizon":pin,"mixins":pin});
             let source = format!("[mod]\nid = \"{id}\"\nversion = \"1.2\"\n[compatibility]\nhorizon_revision = \"{pin}\"\n");
             for (name, bytes) in [
                 ("horizon-native.json".into(), manifest.to_string()),
@@ -290,7 +290,7 @@ mod tests {
             "schema": 1,
             "id": "combined",
             "version": "1.2",
-            "game": "26.3",
+            "game": horizon_core::VANILLA_VERSION,
             "horizon": pin,
             "mixins": pin
         });

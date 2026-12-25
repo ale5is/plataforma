@@ -26,9 +26,9 @@
 //! - `port <pack> <work> [--from <folder>] [--resources <prepared>]`: every
 //!   step for the portable mods, as the launcher's "Import modpack" runs it.
 //! - `upgrade-datapack <pack> <out> | --world <world>`: a 26.2 data pack
-//!   (zip or folder) with its world generation rewritten in 26.3's formats
+//!   (zip or folder) with its world generation rewritten for the pinned game
 //!   (`docs/datapack-upgrade.md`), into the folder `<out>`, or into
-//!   `<world>/datapacks/<pack name>-26.3`.
+//!   `<world>/datapacks/<pack name>-<pinned game version>`.
 //!
 //! The work folder belongs to the user: jars and carried-over files stay
 //! there and are never uploaded or committed.
@@ -99,7 +99,9 @@ fn main() -> ExitCode {
                 let out = match &world {
                     Some(world) => {
                         let name = pack.file_stem().unwrap_or_default().to_string_lossy();
-                        world.join("datapacks").join(format!("{name}-26.3"))
+                        world
+                            .join("datapacks")
+                            .join(format!("{name}-{}", horizon_core::VANILLA_VERSION))
                     }
                     None => path(2)?.to_path_buf(),
                 };

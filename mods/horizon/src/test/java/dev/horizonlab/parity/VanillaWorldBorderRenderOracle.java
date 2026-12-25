@@ -6,7 +6,9 @@ import com.mojang.renderpearl.api.buffers.GpuBuffer;
 import com.mojang.renderpearl.api.commands.CommandEncoder;
 import com.mojang.renderpearl.api.commands.RenderPass;
 import com.mojang.renderpearl.api.device.GpuDevice;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.renderpearl.api.textures.GpuSampler;
+import com.mojang.renderpearl.api.textures.GpuTextureView;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 import java.lang.reflect.*;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
@@ -21,7 +23,7 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.DynamicGpuData;
 import net.minecraft.client.renderer.WorldBorderRenderer;
 import net.minecraft.client.renderer.state.level.WorldBorderRenderState;
-import net.minecraft.client.renderer.texture.AbstractTexture;
+import net.minecraft.client.renderer.texture.TextureHandle;
 import net.minecraft.client.renderer.texture.TextureManager;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.Bootstrap;
@@ -115,6 +117,17 @@ public final class VanillaWorldBorderRenderOracle {
         }
     }
 
+    static final TextureHandle TEXTURE = (TextureHandle) proxy(TextureHandle.class, (p, m, a) -> switch (m.getName()) {
+        case "textureView" -> proxy(GpuTextureView.class, VanillaWorldBorderRenderOracle::defaults);
+        case "sampler" -> proxy(GpuSampler.class, VanillaWorldBorderRenderOracle::defaults);
+        default -> defaults(p, m, a);
+    });
+
+    static final class TextureSource extends TextureManager {
+        TextureSource() { super(null); }
+        @Override public TextureHandle getTexture(Identifier id) { return TEXTURE; }
+    }
+
     static JsonArray floats(float... values) {
         var a = new JsonArray();
         for (float v : values) a.add(Float.floatToRawIntBits(v));
@@ -181,10 +194,7 @@ public final class VanillaWorldBorderRenderOracle {
                 put(renderer, WorldBorderRenderer.class, "needsRebuild", true);
                 put(renderer, WorldBorderRenderer.class, "worldBorderBuffer", buffer);
                 put(renderer, WorldBorderRenderer.class, "indices", alloc(indicesType));
-                var textures = alloc(TextureManager.class);
-                var byPath = new HashMap<Identifier, AbstractTexture>();
-                byPath.put(WorldBorderRenderer.FORCEFIELD_LOCATION, alloc(net.minecraft.client.renderer.texture.SimpleTexture.class));
-                put(textures, TextureManager.class, "byPath", byPath);
+                var textures = alloc(TextureSource.class);
                 put(renderer, WorldBorderRenderer.class, "textureManager", textures);
                 var state = new WorldBorderRenderState();
                 var mc = alloc(Minecraft.class);

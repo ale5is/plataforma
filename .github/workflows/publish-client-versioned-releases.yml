@@ -6,6 +6,7 @@ on:
       - main
     paths:
       - ".github/workflows/publish-client-versioned-releases.yml"
+      - "research-lock.json"
   workflow_run:
     workflows:
       - Build and publish PavoHorizon Windows x64 client
@@ -37,6 +38,8 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
+          PINNED_MINECRAFT_VERSION="$(jq -r '.minecraft.version' research-lock.json)"
+          [[ -n "$PINNED_MINECRAFT_VERSION" && "$PINNED_MINECRAFT_VERSION" != "null" ]]
 
           verify_existing_release() {
             local tag="$1"
@@ -68,7 +71,7 @@ jobs:
             read -r version commit product platform architecture minecraft_version < "$dir/build-fields.txt"
             [[ "$version" == "$expected_version" && "$commit" == "$expected_commit" &&
                "$product" == "PavoHorizon" && "$platform" == "windows" &&
-               "$architecture" == "x86_64" && "$minecraft_version" == "26.3" ]] || return 1
+               "$architecture" == "x86_64" && "$minecraft_version" == "$PINNED_MINECRAFT_VERSION" ]] || return 1
           }
 
           publish_artifact() {
@@ -95,7 +98,7 @@ jobs:
               return 1
             }
             [[ "$product" == "PavoHorizon" && "$platform" == "windows" &&
-               "$architecture" == "x86_64" && "$minecraft_version" == "26.3" ]] || {
+               "$architecture" == "x86_64" && "$minecraft_version" == "$PINNED_MINECRAFT_VERSION" ]] || {
               echo "::error::Client package metadata does not match Windows x64 PavoHorizon."
               return 1
             }

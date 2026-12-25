@@ -93,8 +93,8 @@ import net.minecraft.network.protocol.game.ServerboundPlayerLoadedPacket;
 import net.minecraft.network.protocol.handshake.ClientIntent;
 import net.minecraft.network.protocol.handshake.ClientIntentionPacket;
 import net.minecraft.network.protocol.handshake.HandshakeProtocols;
-import net.minecraft.network.protocol.login.ClientboundHelloPacket;
-import net.minecraft.network.protocol.login.ClientboundLoginCompressionPacket;
+import net.minecraft.network.protocol.login.ClientboundKeyPacket;
+import net.minecraft.network.protocol.login.ClientboundSetupCompressionPacket;
 import net.minecraft.network.protocol.login.ClientboundLoginDisconnectPacket;
 import net.minecraft.network.protocol.login.ClientboundLoginFinishedPacket;
 import net.minecraft.network.protocol.login.LoginProtocols;
@@ -102,8 +102,11 @@ import net.minecraft.network.protocol.login.ServerboundHelloPacket;
 import net.minecraft.network.protocol.login.ServerboundKeyPacket;
 import net.minecraft.network.protocol.login.ServerboundLoginAcknowledgedPacket;
 import net.minecraft.server.level.ClientInformation;
-import net.minecraft.util.Crypt;
 import net.minecraft.util.Signer;
+import net.minecraft.util.crypto.PublicPeerInfo;
+import net.minecraft.util.crypto.SessionKeyExchange;
+import net.minecraft.util.crypto.SessionKeys;
+import net.minecraft.util.crypto.StreamCryptoUtils;
 import net.minecraft.world.entity.player.ProfileKeyPair;
 import net.minecraft.world.entity.player.ProfilePublicKey;
 
@@ -319,16 +322,20 @@ public final class SecureChatClient {
             send(new ServerboundHelloPacket(name, UUIDUtil.createOfflinePlayerUUID(name)));
             while (true) {
                 Packet<?> p = read();
-                if (p instanceof ClientboundHelloPacket hello) {
-                    // ClientHandshakePacketListenerImpl.handleHello: join through the session service.
-                    SecretKey secret = Crypt.generateSecretKey();
-                    String hash = new BigInteger(Crypt.digestData(hello.getServerId(), hello.getPublicKey(), secret)).toString(16);
-                    joinSession(hash);
-                    send(new ServerboundKeyPacket(secret, hello.getPublicKey(), hello.getChallenge()));
-                    in = new DataInputStream(new CipherInputStream(socket.getInputStream(), Crypt.getCipher(Cipher.DECRYPT_MODE, secret)));
-                    out = new CipherOutputStream(socket.getOutputStream(), Crypt.getCipher(Cipher.ENCRYPT_MODE, secret));
-                } else if (p instanceof ClientboundLoginCompressionPacket compression) {
-                    threshold = compression.getCompressionThreshold();
+                if (p instanceof ClientboundKeyPacket hello) {
+                    SessionKeyExchange exchange = SessionKeyExchange.createClientSide(
+                        name, SharedConstants.getProtocolVersion(), hello.salt(), hello.shouldAuthenticate());
+                    SessionKeys keys = exchange.createSessionKeys(new PublicPeerInfo(hello.serverKey(), hello.serverId()));
+                    byte[] integrityDigest = keys.computeIntegrityDigest();
+                    StreamCryptoUtils.IVPair ivs = new StreamCryptoUtils.IVGenerator(integrityDigest).generatePair();
+                    if (hello.shouldAuthenticate()) joinSession(keys.computeKeysAuthenticationDigest());
+                    send(new ServerboundKeyPacket(keys.peerInfo(SessionKeyExchange.DEFAULT_CLIENT_SIDE).publicKey(), integrityDigest));
+                    in = new DataInputStream(new CipherInputStream(socket.getInputStream(), StreamCryptoUtils.getCipher(
+                        Cipher.DECRYPT_MODE, keys.inboundStreamKey(SessionKeyExchange.DEFAULT_CLIENT_SIDE), ivs.serverToClient())));
+                    out = new CipherOutputStream(socket.getOutputStream(), StreamCryptoUtils.getCipher(
+                        Cipher.ENCRYPT_MODE, keys.outboundStreamKey(SessionKeyExchange.DEFAULT_CLIENT_SIDE), ivs.clientToServer()));
+                } else if (p instanceof ClientboundSetupCompressionPacket compression) {
+                    threshold = compression.compressionThreshold();
                 } else if (p instanceof ClientboundLoginFinishedPacket finished) {
                     id = finished.gameProfile().id();
                     record("logged in");
@@ -442,7 +449,7 @@ public final class SecureChatClient {
         /** ClientPacketListener.sendChat. */
         void chat(String content) throws Exception {
             Instant now = Instant.now();
-            long salt = Crypt.SaltSupplier.getLong();
+            long salt = new java.security.SecureRandom().nextLong();
             LastSeenMessagesTracker.Update update = lastSeen.generateAndApplyUpdate();
             MessageSignature signature = encoder.pack(new SignedMessageBody(content, now, salt, update.lastSeen()));
             send(new ServerboundChatPacket(content, now, salt, Optional.ofNullable(signature), update.update()));
@@ -451,7 +458,7 @@ public final class SecureChatClient {
         /** A chat whose signature doesn't match its text. */
         void tamperedChat(String content) throws Exception {
             Instant now = Instant.now();
-            long salt = Crypt.SaltSupplier.getLong();
+            long salt = new java.security.SecureRandom().nextLong();
             LastSeenMessagesTracker.Update update = lastSeen.generateAndApplyUpdate();
             MessageSignature signature = encoder.pack(new SignedMessageBody(content + "!", now, salt, update.lastSeen()));
             send(new ServerboundChatPacket(content, now, salt, Optional.ofNullable(signature), update.update()));
@@ -460,7 +467,7 @@ public final class SecureChatClient {
         /** ClientPacketListener.sendCommand for a command with one message argument (none: no signatures). */
         void signedCommand(String command, String argument, String value) throws Exception {
             Instant now = Instant.now();
-            long salt = Crypt.SaltSupplier.getLong();
+            long salt = new java.security.SecureRandom().nextLong();
             LastSeenMessagesTracker.Update update = lastSeen.generateAndApplyUpdate();
             List<ArgumentSignatures.Entry> entries = new ArrayList<>();
             if (argument != null) {

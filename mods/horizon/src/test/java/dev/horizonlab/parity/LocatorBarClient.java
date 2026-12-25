@@ -57,7 +57,7 @@ import net.minecraft.network.protocol.game.ServerboundPlayerLoadedPacket;
 import net.minecraft.network.protocol.handshake.ClientIntent;
 import net.minecraft.network.protocol.handshake.ClientIntentionPacket;
 import net.minecraft.network.protocol.handshake.HandshakeProtocols;
-import net.minecraft.network.protocol.login.ClientboundLoginCompressionPacket;
+import net.minecraft.network.protocol.login.ClientboundSetupCompressionPacket;
 import net.minecraft.network.protocol.login.ClientboundLoginDisconnectPacket;
 import net.minecraft.network.protocol.login.ClientboundLoginFinishedPacket;
 import net.minecraft.network.protocol.login.LoginProtocols;
@@ -446,8 +446,8 @@ public final class LocatorBarClient {
             send(new ServerboundHelloPacket(name, UUIDUtil.createOfflinePlayerUUID(name)));
             while (true) {
                 Packet<?> p = read().packet;
-                if (p instanceof ClientboundLoginCompressionPacket c) {
-                    threshold = c.getCompressionThreshold();
+                if (p instanceof ClientboundSetupCompressionPacket c) {
+                    threshold = c.compressionThreshold();
                 } else if (p instanceof ClientboundLoginFinishedPacket) {
                     send(ServerboundLoginAcknowledgedPacket.INSTANCE);
                     break;

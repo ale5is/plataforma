@@ -1,6 +1,6 @@
 # Horizon native client
 
-`horizon-client` is the playable Rust client for Minecraft Java Edition 26.3.
+`horizon-client` is the playable Rust client for Minecraft Java Edition 26.4.1.
 It streams a world around the player on worker threads, renders every vanilla
 block model with smooth lighting and biome tints, and runs the validated player
 physics, health and hunger at 20 ticks per second. You can mine with vanilla
@@ -39,7 +39,7 @@ and cannot be loaded by this build; see [Alpine's GPU requirements](https://wiki
 Resource preparation needs a **musl-compatible system JDK 25** (including `java` and `javac`). Mojang's bundled
 Linux Java runtime needs glibc. Install JDK 25 from your distribution or another musl-compatible provider,
 set `JAVA_HOME` to that JDK, and check `"$JAVA_HOME/bin/java" -version`. You also need your own Minecraft Java
-Edition 26.3 installation and its server jar. Download the server jar yourself from the `downloads.server.url`
+Edition 26.4.1 installation and its server jar. Download the server jar yourself from the `downloads.server.url`
 in that version's launcher JSON. Horizon's preparer does not download it.
 
 Extract the archive and, inside its folder, run the following with your actual paths:
@@ -47,7 +47,7 @@ Extract the archive and, inside its folder, run the following with your actual p
 ```sh
 ./horizon-prepare --prepare --minecraft-dir /path/to/minecraft --server-jar /path/to/server.jar
 ./horizon-prepare sounds --minecraft-dir /path/to/minecraft
-./horizon-client --resources "$PWD/.local/horizon-client/26.3"
+./horizon-client --resources "$PWD/.local/horizon-client/26.4.1"
 ```
 
 The sounds command copies the sounds from your Minecraft installation's asset store. If that store is
@@ -63,12 +63,12 @@ glibc. An absent musl archive is not a reason to install the glibc archive on a 
 
 Use current stable Rust (1.90+) and JDK 25 (Python 3.10+ only for the development
 harnesses). A checkout never
-downloads the game: resource preparation imports **your own copy** (the 26.3
-client from your official launcher install, and the 26.3 server jar you
+downloads the game: resource preparation imports **your own copy** (the 26.4.1
+client from your official launcher install, and the 26.4.1 server jar you
 downloaded yourself; see [Build from source](../README.md#build-from-source)),
 verifies it against the pinned checksums, runs vanilla's data generator and small
 exporters against those jars, and extracts the jar's assets and data into ignored
-`.local/horizon-client/26.3/`. Sounds (about 380 MB) are copied from your
+`.local/horizon-client/26.4.1/`. Sounds (about 380 MB) are copied from your
 launcher's asset store by `horizon-prepare sounds`, each file checked against the asset
 index's SHA-1. Preparation also tries to replace the JAR's gray 1×1 title panorama
 placeholders with the full textures from that asset store. If the store is missing or
@@ -470,7 +470,7 @@ enables F4, holds Shift to descend, verifies that the camera stops at the terrai
 surface, and exits with Ctrl+Q. The window was visually inspected on Vulkan
 llvmpipe; this is not a hardware performance measurement.
 
-The separate `horizon-assets` crate decodes the pinned 26.3 cuboid model format.
+The separate `horizon-assets` crate decodes the pinned 26.4.1 cuboid model format.
 Its native comparison covers all **2,883 block-model JSON files** in the client
 JAR plus **2,457 synthetic cases**: element bounds, optional geometry, nullable
 children, face UVs and quarter turns, single-axis/Euler rotations, texture

@@ -17,7 +17,6 @@ import tempfile
 import urllib.request
 
 ROOT = Path(__file__).resolve().parents[2]
-VERSION = "26.3"
 USER_AGENT = "PavoHorizon-release-builder/1.0"
 
 
@@ -52,8 +51,12 @@ def safe_relative(value: str) -> Path:
 def main() -> int:
     lock = json.loads((ROOT / "research-lock.json").read_text(encoding="utf-8"))
     pins = lock["minecraft"]
-    if pins["version"] != VERSION:
-        raise RuntimeError(f"Expected pinned Minecraft {VERSION}, found {pins['version']}")
+    version = pins["version"]
+    version_parts = version.split(".") if isinstance(version, str) else []
+    if len(version_parts) != 3 or any(
+        not part.isascii() or not part.isdecimal() for part in version_parts
+    ):
+        raise RuntimeError("research-lock.json has an invalid Minecraft version")
 
     # Fetch the immutable Mojang object named by the canonical lock pin. The live
     # version manifest can point at republished JSON variants (for example, an
@@ -65,14 +68,14 @@ def main() -> int:
     ):
         raise RuntimeError("research-lock.json has an invalid canonical Minecraft manifest SHA-1")
     version_json_url = (
-        f"https://piston-meta.mojang.com/v1/packages/{manifest_sha1}/{VERSION}.json"
+        f"https://piston-meta.mojang.com/v1/packages/{manifest_sha1}/{version}.json"
     )
-    print(f"Fetching pinned Mojang Minecraft {VERSION} metadata…", flush=True)
+    print(f"Fetching pinned Mojang Minecraft {version} metadata…", flush=True)
     version_json_bytes = fetch(version_json_url)
     version_json_sha1 = hashlib.sha1(version_json_bytes).hexdigest()
     if version_json_sha1 != manifest_sha1:
         raise RuntimeError(
-            f"Pinned Mojang {VERSION} version JSON checksum mismatch: "
+            f"Pinned Mojang {version} version JSON checksum mismatch: "
             f"expected {manifest_sha1}, got {version_json_sha1}"
         )
     version_json = json.loads(version_json_bytes)
@@ -84,14 +87,14 @@ def main() -> int:
 
     work = Path(os.environ.get("RUNNER_TEMP", tempfile.gettempdir())) / "pavohorizon-exporter-inputs"
     minecraft = work / "minecraft"
-    version_dir = minecraft / "versions" / VERSION
+    version_dir = minecraft / "versions" / version
     libraries = minecraft / "libraries"
     server_jar = work / "server.jar"
     version_dir.mkdir(parents=True, exist_ok=True)
-    (version_dir / f"{VERSION}.json").write_bytes(version_json_bytes)
+    (version_dir / f"{version}.json").write_bytes(version_json_bytes)
 
     tasks: list[tuple[str, str, Path]] = [
-        (downloads["client"]["url"], downloads["client"]["sha1"], version_dir / f"{VERSION}.jar"),
+        (downloads["client"]["url"], downloads["client"]["sha1"], version_dir / f"{version}.jar"),
         (downloads["server"]["url"], downloads["server"]["sha1"], server_jar),
     ]
     for library in version_json.get("libraries", []):

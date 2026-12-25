@@ -164,7 +164,7 @@ fn gui_glint_matches_pinned_vanilla_atlas_input() {
         batch
     };
     let batch = render(FoilType::Standard);
-    // Real 26.3 SpriteSourceList + SpriteResourceLoader + Stitcher + JOML, over this fixture:
+    // Real 26.4.1 SpriteSourceList + SpriteResourceLoader + Stitcher + JOML, over this fixture:
     // atlas 64x64, book rectangle (1,33)..(17,49). HUD packing above deliberately differs.
     let expected = [
         [-0.5931978, 4.084038],
@@ -411,7 +411,7 @@ fn glint_atlas_reads_prepared_images_and_metadata_together() {
 }
 
 #[test]
-#[ignore = "requires the player's prepared pinned 26.3 resources in HORIZON_TEST_RESOURCES"]
+#[ignore = "requires the player's prepared pinned 26.4.1 resources in HORIZON_TEST_RESOURCES"]
 fn prepared_item_atlas_matches_pinned_vanilla() {
     let root =
         PathBuf::from(std::env::var_os("HORIZON_TEST_RESOURCES").expect("prepared resources"));

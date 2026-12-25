@@ -1435,7 +1435,7 @@ status-heartbeat-interval=0
         assert_eq!(
             reply.unwrap().unwrap(),
             json!({ "jsonrpc": "2.0", "id": null, "result": {
-                "started": false, "version": { "name": "26.3", "protocol": 777 } } })
+                "started": false, "version": { "name": horizon_core::VANILLA_VERSION, "protocol": horizon_core::PROTOCOL_VERSION } } })
         );
     }
 }

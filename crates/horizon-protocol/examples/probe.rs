@@ -6,7 +6,7 @@
 use horizon_protocol::{
     PROTOCOL_VERSION, State,
     connection::Connection,
-    ids,
+    ids, login_client,
     packets::{Empty, configuration as cfg, handshake, login, play},
     registry::{Builtin, Dynamic, ceil_log2},
     servers::parse_address,
@@ -43,17 +43,76 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         })
         .encode(),
     )?;
+    let mut pending_compression = None;
+    let mut pending_keys = None;
     loop {
         let (id, payload) = c.recv()?;
         match login::Clientbound::decode(id, &payload)? {
-            login::Clientbound::Compression(p) => c.set_compression(p.threshold),
+            login::Clientbound::SetupCompression(p) => {
+                pending_compression = Some(p.threshold);
+            }
+            login::Clientbound::Key(p) => {
+                let server_key = horizon_protocol::crypto::public_key_from_der(&p.public_key)?;
+                let exchange = horizon_protocol::crypto::KeyExchange::generate()?;
+                let shared = exchange.agree(&server_key)?;
+                let client_key = exchange.public_key_der();
+                let keys = horizon_protocol::crypto::SessionKeys::derive(
+                    &shared,
+                    horizon_protocol::crypto::SessionInfo {
+                        protocol: c.session_protocol(),
+                        salt: p.salt,
+                        authentication_requested: p.should_authenticate,
+                    },
+                    horizon_protocol::crypto::Peer {
+                        name: &p.server_id,
+                        key_der: &p.public_key,
+                    },
+                    horizon_protocol::crypto::Peer {
+                        name,
+                        key_der: &client_key,
+                    },
+                );
+                if p.should_authenticate {
+                    return Err("protocol_probe only supports offline-mode servers".into());
+                }
+                c.send(
+                    &login::Serverbound::Key(login::ClientKey {
+                        client_key: client_key.to_vec(),
+                        signature: keys.integrity_digest(),
+                    })
+                    .encode(),
+                )?;
+                pending_keys = Some(keys);
+            }
+            login::Clientbound::ApplyOptions(p) => {
+                login_client::apply_connection_options(
+                    &mut c,
+                    p.options,
+                    pending_compression,
+                    pending_keys
+                        .take_if(|_| p.options & horizon_protocol::crypto::OPTION_ENCRYPTION != 0)
+                        .as_ref(),
+                    &login::Serverbound::OptionsApplied(Empty).encode(),
+                )?;
+                if p.options & horizon_protocol::crypto::OPTION_COMPRESSION != 0 {
+                    pending_compression = None;
+                }
+            }
             login::Clientbound::LoginFinished(p) => {
+                login_client::apply_connection_options(
+                    &mut c,
+                    p.options,
+                    pending_compression,
+                    pending_keys
+                        .take_if(|_| p.options & horizon_protocol::crypto::OPTION_ENCRYPTION != 0)
+                        .as_ref(),
+                    &login::Serverbound::LoginAcknowledged(Empty).encode(),
+                )?;
                 println!(
                     "logged in as {} {}",
                     p.profile.name,
                     horizon_protocol::crypto::uuid_string(p.profile.uuid)
                 );
-                c.send(&login::Serverbound::LoginAcknowledged(Empty).encode())?;
                 break;
             }
             login::Clientbound::Disconnect(p) => return Err(p.reason_json.into()),

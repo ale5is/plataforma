@@ -23,4 +23,4 @@ pub mod ticks;
 pub mod release;
 pub mod version;
 
-pub use version::VANILLA_VERSION;
+pub use version::*;

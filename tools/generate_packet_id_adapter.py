@@ -55,9 +55,12 @@ def main():
     parser.add_argument("--rename", action="append", default=[], metavar="OLD=NEW",
                         help="a packet the pinned version knows by another name, e.g. "
                              "minecraft:horse_screen_open=minecraft:mount_screen_open")
+    parser.add_argument("--rename-clientbound", action="append", default=[], metavar="OLD=NEW",
+                        help="a clientbound-only packet rename; serverbound names are left unchanged")
     args = parser.parse_args()
     forward = dict(spec.split("=", 1) for spec in args.rename)
     backward = {new: old for old, new in forward.items()}
+    forward.update(dict(spec.split("=", 1) for spec in args.rename_clientbound))
     old = json.loads((args.old / "datagen/reports/packets.json").read_text())
     old_info = lab.version_info(args.old / "jars/client.jar")
     if args.new:

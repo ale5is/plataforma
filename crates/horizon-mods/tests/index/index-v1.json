@@ -31,7 +31,7 @@
             "chat"
           ],
           "api_level": 0,
-          "game": "26.3",
+          "game": "26.4.1",
           "file": {
             "name": "coords_hud-0.1.0.hmod",
             "url": "https://github.com/horizon-rust/horizon-mods/releases/download/coords_hud-0.1.0/coords_hud-0.1.0.hmod",
@@ -63,7 +63,7 @@
           "version": "1.0.0",
           "published": "2026-10-24",
           "api": "1",
-          "game": "26.3",
+          "game": "26.4.1",
           "requires": [
             {
               "id": "coords_hud",
@@ -101,7 +101,7 @@
           "version": "1.0.0",
           "published": "2026-10-26",
           "api": "0.1",
-          "game": "26.3",
+          "game": "26.4.1",
           "file": {
             "name": "glow-1.0.0.hshader",
             "url": "https://github.com/horizon-rust/horizon-mods/releases/download/glow-1.0.0/glow-1.0.0.hshader",
@@ -123,7 +123,7 @@
         {
           "version": "1",
           "api": "1",
-          "game": "26.3",
+          "game": "26.4.1",
           "file": {
             "name": "skyblock.hworld",
             "url": "https://example.org/skyblock.hworld",

@@ -2737,6 +2737,22 @@ impl Game<'_> {
             return;
         }
         lines.splice(1..1, after_name);
+        let display = horizon_client::item_tooltip::TooltipDisplay::for_stack(stack);
+        // TooltipDisplay.splitLines (26.4): wrap long lines to the vanilla
+        // maximum tooltip width unless the item explicitly disables splitting.
+        if display.split_lines() {
+            let atlas = &self.gui.atlas;
+            lines = lines
+                .into_iter()
+                .flat_map(|(text, color)| {
+                    atlas
+                        .font
+                        .split_lines(&text, 200.0)
+                        .into_iter()
+                        .map(move |(line, _)| (line, color))
+                })
+                .collect();
+        }
         let lines = Self::resolved(&lines);
         // The component's height does not depend on where it is drawn, so a
         // probe at the origin gives the box its extra height.
