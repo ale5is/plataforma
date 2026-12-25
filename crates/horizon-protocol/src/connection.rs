@@ -383,6 +383,10 @@ impl Connection {
     pub fn older_server(&self) -> Option<crate::adapter::ServerVersion> {
         self.reader.adapter.as_ref().map(|session| session.version)
     }
+    /// Protocol number negotiated for this connection's login key derivation.
+    pub fn session_protocol(&self) -> i32 {
+        self.older_server().unwrap_or_default().protocol()
+    }
     /// `Connection.isMemoryConnection`: through a [`Pipe`] rather than a socket.
     pub fn is_memory(&self) -> bool {
         matches!(self.reader.stream, Stream::Memory(_))

@@ -825,7 +825,7 @@ fn run(
                 let keys = horizon_protocol::crypto::SessionKeys::derive(
                     &shared,
                     horizon_protocol::crypto::SessionInfo {
-                        protocol: PROTOCOL_VERSION,
+                        protocol: c.session_protocol(),
                         salt: hello.salt,
                         authentication_requested: hello.should_authenticate,
                     },

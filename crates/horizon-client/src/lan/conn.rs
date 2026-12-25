@@ -603,7 +603,7 @@ fn authenticate(
     let mut salt_bytes = [0u8; 8];
     horizon_protocol::crypto::random_bytes(&mut salt_bytes).map_err(e)?;
     let salt = i64::from_be_bytes(salt_bytes);
-    let server_id = String::new();
+    let server_id = "server".to_owned();
     c.send(
         &login::Clientbound::Key(login::Key {
             salt,
@@ -626,7 +626,7 @@ fn authenticate(
     let keys = SessionKeys::derive(
         &shared_secret,
         SessionInfo {
-            protocol: PROTOCOL_VERSION,
+            protocol: c.session_protocol(),
             salt,
             authentication_requested: true,
         },
