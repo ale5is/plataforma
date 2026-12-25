@@ -608,7 +608,7 @@ fn authenticate(
         &login::Clientbound::Key(login::Key {
             salt,
             server_id: server_id.clone(),
-            public_key: server_key.clone(),
+            public_key: server_key.to_vec(),
             should_authenticate: true,
         })
         .encode(),

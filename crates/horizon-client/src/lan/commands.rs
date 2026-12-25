@@ -127,7 +127,10 @@ impl CommandTree {
             parser: None,
             suggestions: None,
         }];
-        let suggestions: HashMap<&str, &'static str> = SUGGESTIONS.iter().copied().collect();
+        let suggestions: HashMap<&str, &'static str> = SUGGESTIONS
+            .iter()
+            .map(|(path, provider, _)| (*path, *provider))
+            .collect();
         let mut paths: HashMap<Vec<String>, usize> = HashMap::new();
         paths.insert(Vec::new(), 0);
         for root in [&self.root, extra] {
