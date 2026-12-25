@@ -437,3 +437,48 @@ fn firework_explosion(r: &mut Reader) -> Result<()> {
     boolean(r)?;
     boolean(r)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn consumable_skips_optional_sound_in_26_4_1() {
+        // consumeSeconds=1, animation=0, no sound, particles=true, no effects.
+        let bytes = [0x3f, 0x80, 0, 0, 0, 0, 1, 0];
+        let mut reader = Reader::new(&bytes);
+        component(24, &mut reader).unwrap();
+        assert_eq!(reader.remaining(), 0);
+    }
+
+    #[test]
+    fn consumable_keeps_required_sound_for_26_4() {
+        // 26.4 has a required holder sound (id 1), not the 26.4.1 presence flag.
+        let ids = crate::adapter::ServerVersion::V26_4.ids().unwrap();
+        let _adapter = ids::renumbering(ids, ids::Way::Up);
+        let bytes = [0x3f, 0x80, 0, 0, 0, 1, 1, 0];
+        let mut reader = Reader::new(&bytes);
+        component(24, &mut reader).unwrap();
+        assert_eq!(reader.remaining(), 0);
+    }
+
+    #[test]
+    fn equippable_skips_optional_sounds_in_26_4_1() {
+        // Slot, absent equip sound/asset/overlay/entities, five flags, absent shear sound.
+        let bytes = [0; 11];
+        let mut reader = Reader::new(&bytes);
+        component(32, &mut reader).unwrap();
+        assert_eq!(reader.remaining(), 0);
+    }
+
+    #[test]
+    fn equippable_keeps_required_sounds_for_26_4() {
+        // 26.4 writes direct sound holders (id 1) without presence flags.
+        let ids = crate::adapter::ServerVersion::V26_4.ids().unwrap();
+        let _adapter = ids::renumbering(ids, ids::Way::Up);
+        let bytes = [0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 1];
+        let mut reader = Reader::new(&bytes);
+        component(32, &mut reader).unwrap();
+        assert_eq!(reader.remaining(), 0);
+    }
+}
