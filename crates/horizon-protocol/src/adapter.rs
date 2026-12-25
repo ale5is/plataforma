@@ -6,6 +6,7 @@
 //! translated a release at a time (26.1 to 26.2, then 26.2 to 26.3), with its ids mapped straight to the
 //! pinned ones.
 pub mod ids;
+pub mod pinned_ids;
 pub mod session;
 mod translate;
 pub mod v1_21_10;
