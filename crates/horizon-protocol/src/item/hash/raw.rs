@@ -5,10 +5,6 @@
 //! encodes: a component without a `networkSynchronized` stream codec goes as
 //! its codec's NBT, so that NBT converts to hashes as it is (`NbtOps.convertTo`).
 use super::*;
-use crate::adapter::{
-    ServerVersion,
-    ids::{self, Way},
-};
 use crate::buf::{Codec, Reader};
 use crate::item::{Profile, Template};
 use horizon_world::nbt::Tag;
@@ -469,6 +465,10 @@ pub(super) fn code(kind: i32, bytes: &[u8], names: &dyn Names) -> Option<HashCod
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::adapter::{
+        ServerVersion,
+        ids::{self, Way},
+    };
     use crate::item::Component;
 
     /// The ids vanilla 26.3 gave the names the cases use.
