@@ -1,8 +1,7 @@
 use crate::{
     block_entity_render::{
         BlockAnim, BlockEntityRenderer, BlockEntityShapes, CacheOptions, ChestPart, Kind,
-        extended_christmas,
-        ModelPart, SIGN_TEXT_KEEP, Scene, StaticSectionRevision, classify,
+        ModelPart, SIGN_TEXT_KEEP, Scene, StaticSectionRevision, classify, extended_christmas,
     },
     chunk::Chunk,
     font::Glyph,
@@ -197,8 +196,7 @@ fn copper_statue_renderer() -> BlockEntityRenderer {
     let model = |copies: usize| ModelPart {
         pose: unit_pose(),
         polygons: vec![quad(); copies],
-        children: Vec::new(),
-    };
+        children: Vec::new(),    };
     renderer_with_shapes(
         HashMap::from([
             ("copper_golem", model(1)),
@@ -397,8 +395,7 @@ fn batched_callbacks_preserve_entity_ranges_and_allow_immediate_culling() {
     );
     assert_eq!(renderer.static_geometry.lock().unwrap().len, 2);
 
-    // The culler may discard the first entity before the next one is drawn.
-    // The second callback must then see the compacted output's new start.
+    // The culler may discard the first entity before the next one is drawn.    // The second callback must then see the compacted output's new start.
     let starts = RefCell::new(Vec::new());
     let ranges = RefCell::new(Vec::new());
     actual.clear();
@@ -598,7 +595,6 @@ fn gpu_static_cache_uses_section_local_chests_and_keeps_visibility_separate() {
     assert_eq!(rotated_visible.len(), 1);
     assert!(Arc::ptr_eq(&rotated, &first));
     assert_eq!(rotated_stats.snapshot_rebuilds, 0);
-
     // Removing the last block entity in one section invalidates only that
     // section, even though the next candidate scan has no entry for it.
     first_section_membership_revision.set(2);
@@ -797,8 +793,7 @@ fn shulker_cache_covers_all_colors_and_facing_directions() {
         "lime",
         "pink",
         "gray",
-        "light_gray",
-        "cyan",
+        "light_gray",        "cyan",
         "purple",
         "blue",
         "brown",
@@ -998,7 +993,6 @@ fn cached_closed_chests_match_the_direct_model_and_rebuild_when_opening() {
     assert_same_vertices(&nether_closed, &render_direct(&renderer, &scene, &blocks));
     assert_vertices_differ(&closed_again, &nether_closed);
 }
-
 #[test]
 fn closed_chest_cache_covers_all_materials_and_atlas_reloads() {
     let variants = [
@@ -1077,8 +1071,10 @@ fn closed_chest_cache_covers_all_materials_and_atlas_reloads() {
         renderer.render_with_cache_options(&scene, blocks.iter(), options, &mut cached);
         assert_same_vertices(&cached, &render_direct(&renderer, &scene, &blocks));
         let effective_texture = if extended_christmas()
-            && matches!(variants[state].0, "minecraft:chest" | "minecraft:trapped_chest")
-        {
+            && matches!(
+                variants[state].0,
+                "minecraft:chest" | "minecraft:trapped_chest"
+            ) {
             "entity/chest/christmas"
         } else {
             *texture
@@ -1197,8 +1193,7 @@ fn double_chest_cache_bypasses_both_halves_while_either_lid_is_open() {
         pair[0].0,
         pair[0].1,
         &|pos| if pos[0] == 1 { 3 } else { 99 },
-        &|pos| if pos[0] == 0 { 0.0 } else { 0.8 },
-    );
+        &|pos| if pos[0] == 0 { 0.0 } else { 0.8 },    );
     assert_eq!(wrong_facing, (0.0, None), "mismatched facings do not pair");
 }
 
@@ -1397,8 +1392,7 @@ fn cached_wall_banner_poles_use_the_wall_model() {
         &cached_standing,
         &render_direct(&renderer, &scene, &standing),
     );
-    let mut cached_wall = Vec::new();
-    renderer.render_with_cache_options(&scene, wall.iter(), options, &mut cached_wall);
+    let mut cached_wall = Vec::new();    renderer.render_with_cache_options(&scene, wall.iter(), options, &mut cached_wall);
     assert_same_vertices(&cached_wall, &render_direct(&renderer, &scene, &wall));
     assert_vertices_differ(&cached_standing[..4], &cached_wall[..4]);
     assert_eq!(renderer.static_geometry.lock().unwrap().len, 1);
