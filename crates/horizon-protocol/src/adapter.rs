@@ -1,5 +1,5 @@
 //! Speaking to servers of an older release: the first layer of the native protocol adapter (roadmap
-//! `older-servers`). Horizon's packets are 26.3's; a server on another protocol numbers them differently.
+//! `older-servers`). Horizon's packets are 26.4.1's; a server on another protocol numbers them differently.
 //! This maps packet ids per connection state, both ways; a [`Session`] follows one connection's states
 //! and renumbers what goes through it. [`ids`] renumbers the registry ids inside packets as the shared
 //! readers decode them, and `translate` rewrites the packets whose layout changed. An older version is

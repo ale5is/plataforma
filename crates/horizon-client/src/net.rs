@@ -1185,7 +1185,10 @@ fn configure(
             }
             cfg::Clientbound::UpdateTags(t) => registries.add_tags(&t),
             cfg::Clientbound::Commands(p) => {
-                if send.send(Event::Packet(Box::new(play::Clientbound::Commands(p)))).is_err() {
+                if send
+                    .send(Event::Packet(Box::new(play::Clientbound::Commands(p))))
+                    .is_err()
+                {
                     return Err(Reason::plain("Disconnected"));
                 }
             }
