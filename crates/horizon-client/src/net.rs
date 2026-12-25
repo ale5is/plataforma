@@ -2312,7 +2312,7 @@ mod tests {
                         &login::Clientbound::Key(login::Key {
                             salt: 1,
                             server_id: String::new(),
-                            public_key: key.public_key_der(),
+                            public_key: key.public_key_der().to_vec(),
                             should_authenticate: true,
                         })
                         .encode(),

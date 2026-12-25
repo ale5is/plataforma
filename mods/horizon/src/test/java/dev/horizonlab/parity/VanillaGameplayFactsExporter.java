@@ -6,6 +6,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import net.minecraft.SharedConstants;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Holder;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.Bootstrap;
 import net.minecraft.sounds.SoundEvent;
@@ -20,15 +21,16 @@ import net.minecraft.world.phys.shapes.Shapes;
  * vanilla data generator's component reports.
  */
 public final class VanillaGameplayFactsExporter {
-    private static JsonObject sound(SoundEvent event) {
+    private static JsonObject sound(java.util.Optional<Holder<SoundEvent>> event) {
         var result = new JsonObject();
-        result.addProperty("id", event.location().toString());
+        event.ifPresent(holder -> result.addProperty("id", holder.value().location().toString()));
         return result;
     }
 
     /** Writes each state as it is read: the whole file (56 MB) never sits in memory. */
     private static void states(Gson gson, com.google.gson.stream.JsonWriter out) throws java.io.IOException {
         var level = EmptyBlockGetter.INSTANCE;
+        var soundLevel = VanillaTestLevelReader.INSTANCE;
         for (var state : Block.BLOCK_STATE_REGISTRY) {
             var o = new JsonObject();
             var block = state.getBlock();
@@ -79,15 +81,15 @@ public final class VanillaGameplayFactsExporter {
             o.addProperty("jump_factor", block.getJumpFactor());
             o.addProperty("explosion_resistance", block.getExplosionResistance());
             o.addProperty("item", BuiltInRegistries.ITEM.getKey(block.asItem()).toString());
-            var sound = state.getSoundType();
+            var sound = state.getSounds(soundLevel);
             var sounds = new JsonObject();
-            sounds.addProperty("volume", sound.getVolume());
-            sounds.addProperty("pitch", sound.getPitch());
-            sounds.add("break", sound(sound.getBreakSound()));
-            sounds.add("step", sound(sound.getStepSound()));
-            sounds.add("place", sound(sound.getPlaceSound()));
-            sounds.add("hit", sound(sound.getHitSound()));
-            sounds.add("fall", sound(sound.getFallSound()));
+            sounds.addProperty("volume", sound.volume());
+            sounds.addProperty("pitch", sound.pitch());
+            sounds.add("break", sound(sound.breakSound()));
+            sounds.add("step", sound(sound.stepSound()));
+            sounds.add("place", sound(sound.placeSound()));
+            sounds.add("hit", sound(sound.hitSound()));
+            sounds.add("fall", sound(sound.fallSound()));
             o.add("sound", sounds);
             gson.toJson(o, out);
         }
