@@ -260,6 +260,45 @@ mod tests {
     }
 
     #[test]
+    fn 26_3_and_26_4_protocols_use_their_correct_login_wire_layouts() {
+        assert_eq!(ServerVersion::from_protocol(777), Some(ServerVersion::V26_3));
+        assert_eq!(ServerVersion::from_protocol(778), Some(ServerVersion::V26_4));
+        assert!(ServerVersion::V26_3.at_most(ServerVersion::V26_4));
+        assert!(!ServerVersion::V26_4.at_most(ServerVersion::V26_3));
+
+        // 26.3's RSA Encryption Request and compression share the 26.4.1
+        // Key and SetupCompression slots; the client handles their old payloads.
+        let v3 = ServerVersion::V26_3;
+        assert_eq!(
+            v3.clientbound_id(State::Login, 1),
+            Some(ids::login::clientbound::KEY)
+        );
+        assert_eq!(
+            v3.clientbound_id(State::Login, 3),
+            Some(ids::login::clientbound::SETUP_COMPRESSION)
+        );
+        assert_eq!(
+            v3.serverbound_id(State::Login, ids::login::serverbound::KEY),
+            Some(1)
+        );
+
+        // 26.4 already speaks the modern X25519 login packet layout.
+        let v4 = ServerVersion::V26_4;
+        assert_eq!(
+            v4.clientbound_id(State::Login, ids::login::clientbound::KEY),
+            Some(ids::login::clientbound::KEY)
+        );
+        assert_eq!(
+            v4.clientbound_id(State::Login, ids::login::clientbound::APPLY_OPTIONS),
+            Some(ids::login::clientbound::APPLY_OPTIONS)
+        );
+        assert_eq!(
+            v4.clientbound_id(State::Configuration, 21),
+            Some(ids::configuration::clientbound::COMMANDS)
+        );
+    }
+
+    #[test]
     fn renumbered_clientbound_play_packets_reach_their_26_3_ids() {
         let v = ServerVersion::V26_2;
         // keep_alive 44 -> 45, login 49 -> 50, respawn 82 -> 84, clear_dialog 139 -> 142.
