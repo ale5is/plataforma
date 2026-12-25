@@ -104,9 +104,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     p.options,
                     pending_compression,
                     pending_keys
-                        .take_if(|_| {
-                            p.options & horizon_protocol::crypto::OPTION_ENCRYPTION != 0
-                        })
+                        .take_if(|_| p.options & horizon_protocol::crypto::OPTION_ENCRYPTION != 0)
                         .as_ref(),
                     &login::Serverbound::LoginAcknowledged(Empty).encode(),
                 )?;
