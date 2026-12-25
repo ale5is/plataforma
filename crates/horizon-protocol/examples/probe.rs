@@ -52,8 +52,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 pending_compression = Some(p.threshold);
             }
             login::Clientbound::Key(p) => {
-                let server_key =
-                    horizon_protocol::crypto::public_key_from_der(&p.public_key)?;
+                let server_key = horizon_protocol::crypto::public_key_from_der(&p.public_key)?;
                 let exchange = horizon_protocol::crypto::KeyExchange::generate()?;
                 let shared = exchange.agree(&server_key)?;
                 let client_key = exchange.public_key_der();
@@ -91,9 +90,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     p.options,
                     pending_compression,
                     pending_keys
-                        .take_if(|_| {
-                            p.options & horizon_protocol::crypto::OPTION_ENCRYPTION != 0
-                        })
+                        .take_if(|_| p.options & horizon_protocol::crypto::OPTION_ENCRYPTION != 0)
                         .as_ref(),
                     &login::Serverbound::OptionsApplied(Empty).encode(),
                 )?;
