@@ -146,8 +146,8 @@ jobs:
           test -d "$candidate"
           cd "$candidate"
           python3 tools/generate_packet_id_adapter.py --old "$HORIZON_VERSIONS/26.3" --new "$HORIZON_VERSIONS/26.4.1" \
-            --rename minecraft:hello=minecraft:key \
-            --rename minecraft:login_compression=minecraft:setup_compression
+            --rename-clientbound minecraft:hello=minecraft:key \
+            --rename-clientbound minecraft:login_compression=minecraft:setup_compression
           python3 tools/generate_registry_id_adapter.py --old "$HORIZON_VERSIONS/26.3" --new "$HORIZON_VERSIONS/26.4.1"
           python3 tools/generate_packet_id_adapter.py --old "$HORIZON_VERSIONS/26.4" --new "$HORIZON_VERSIONS/26.4.1"
           python3 tools/generate_registry_id_adapter.py --old "$HORIZON_VERSIONS/26.4" --new "$HORIZON_VERSIONS/26.4.1"
