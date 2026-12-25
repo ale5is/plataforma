@@ -596,7 +596,7 @@ fn authenticate(
     name: &str,
     address: std::net::SocketAddr,
     user: &str,
-) -> Result<Result<((u128, Vec<login::Property>), SessionKeys), String>, String> {
+) -> Result<Result<(u128, Vec<login::Property>), String>, String> {
     let e = |e: horizon_protocol::Error| e.to_string();
     let exchange = KeyExchange::generate().map_err(e)?;
     let server_key = exchange.public_key_der();
@@ -659,7 +659,25 @@ fn authenticate(
                 "INFO",
                 &format!("UUID of player {name} is {}", uuid_string(profile.uuid)),
             );
-            Ok(Ok(((profile.uuid, profile.properties), keys)))
+            // ServerLoginPacketListenerImpl sends ApplyOptions only after the
+            // session service accepts the player, so refusals remain plaintext.
+            c.send(
+                &login::Clientbound::ApplyOptions(login::ApplyOptions {
+                    options: OPTION_ENCRYPTION,
+                })
+                .encode(),
+            )
+            .map_err(e)?;
+            let (id, payload) = c.recv().map_err(e)?;
+            match login::Serverbound::decode(id, &payload).map_err(e)? {
+                login::Serverbound::OptionsApplied(_) => {}
+                _ => return Err("Unexpected packet during login".into()),
+            }
+            let (in_key, out_key) = keys.stream_keys(Side::A);
+            let (server_to_client_iv, client_to_server_iv) = keys.iv_pair();
+            c.enable_outbound_encryption(&out_key, &server_to_client_iv);
+            c.enable_inbound_encryption(&in_key, &client_to_server_iv);
+            Ok(Ok((profile.uuid, profile.properties)))
         }
         Ok(None) => {
             let text = refuse(
@@ -738,10 +756,10 @@ fn serve_login(
         .forwarding_secret
         .as_deref()
         .filter(|_| online.is_none() && !c.is_memory());
-    let (uuid, properties, keys) = match (online, forwarding) {
+        let (uuid, properties) = match (online, forwarding) {
         (Some(online), _) => {
             match authenticate(&mut c, shared, online, &hello.name, address, &user) {
-                Ok(Ok((profile, keys))) => (profile.0, profile.1, Some(keys)),
+                Ok(Ok(profile)) => profile,
                 Ok(Err(refused)) => {
                     lost(shared, &user, &refused);
                     return Ok(());
@@ -759,7 +777,7 @@ fn serve_login(
                     std::net::SocketAddr::new(forwarded.address, address.port()),
                 );
                 user = user_of(&name, address);
-                (forwarded.uuid, forwarded.properties, None)
+                (forwarded.uuid, forwarded.properties)
             }
             Ok(Err(reason)) => {
                 let text = "This server is behind a proxy: join through the proxy.";
@@ -783,7 +801,7 @@ fn serve_login(
                 return Err(err);
             }
         },
-        (None, None) => (offline_uuid(&hello.name), Vec::new(), None),
+        (None, None) => (offline_uuid(&hello.name), Vec::new()),
     };
     // verifyLoginAndFinishConnectionSetup: PlayerList.canPlayerLogin, then
     // duplicates and a full server.
@@ -813,7 +831,7 @@ fn serve_login(
             );
         }
     };
-    let result = login_and_configure(&mut c, shared, uuid, &name, properties, keys);
+    let result = login_and_configure(&mut c, shared, uuid, &name, properties);
     match result {
         Ok(Some(parts)) => {
             play(c, shared, parts, address, counted, expected.is_some());
@@ -879,7 +897,6 @@ fn login_and_configure(
     uuid: u128,
     name: &str,
     properties: Vec<login::Property>,
-    keys: Option<SessionKeys>,
 ) -> Result<Option<Parts>, String> {
     let e = |e: horizon_protocol::Error| e.to_string();
     // ServerLoginPacketListenerImpl: memory connections are not compressed.
@@ -891,8 +908,7 @@ fn login_and_configure(
         )
         .map_err(e)?;
     }
-    let options = (if compress { OPTION_COMPRESSION } else { 0 })
-        | (if keys.is_some() { OPTION_ENCRYPTION } else { 0 });
+    let options = if compress { OPTION_COMPRESSION } else { 0 };
     c.send(
         &login::Clientbound::LoginFinished(login::LoginFinished {
             profile: login::GameProfile {
