@@ -97,7 +97,9 @@ fn chunk_noise_biomes_and_retrogen_are_migrated() {
         Some("minecraft:noise_biomes")
     );
     assert_eq!(
-        chunk.get("retrogen").and_then(|r| r.get("statuses_to_rerun")),
+        chunk
+            .get("retrogen")
+            .and_then(|r| r.get("statuses_to_rerun")),
         Some(&Tag::List(vec![dynamic::string("minecraft:biomes")]))
     );
 }

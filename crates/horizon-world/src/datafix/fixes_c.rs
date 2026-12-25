@@ -265,9 +265,7 @@ fn move_noise_biomes(c: &mut Tag) {
 
     rename_and_fix(c, "Status", "status", |v| {
         Some(match as_str(Some(&v)) {
-            Some(id) if namespaced(&id) == "minecraft:biomes" => {
-                string("minecraft:noise_biomes")
-            }
+            Some(id) if namespaced(&id) == "minecraft:biomes" => string("minecraft:noise_biomes"),
             _ => v,
         })
     });

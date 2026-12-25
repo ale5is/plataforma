@@ -261,8 +261,14 @@ mod tests {
 
     #[test]
     fn protocol_26_3_and_26_4_use_their_correct_login_wire_layouts() {
-        assert_eq!(ServerVersion::from_protocol(777), Some(ServerVersion::V26_3));
-        assert_eq!(ServerVersion::from_protocol(778), Some(ServerVersion::V26_4));
+        assert_eq!(
+            ServerVersion::from_protocol(777),
+            Some(ServerVersion::V26_3)
+        );
+        assert_eq!(
+            ServerVersion::from_protocol(778),
+            Some(ServerVersion::V26_4)
+        );
         assert!(ServerVersion::V26_3.at_most(ServerVersion::V26_4));
         assert!(!ServerVersion::V26_4.at_most(ServerVersion::V26_3));
 
