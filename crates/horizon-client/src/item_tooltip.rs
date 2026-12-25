@@ -31,6 +31,16 @@ impl<'a> TooltipDisplay<'a> {
         )
     }
 
+    /// `TooltipDisplay.splitLines` (26.4): split long tooltip lines to the
+    /// vanilla maximum width. The component defaults to true.
+    pub fn split_lines(&self) -> bool {
+        !matches!(
+            self.component
+                .and_then(|display| display.get("split_lines")),
+            Some(Tag::Byte(0) | Tag::Short(0) | Tag::Int(0) | Tag::Long(0))
+        )
+    }
+
     /// `ItemStack.getTooltipLines`: `hide_tooltip` suppresses the name unless
     /// the tooltip flag is creative.
     pub fn name_visible(&self, creative: bool) -> bool {
@@ -1771,5 +1781,20 @@ mod tests {
             Some(Tag::compound([("id", Tag::String("zombie".into()))])),
         );
         assert_eq!(line(&stand, true).as_deref(), Some("Disabled in Peaceful"));
+    }
+}
+#[cfg(test)]
+mod split_lines_tests {
+    use super::*;
+
+    #[test]
+    fn split_lines_defaults_to_true_and_respects_false() {
+        let mut stack = ItemStack::new("minecraft:stick", 1);
+        assert!(TooltipDisplay::for_stack(&stack).split_lines());
+        stack.data_mut().set_other(
+            "minecraft:tooltip_display",
+            Some(Tag::compound([("split_lines", Tag::Byte(0))])),
+        );
+        assert!(!TooltipDisplay::for_stack(&stack).split_lines());
     }
 }
